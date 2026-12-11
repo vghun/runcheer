@@ -5,7 +5,7 @@ import { buildSpectatorView, type SpectatorSnapshot, type SpectatorView } from '
 import { useEffect, useState } from 'react';
 import { SpectatorDashboard } from '../../spectator/dashboard';
 
-const API_URL = process.env['NEXT_PUBLIC_API_URL'] ?? 'http://localhost:3001';
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 const POLL_MS = 5000;
 /** A race not started yet changes rarely: ask less often until it goes live. */
 const POLL_SCHEDULED_MS = 15000;
