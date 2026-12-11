@@ -1,0 +1,168 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Dự án RunCheer
+
+RunCheer là nền tảng đồng hành chạy bộ. Runner chạy với app điện thoại (ghi GPS nền, nghe nhắc nhở). Cổ động viên mở link Runner chia sẻ để xem trên web và gửi cổ vũ, nhắc nhở. Cổ động viên không cần đăng nhập.
+
+Đặc tả đầy đủ: SRS v1.2 – https://claude.ai/artifact/ExPBitfWYZHhd4sMQPMkqo
+Nghiên cứu công cụ và kiến trúc: https://claude.ai/artifact/JvbUHmgVwdLp46ot2fWuem
+Khi code và SRS mâu thuẫn, hỏi chủ dự án; không tự chọn.
+
+## Giai đoạn hiện tại
+
+- Dùng thử nội bộ, 3–4 người (chủ dự án và người thân). Không thu phí, không quảng cáo.
+- Chỉ dùng công cụ và gói dịch vụ miễn phí. Không thêm dịch vụ trả phí khi chưa hỏi.
+- Không tối ưu cho quy mô lớn: chưa cần Redis, hàng đợi hay microservice. Giữ ranh giới module để tách sau.
+
+## Stack
+
+TypeScript cho toàn bộ, một monorepo (pnpm workspaces).
+
+| Phần | Công nghệ |
+| --- | --- |
+| App Runner | React Native + Expo (development build; vị trí nền không chạy trên Expo Go), MapLibre React Native, `expo-location`, `expo-speech`, `expo-notifications` |
+| Web cổ động viên | Next.js + MapLibre GL JS |
+| Backend | Node.js + NestJS, REST + WebSocket |
+| Database | Supabase (PostgreSQL + PostGIS) |
+| File giọng nói | Supabase Storage, bucket riêng tư, chỉ truy cập qua signed URL |
+| Bản đồ | OpenFreeMap tiles (bắt buộc giữ ghi công OpenMapTiles + OpenStreetMap) |
+| Độ cao khi GPX thiếu | Open-Meteo Elevation API (chỉ được vì đang phi thương mại) |
+| Geocoding | LocationIQ (bắt buộc có link ghi công) |
+| Push | FCM hoặc Expo Push |
+| Giọng đọc nhắc nhở | TTS có sẵn trên máy (`expo-speech`), tiếng Việt |
+| Hosting backend | Chưa chốt; đang cân nhắc Render Free |
+
+## Cấu trúc thư mục
+
+```
+apps/
+  mobile/        # Expo app cho Runner
+  web/           # Next.js cho cổ động viên và Runner quản lý race
+  api/           # NestJS backend
+packages/
+  geo-core/      # thuật toán tuyến, TypeScript thuần, dùng chung
+  shared-types/  # kiểu dữ liệu dùng chung app/web/api
+```
+
+`geo-core` gồm các module tách biệt, mỗi module có test riêng:
+`gpx-import`, `route-metrics`, `elevation`, `route-matching`, `checkpoints`, `reminders`, `notifications`.
+
+- `geo-core` là hàm thuần: không gọi mạng, không đọc DB, không phụ thuộc React hay NestJS.
+- Mọi phép tính khoảng cách, D+/D-, tiến độ phải đi qua `geo-core`, để app, web và backend ra cùng một con số. Không viết lại công thức ở chỗ khác.
+- Dịch vụ ngoài (độ cao, geocoding, push, lưu file) đi qua interface/adapter (ví dụ `ElevationProvider`) để đổi nhà cung cấp mà không sửa logic.
+
+## Lệnh
+
+Cần Node ≥ 22 và pnpm 10 (`packageManager` ghim `pnpm@10.33.0`, bật bằng `corepack`). Tên package có scope `@runcheer/*`, nên `--filter` dùng tên đầy đủ. Các lệnh dưới đây đã chạy thật trên khung hiện tại:
+
+```
+pnpm install
+pnpm test                                    # chạy test mọi package (geo-core và api có test)
+pnpm typecheck                               # tsc --noEmit cho cả 5 package
+pnpm --filter @runcheer/geo-core test        # chỉ geo-core (Vitest)
+pnpm --filter @runcheer/api test             # chỉ api (Vitest)
+pnpm --filter @runcheer/geo-core exec vitest run src/smoke.test.ts   # một file test
+pnpm --filter @runcheer/api build            # nest build -> apps/api/dist
+pnpm --filter @runcheer/web build            # next build
+pnpm --filter @runcheer/web dev              # http://localhost:3000
+# Web gọi API ở http://localhost:3001 (đổi bằng NEXT_PUBLIC_API_URL lúc build/dev). Chạy `web dev`/`web build` tự chép file worker của MapLibre vào apps/web/public/maplibre (bắt buộc: không có thì bản đồ trống trong bản build).
+pnpm --filter @runcheer/api dev              # nest start --watch, cổng 3001 (PORT đổi được)
+# API đọc cấu hình từ apps/api/.env (sao chép từ apps/api/.env.example, không commit). Biến chính: DATABASE_URL, SUPABASE_URL,
+# SUPABASE_SERVICE_ROLE_KEY, INVITED_EMAILS (email được phép đăng ký), WEB_BASE_URL, WEB_ORIGIN (CORS). Không có DATABASE_URL thì
+# dữ liệu nằm trong bộ nhớ và mất khi khởi động lại.
+pnpm --filter @runcheer/api db:migrate       # tạo bảng (db/migrations/*.sql) và bucket riêng tư "avatars" trên Supabase; chạy lại an toàn
+```
+
+Mobile: `pnpm --filter @runcheer/mobile test` (engine, 20 test) và `... exec expo export --platform android` (kiểm Metro đóng gói được, đã chạy: 727 module). Chưa chạy trên máy thật hay development build (cần `expo prebuild`/EAS và terminal tương tác); vị trí nền không chạy trên Expo Go.
+
+Lưu ý khung hiện tại:
+- TypeScript ghim `^6` (bản 7 làm lệch peer dependency của NestJS schematics).
+- `apps/api` là ESM (`"type": "module"`, NodeNext): NestJS 12 chỉ có ESM, nên import tương đối trong `apps/api/src` phải có đuôi `.js`. File `*.test.ts` nằm cạnh mã nguồn và bị loại khỏi bản build (`tsconfig.build.json`).
+- Không dùng `node-linker=hoisted`: web (Next) và mobile (Expo) cần hai bản `react` khác nhau, hoisted sẽ dễ xung đột.
+- Nếu `api dev` báo `exports is not defined`, xoá `apps/api/dist` (file build cũ dạng CommonJS còn sót, Nest chạy nhầm) rồi chạy lại.
+- `geo-core` và `shared-types` trỏ `main` thẳng vào `src/index.ts` (không build trước khi dùng).
+
+## Quy tắc bắt buộc
+
+1. **Không bịa dữ liệu.** Không tự tạo độ cao, checkpoint hay tiến độ GPS. Thiếu dữ liệu thì hiển thị rõ là thiếu ("không có dữ liệu độ cao", "mất GPS từ hh:mm").
+2. **Gắn nhãn nguồn cho mọi số liệu**, trong dữ liệu lẫn giao diện:
+   - `ROUTE`: tính từ file GPX (hoặc DEM khi GPX thiếu độ cao, ghi rõ nguồn DEM).
+   - `GPS`: tọa độ thô từ điện thoại.
+   - `ESTIMATED`: tiến độ từ route matching, kèm độ tin cậy.
+   - `CONFIRMED`: checkpoint được Runner xác nhận. Chỉ nhãn này được hiển thị là "đã qua"; còn lại là "ước tính đã qua".
+3. **Tiến độ tính dọc tuyến**, không phải khoảng cách đường chim bay tới đích. Tiến độ không bao giờ lùi vì nhiễu GPS.
+4. **D+/D- phải làm mượt** trước khi cộng. Độ cao bất thường thì gắn cờ "không đáng tin" và không hiển thị D+/D-.
+5. **Kích hoạt theo "đã đạt hoặc vượt" mốc**, không phải "đang đúng" mốc. Áp dụng cho nhắc nhở và lời nhắn hẹn theo km. Mỗi mục chỉ phát một lần mỗi session. Khi độ tin cậy khớp tuyến thấp thì chưa kích hoạt.
+6. **Chạy được khi mất mạng.** Route matching, nhắc nhở và lời nhắn hẹn theo km chạy trên máy Runner; lời nhắn và file giọng được tải sẵn trước giờ chạy.
+7. **Không đưa lời khuyên y tế hay liều lượng dinh dưỡng.** Nội dung nhắc nhở do người dùng tự đặt.
+8. **Quyền riêng tư không đăng nhập:** chỉ link chia sẻ còn hiệu lực mới xem được session; Runner thu hồi được link. Xoá race thì xoá cả lời nhắn và file giọng trên Storage.
+9. Các ngưỡng (làm mượt độ cao, độ dốc, độ chính xác GPS, lệch tuyến, dung sai kích hoạt, giới hạn lời nhắn) là **cấu hình**, không hardcode. Giá trị mặc định lấy theo SRS.
+
+## Thứ tự làm
+
+Làm tuần tự, không nhảy bước:
+
+1. P1: tải và đọc GPX → khoảng cách cộng dồn → bản đồ → biểu đồ độ cao đồng bộ bản đồ → D+/D- có làm mượt và cờ tin cậy → gán tuyến cho session.
+2. P2: route matching và tiến độ → checkpoint → địa hình sắp tới → link chia sẻ và trang theo dõi → race, lưu trữ/xoá race.
+3. P3: nhắc nhở theo km, lời nhắn của cổ động viên (hẹn trước và tức thời), phát giọng nói.
+
+Chỉ bật kích hoạt tự động theo checkpoint và địa hình khi route matching đã qua AC-010 trên bộ track mẫu.
+
+## Tiến độ (cập nhật 11/12/2026)
+
+Đã xong và có test (geo-core 183 test + 1 bỏ qua, api 94 test, mobile 27 test; web chưa có test tự động; `pnpm typecheck` sạch cả 5 package):
+- **Race có giờ xuất phát + tự bắt đầu theo GPS (FR-063, mới 11/12/2026; đề xuất sửa FR-063 đã đặt trong SRS, chờ chủ dự án duyệt):**
+  - Runner tạo race trước ngày chạy: tên, giờ xuất phát, tuyến GPX. Tạo ở web `/runs/new`; xem danh sách, tạo link và xoá ở `/runs`.
+  - API: `GET|POST /races`, `GET|PATCH|DELETE /races/:id`, `POST /races/:id/start`.
+    - `start` nhận `{sessionId (UUID do app tạo), startedAt, startedBy: AUTO_GPS|MANUAL}`. Gửi lại an toàn, nên app bắt đầu khi offline rồi gửi sau.
+    - Không xoá được race đang LIVE. Xoá race thì thu hồi link nhưng giữ buổi chạy.
+  - Link chia sẻ có thêm phạm vi `RACE`. Trước khi race chạy, trang cổ động viên ở trạng thái `SCHEDULED` ("Chưa xuất phát · dự kiến hh:mm", hỏi lại 15 giây một lần). Đã kiểm bằng Chrome headless: chuyển sang "Đang chạy" kèm "Bắt đầu lúc … GPS".
+  - Migration `002_races.sql` đã chạy trên Supabase thật.
+  - Logic tự bắt đầu ở `geo-core/race-start` (`watchFix`):
+    1. Runner bấm "Sẵn sàng" trong app ở khu xuất phát, chỉ trong 2 giờ trước giờ race. App bật GPS nền ở trạng thái ARMED.
+    2. Race tự LIVE khi Runner đã ở vạch (≤ 60 m quanh điểm đầu, khớp ≤ 15 m dọc tuyến) từ giờ race − 10 phút trở đi, rồi đi ≥ 50 m dọc tuyến với độ tin cậy không thấp.
+    3. `startedAt` là lần cuối Runner còn ở vạch (nhãn GPS). Các fix từ đó được phát lại vào tracker.
+    4. "Bắt đầu ngay" (MANUAL) luôn dùng được.
+  - Thông báo cục bộ (`expo-notifications`, chỉ thông báo cục bộ: plugin bị bỏ khỏi app.json vì nó thêm entitlement push mà Apple ID miễn phí không ký được): nhắc 15 phút trước giờ race; báo khi đã tự bắt đầu; nhắc bấm tay sau 15 phút; thôi chờ sau 3 giờ.
+  - Đồng hồ không điều khiển được app (Apple Watch/Garmin không bật được app bên thứ ba); iOS không cho app tự mở đúng giờ.
+  - Ngưỡng ở `RaceStartConfig` và giới hạn API (giờ race trong quá khứ ≤ 24 giờ, xa nhất 2 năm, `startedAt` chậm nhất 24 giờ) là **đề xuất, chưa duyệt**.
+  - Chưa thử ngoài đời: tạo race giờ = hiện tại + 5 phút, bấm Sẵn sàng, đi bộ 50–100 m (checklist mục 6).
+- **Sửa lỗi 11/12/2026:** iOS gửi mốc thời gian có phần lẻ mili giây làm cột `bigint` báo lỗi, nên mọi lần gửi có `gpsLostSinceMs` trả 500. Giờ server và app đều làm tròn.
+- `geo-core`: FR-040 nhập GPX, FR-041 khoảng cách cộng dồn, FR-042 thống kê tuyến (D+/D- làm mượt, cờ tin cậy), FR-044 chia đoạn địa hình, FR-045 địa hình sắp tới, FR-046 khớp GPS vào tuyến, FR-047 tiến độ, FR-048/049/050 checkpoint (tạo, nhập CSV/GPX, trạng thái `CONFIRMED` / ước tính), nhịp chạy (`pace`), dựng dữ liệu trang cổ động viên (`spectator`). Có adapter độ cao `ElevationProvider` (chưa có bản Open-Meteo thật).
+- `apps/api` (NestJS, ESM):
+  - **Tài khoản Runner** (`accounts`): email + mật khẩu (scrypt), đăng ký chỉ cho email trong `INVITED_EMAILS`, phiên 24 giờ, khoá 15 phút sau 5 lần sai, hồ sơ gồm tên hiển thị và ảnh đại diện (PNG/JPEG/WebP ≤ 2 MB, kiểm bằng byte đầu file), quên/đặt lại mật khẩu (link dùng một lần, hiệu lực 30 phút, đặt lại thì mọi phiên cũ bị đăng xuất), xoá tài khoản (hỏi lại mật khẩu, xoá dây chuyền mọi dữ liệu và ảnh). Endpoint: `POST /auth/register|login|logout|forgot-password|reset-password`, `GET|PATCH|DELETE /me`, `GET|PUT|DELETE /me/avatar`; phiên gửi bằng `Authorization: Bearer <token>`. Không dùng Supabase Auth: tài khoản tự quản.
+  - **Phiên chạy** (`sessions`): `POST /sessions` (tuyến + checkpoint đã tính ở app/web), `POST /sessions/:id/updates` (mẫu tiến độ đã khớp tuyến trên máy Runner, trạng thái khớp, vị trí GPS cuối, mất GPS từ khi nào), `POST /sessions/:id/end`, `GET /sessions`. Server chỉ kiểm tra và lưu, không tính tuyến; tiến độ lùi hoặc thời gian không tăng bị từ chối; mỗi Runner một phiên đang chạy.
+  - **Xác nhận checkpoint** (FR-050, nhãn `CONFIRMED`): `POST /sessions/:id/checkpoints/:checkpointId/confirm` (body tuỳ chọn `{confirmedAt}` để app xác nhận khi offline rồi gửi sau; phải nằm giữa lúc bắt đầu và hiện tại + 60 giây), `DELETE` cùng đường dẫn để huỷ xác nhận nhầm. Xác nhận lần hai giữ giờ đầu (gửi lại an toàn); chỉ khi phiên đang chạy; không đổi `asOf` (độ mới của GPS). Trang cổ động viên tự hiện "Đã qua" cho checkpoint đã xác nhận.
+  - **Link chia sẻ** (FR-051): `GET|POST /share-links`, `POST /share-links/:id/revoke|regenerate`. Chỉ lưu hash token; URL đầy đủ chỉ trả một lần; hết hạn 24 giờ sau khi phiên kết thúc; thu hồi/tạo lại được. Cần `WEB_BASE_URL` khi web không chạy ở localhost:3000.
+  - **Trang theo dõi phía server** (FR-052): `GET /spectator/:token`, không cần đăng nhập, trả snapshot đúng kiểu `SpectatorSnapshot` của geo-core (link `ALL_SESSIONS` mở phiên đang chạy, không có thì phiên kết thúc gần nhất). Link sai, thu hồi, hết hạn hay phiên không tồn tại đều trả cùng một câu 404, không lộ email hay mã tài khoản.
+  - **Lưu trữ Supabase, đã nối vào dự án Supabase thật**: 6 bảng (`apps/api/db/migrations/001_init.sql`, bật row level security, không policy nên khoá công khai không đọc được gì), repository `pg`, ảnh đại diện trong Storage bucket riêng tư `avatars`. Cấu hình ở `apps/api/.env` (mẫu: `.env.example`). Dùng chuỗi kết nối **Session pooler** (Direct chỉ có IPv6, mạng nhà thường không vào được). Đã kiểm với dự án thật bằng tài khoản thử rồi xoá: đăng ký, đăng nhập, ảnh lên/xuống Storage (khoá `sb_secret_`), buổi chạy, link, trang cổ động viên, khởi động lại API vẫn còn dữ liệu, xoá tài khoản xoá sạch bảng và file. Không có `DATABASE_URL` thì API chạy bằng bộ nhớ (mất khi khởi động lại) và nói rõ khi khởi động.
+- `apps/web` (giao diện đã làm lại theo phong cách xanh rừng đậm + thẻ kem + tiêu đề condensed nghiêng + nút viên thuốc màu đất nung, font Barlow/Barlow Condensed qua `next/font/google`; hình người chạy tự vẽ bằng SVG ở `app/runner-art.tsx` (không dùng ảnh bản quyền); biến màu ở `app/globals.css`, kiểu chung ở `spectator/spectator.css` và `runner/runner.css`): trang theo dõi `/s/[token]` (giao diện tối), công cụ thử `/replay` (phát lại track GPS lên trang cổ động viên), trang xem tuyến `/` (bản đồ, biểu đồ độ cao, checkpoint). **Màn hình Runner** (giao diện tối, gọi API qua `app/runner/api.ts`): `/login`, `/register`, `/forgot-password`, `/reset-password?token=…`, `/account` (đổi tên, ảnh đại diện, xoá tài khoản), `/runs` (danh sách và kết thúc buổi chạy, tạo/thu hồi/tạo lại liên kết, liên kết chung cho mọi buổi), `/runs/new` (chọn GPX, xem cự ly/D+/D-/bản đồ/checkpoint rồi bắt đầu buổi chạy). Token đăng nhập lưu trong `localStorage` 24 giờ (không được nạp script bên thứ ba). Đã chạy thử trên Chrome thật qua giao thức DevTools: 24 bước đều đạt, không có lỗi JS; script thử nằm ở thư mục tạm, chưa đưa vào repo.
+
+Chưa làm hoặc còn dở:
+- **App Runner (apps/mobile, mới viết, CHƯA chạy trên máy thật):** đăng nhập (địa chỉ máy chủ + email + mật khẩu; token trong SecureStore `AFTER_FIRST_UNLOCK`), chọn GPX → `prepareSessionRoute` (geo-core, dùng chung với web) → `POST /sessions`, rồi ghi GPS nền bằng `expo-location` + `expo-task-manager`. Khớp tuyến chạy trên máy (`geo-core/live-tracking`: `trackFix`, `buildUpdate`), lưu trạng thái vào AsyncStorage trước mỗi lần gửi, hàng đợi mẫu gửi lại khi có mạng, màn hình chạy cho xem tiến độ/GPS/hàng đợi, "Gửi ngay", "Kết thúc". Engine ở `apps/mobile/src/engine` (thuần, có test). Server nhận mẫu idempotent (bỏ mẫu có `time` ≤ mẫu đã lưu) nên gửi lại sau mất phản hồi là an toàn.
+  - Màn hình app: đăng nhập, **đăng ký** (email được mời; đăng ký xong tự đăng nhập), trang chủ (chọn GPX, bắt đầu), màn hình chạy, và **chia sẻ liên kết** (tạo cho mọi buổi chạy hoặc chỉ buổi đang chạy, gửi qua hộp chia sẻ của hệ điều hành, tạo lại, thu hồi; mở từ trang chủ và màn hình chạy). Server chỉ trả địa chỉ liên kết một lần (chỉ lưu hash) nên app hiện địa chỉ ngay khi tạo. Địa chỉ liên kết dựng từ `WEB_BASE_URL` của API: phải là địa chỉ cổ động viên mở được (khi thử qua Wi-Fi: `http://<IP máy tính>:3000`), mặc định localhost thì điện thoại người thân không mở được. Hạn chế đã biết: (1) API chưa có hosting, điện thoại phải gọi qua IP LAN (`http://192.168.x.x:3001`), nên bật cleartext HTTP (Android `usesCleartextTraffic`, iOS `NSAllowsLocalNetworking`); bỏ khi có HTTPS. (2) Nút "Đã qua?" xác nhận checkpoint trên màn hình chạy (hỏi lại trước khi xác nhận, bấm lại để huỷ): lưu máy ngay, gửi kèm giờ bấm thật, hàng đợi khi offline; kết thúc buổi chạy chờ gửi hết lượt bấm. Chưa thử trên máy thật. (3) Nền không có heartbeat khi mất hẳn GPS: chỉ khi màn hình mở, app gửi mỗi ~10 giây để cổ động viên thấy "mất GPS từ…". (4) Chưa kiểm ngoài đời: pin, quyền "luôn cho phép", foreground service Android, hành vi khi hệ điều hành kill app. (5) Chưa có DEM Open-Meteo nên GPX thiếu độ cao gửi lên là "không có dữ liệu độ cao". (6) `pnpm` báo lệch peer react ^19.3.1 vs 19.3.0.
+  - Trên web, Runner vẫn không gửi được vị trí; `/runs/new` chưa nhập checkpoint CSV và chưa cho chọn km cho checkpoint mơ hồ (làm ở trang `/`). Web `/runs/new` đã đổi sang `prepareSessionRoute`; e2e trình duyệt chạy lại sau thay đổi: 24 bước đạt, không lỗi JS.
+- **P3:** đã có race (FR-063, xem trên), app đã chạy và đăng nhập được trên iPhone thật (bản build Apple ID miễn phí, hết hạn sau 7 ngày, phải build lại bằng `expo run:ios --device`). Chưa có lời nhắn, nhắc nhở, cổ động viên gửi cổ vũ, lưu trữ race (FR-053, FR-064 trở đi).
+- Máy dev không có `pnpm` trên PATH: dùng `corepack pnpm …`; script gốc (`pnpm typecheck`) cần shim: `corepack enable --install-directory <thư mục> pnpm` rồi thêm thư mục đó vào PATH.
+- **Email thật:** mail đặt lại mật khẩu hiện chỉ in token ra console của API (`OutboxMailer`).
+- **Hạn chế đã biết của lưu trữ:** chưa đặt `DATABASE_SSL_CA` nên kết nối được mã hoá nhưng chưa xác minh chứng chỉ máy chủ; số lần đăng nhập sai (khoá 15 phút) đếm trong bộ nhớ một tiến trình; phiên đăng nhập hết hạn chưa được dọn định kỳ khỏi bảng `auth_sessions`.
+- **Endpoint `/spectator/:token`:** chưa giới hạn tần suất, và mỗi lần hỏi (5 giây một lần) trả cả tuyến lẫn toàn bộ mẫu tiến độ; ổn với 3–4 người dùng thử, cần rút gọn khi mở rộng.
+- **Kiểm chứng dữ liệu thật:** chưa có track GPS thật để kiểm AC-010; các test khớp tuyến dùng track tổng hợp. Chưa bật kích hoạt tự động theo checkpoint/địa hình. Chưa có bản DEM Open-Meteo thật.
+- **Hosting backend:** chưa chốt (đang cân nhắc Render Free); hiện API chỉ chạy trên máy dev.
+- **SRS thiếu FR-001 đến FR-039**, nên phần tài khoản dựa trên quyết định của chủ dự án (email + mật khẩu, nội bộ 3–4 người, hồ sơ tên + avatar, xoá tài khoản, quên mật khẩu, phiên 24 giờ).
+- **Giá trị "đề xuất" chưa được chủ dự án duyệt:** mật khẩu ≥ 8 ký tự, link đặt lại 30 phút, khoá 5 lần/15 phút, avatar ≤ 2 MB, giới hạn kích thước tải lên (tuyến ≤ 50.000 điểm, ≤ 200 checkpoint, ≤ 20.000 mẫu), và các ngưỡng nhịp/hết hạn số liệu trong `geo-core`.
+
+## Kiểm thử
+
+- Mỗi module `geo-core` có unit test (Vitest) với bộ GPX mẫu trong `packages/geo-core/fixtures/`.
+- Bộ mẫu tối thiểu: tuyến bình thường, GPX thiếu `ele`, GPX có độ cao nhiễu, tuyến đi rồi quay lại, tuyến nhiều vòng, track GPS có đoạn mất tín hiệu và đoạn nhảy xa (ví dụ km 6,8 sang km 9,5).
+- Test route matching bằng cách phát lại track GPS mẫu, không cần thiết bị thật.
+- Mã kiểm thử và tên biến bằng tiếng Anh; chuỗi giao diện bằng tiếng Việt.
+
+## Quy ước
+
+- Giao diện và giọng nói: tiếng Việt. Đơn vị: km, m, phút/km.
+- Mã FR/AC trong SRS (ví dụ FR-046, AC-010) ghi trong tên test hoặc mô tả PR khi liên quan.
+- Không commit khoá API hay file `.env`.

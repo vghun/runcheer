@@ -1,0 +1,48 @@
+@import '../spectator/spectator.css';
+.rn-nav { flex-wrap: wrap; }
+.rn-links { display: flex; gap: 24px; }
+.rn-links a { color: var(--sage); text-decoration: none; font-weight: 600; }
+.rn-links a.on, .rn-links a:hover { color: #fff; }
+.rn-user { display: flex; align-items: center; gap: 10px; color: var(--sage); font-size: .85rem; }
+.rn-avatar { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; border: 2px solid var(--forest-2); color: #fff; background: var(--forest); object-fit: cover; font-weight: 700; flex: none; }
+.rn-link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-size: .8rem; cursor: pointer; text-decoration: underline; }
+.rn-auth { max-width: 520px; }
+.rn-title { margin: 28px 0 0; color: #fff; font-family: var(--f-display); font-style: italic; font-weight: 800; font-size: clamp(2.6rem, 8vw, 4rem); line-height: .94; text-transform: uppercase; }
+.rn-card { background: var(--cream); color: var(--ink); border-radius: 18px; padding: 24px 24px 26px; }
+.rn-form { display: grid; gap: 18px; }
+.rn-form label { display: block; margin: 0 0 6px; color: var(--sage); font-size: .78rem; font-weight: 600; letter-spacing: .04em; }
+.rn-form input[type=text], .rn-form input[type=email], .rn-form input[type=password], .rn-form input[type=datetime-local] { width: 100%; padding: 12px 14px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px; color: #fff; font: inherit; }
+.rn-form input:focus { outline: none; border-color: var(--terra); }
+.rn-form .hint, .rn-hint { color: var(--muted); font-size: .8rem; margin: 6px 0 0; line-height: 1.5; }
+.rn-card .rn-form label { color: var(--ink-muted); }
+.rn-card .rn-form input[type=text], .rn-card .rn-form input[type=email], .rn-card .rn-form input[type=password] { background: #fff; border: 1px solid #cfcbbd; color: var(--ink); }
+.rn-card .rn-form .hint, .rn-card .rn-hint { color: var(--ink-muted); }
+.rn-actions { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-top: 4px; }
+.rn-actions .sp-btn { margin-top: 0; }
+.rn-card .sp-btn { background: var(--forest); color: var(--cream); }
+.rn-card .sp-btn:hover { background: var(--forest-2); }
+.rn-err, .rn-ok { margin: 4px 0 0; padding: 10px 14px; font-size: .88rem; line-height: 1.5; border-radius: 10px; }
+.rn-err { background: rgba(229, 119, 111, .14); color: #f3b9b4; }
+.rn-ok { background: rgba(111, 194, 154, .14); color: #b9e6d0; }
+.rn-card .rn-err { background: #f6dcd8; color: #8a2f28; }
+.rn-card .rn-ok { background: #dcefe4; color: #1f5a41; }
+.rn-sub { margin: 24px 0 0; color: var(--sage); font-size: .92rem; }
+.rn-sub a { color: var(--accent); font-weight: 600; }
+.rn-danger { background: transparent !important; border: 1px solid var(--danger) !important; color: var(--danger) !important; }
+.rn-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; padding: 16px 0; border-top: 1px solid var(--line); }
+.rn-row:first-child { border-top: 0; }
+.rn-row b { color: #fff; }
+.rn-row small { display: block; color: var(--muted); margin-top: 3px; }
+.rn-row .sp-btn { margin-top: 0; padding: 7px 18px; }
+.rn-fresh { margin: 0 0 18px; padding: 16px 18px; border-radius: 14px; border: 1px solid var(--terra); background: rgba(185, 121, 93, .12); }
+.rn-fresh code { display: block; margin: 8px 0; padding: 10px 12px; border-radius: 8px; background: #07100c; color: #fff; word-break: break-all; font-size: .85rem; }
+.rn-empty { color: var(--muted); padding: 18px 0; }
+.rn-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; margin: 18px 0; }
+.rn-form label.rn-file, .rn-file { display: inline-block; width: auto; margin: 0; cursor: pointer; }
+.sp-root .map { margin-top: 14px; }
+.rn-file input { display: none; }
+.rn-page { padding-bottom: 40px; }
+.rn-two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+@media (max-width: 760px) { .rn-two { grid-template-columns: 1fr; } }
+.rn-card .rn-sub { color: var(--ink-muted); }
+.rn-card .rn-sub a, .rn-card a { color: #8f4f36; }

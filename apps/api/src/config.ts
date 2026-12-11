@@ -1,0 +1,46 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+/**
+ * Loads `.env` files (never committed) into process.env. Variables already set in the shell win.
+ * Looks in the current folder (apps/api) and in the repository root.
+ */
+export function loadEnvFiles(cwd: string = process.cwd()): string[] {
+  const loaded: string[] = [];
+  for (const file of [resolve(cwd, '.env'), resolve(cwd, '../../.env')]) {
+    if (existsSync(file)) {
+      process.loadEnvFile(file);
+      loaded.push(file);
+    }
+  }
+  return loaded;
+}
+
+export interface AppConfig {
+  databaseUrl?: string;
+  databaseSslCa?: string;
+  supabaseUrl?: string;
+  supabaseServiceRoleKey?: string;
+  avatarBucket: string;
+  invitedEmails: string[];
+  webBaseUrl: string;
+}
+
+const clean = (v: string | undefined) => (v && v.trim() ? v.trim() : undefined);
+
+export function readConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const config: AppConfig = {
+    avatarBucket: clean(env['SUPABASE_AVATAR_BUCKET']) ?? 'avatars',
+    invitedEmails: (env['INVITED_EMAILS'] ?? '').split(',').map((e) => e.trim()).filter(Boolean),
+    webBaseUrl: clean(env['WEB_BASE_URL']) ?? 'http://localhost:3000',
+  };
+  const databaseUrl = clean(env['DATABASE_URL']);
+  if (databaseUrl) config.databaseUrl = databaseUrl;
+  const ca = clean(env['DATABASE_SSL_CA']);
+  if (ca) config.databaseSslCa = ca;
+  const url = clean(env['SUPABASE_URL']);
+  if (url) config.supabaseUrl = url;
+  const key = clean(env['SUPABASE_SERVICE_ROLE_KEY']);
+  if (key) config.supabaseServiceRoleKey = key;
+  return config;
+}

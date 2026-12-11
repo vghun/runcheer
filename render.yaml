@@ -1,0 +1,31 @@
+# Render Blueprint for the RunCheer API (free plan). Render reads this file from the repository root.
+# Secrets are NOT in this file: `sync: false` makes Render ask for each value in its dashboard
+# (copy them from apps/api/.env, which is never committed).
+services:
+  - type: web
+    name: runcheer-api
+    runtime: node
+    plan: free
+    region: singapore
+    # Install only the API and what it needs (not the Expo app or the web), then `nest build` -> apps/api/dist.
+    buildCommand: npx --yes pnpm@10.33.0 install --frozen-lockfile --filter "@runcheer/api..." && npx --yes pnpm@10.33.0 --filter @runcheer/api build
+    startCommand: node apps/api/dist/main.js
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Supabase: Session pooler connection string (IPv4), as in apps/api/.env.
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      # Emails allowed to register, comma-separated.
+      - key: INVITED_EMAILS
+        sync: false
+      # The web address on Vercel (https://<project>.vercel.app): share links are built from it,
+      # and it must be allowed by CORS. Fill both once the web is deployed.
+      - key: WEB_BASE_URL
+        sync: false
+      - key: WEB_ORIGIN
+        sync: false

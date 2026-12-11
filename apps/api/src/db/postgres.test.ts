@@ -1,0 +1,280 @@
+import { randomUUID } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { AccountsService } from '../accounts/accounts.service.js';
+import { InMemoryAvatarStorage, OutboxMailer } from '../accounts/in-memory.js';
+import { ScryptPasswordHasher } from '../accounts/password.js';
+import { PgAccountRepository } from '../accounts/pg-repository.js';
+import type { PasswordHasher } from '../accounts/types.js';
+import { ShareLinksCleaner } from '../accounts/share-links-cleaner.js';
+import { SessionsCleaner, SessionsService } from '../sessions/index.js';
+import { PgSessionRepository } from '../sessions/pg-repository.js';
+import { ShareLinksService } from '../share-links/index.js';
+import { PgShareLinkRepository } from '../share-links/pg-repository.js';
+import { RacesCleaner, RacesService } from '../races/index.js';
+import { PgRaceRepository } from '../races/pg-repository.js';
+import { SpectatorService } from '../spectator/spectator.service.js';
+import type { Db } from './db.js';
+import { runMigrations } from './migrate.js';
+
+/** Real PostgreSQL (PGlite, in this process) so the SQL and the schema are tested for real, with no server. */
+function pgliteDb(pg: PGlite): Db {
+  return {
+    query: async <T>(text: string, params?: unknown[]) => {
+      if (params === undefined) {
+        const results = await pg.exec(text);
+        return { rows: (results.at(-1)?.rows ?? []) as T[] };
+      }
+      return { rows: (await pg.query<T>(text, params)).rows };
+    },
+  };
+}
+
+const HOUR = 3_600_000;
+const T0 = 1_800_000_000_000;
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const startBody = {
+  raceName: 'Giải thử',
+  route: { name: 'Tuyến', points: [{ lat: 21, lon: 105, ele: 10 }, { lat: 21.001, lon: 105, ele: 12 }], elevationSource: 'GPX' },
+  checkpoints: [{ id: 'c1', name: 'Nước', type: 'WATER_STATION', distanceMeters: 50, lat: 21.0005, lon: 105, dataSource: 'ROUTE' }],
+};
+
+let pg: PGlite;
+let db: Db;
+
+/** Builds the whole app on `db`. Calling it again simulates a server restart: same data, new objects. */
+const fakeHasher: PasswordHasher = { hash: async (p) => `h:${p}`, verify: async (p, h) => h === `h:${p}` };
+
+function boot(avatars = new InMemoryAvatarStorage(), mailer = new OutboxMailer(), hasher: PasswordHasher = fakeHasher) {
+  const sessions = new SessionsService(new PgSessionRepository(db), randomUUID);
+  const raceRepo = new PgRaceRepository(db);
+  const links = new ShareLinksService(new PgShareLinkRepository(db), sessions, randomUUID, {}, { getRaceOwner: async (id) => (await raceRepo.findById(id))?.runnerId });
+  const races = new RacesService(raceRepo, sessions, links, randomUUID);
+  const accounts = new AccountsService(new PgAccountRepository(db), hasher, avatars, mailer, [new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races)], randomUUID, {
+    invitedEmails: ['runner@example.com'],
+  });
+  const spectator = new SpectatorService(
+    links,
+    sessions,
+    async (id) => {
+      const p = await accounts.getProfile(id);
+      return p.ok ? p.profile.displayName : undefined;
+    },
+    races,
+  );
+  return { sessions, links, races, accounts, spectator, avatars, mailer };
+}
+
+beforeEach(async () => {
+  pg = new PGlite();
+  db = pgliteDb(pg);
+  await runMigrations(db);
+});
+
+const count = async (table: string) => Number((await db.query<{ n: string | number }>(`select count(*) as n from ${table}`)).rows[0]?.n);
+
+describe('database: schema and migrations', () => {
+  it('applies each migration once', async () => {
+    expect(await runMigrations(db)).toEqual([]);
+    expect(await count('schema_migrations')).toBe(2);
+  });
+
+  it('turns row level security on for every table, so the public Supabase key reads nothing', async () => {
+    const { rows } = await db.query<{ relname: string; relrowsecurity: boolean }>(
+      `select c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = 'public' and c.relkind = 'r' and c.relname <> 'schema_migrations'`,
+    );
+    expect(rows.map((r) => r.relname).sort()).toEqual(['accounts', 'auth_sessions', 'password_resets', 'races', 'run_sessions', 'session_samples', 'share_links']);
+    expect(rows.every((r) => r.relrowsecurity)).toBe(true);
+  });
+
+  it('refuses a second account with the same email and a SESSION link without a session', async () => {
+    const app = boot();
+    await app.accounts.register({ email: 'runner@example.com', password: 'matkhau-dai', displayName: 'A' }, T0);
+    const row = (id: string) => db.query('insert into accounts (id,email,password_hash,display_name,created_at) values ($1,$2,$3,$4,$5)', [id, 'runner@example.com', 'x', 'B', T0]);
+    await expect(row(randomUUID())).rejects.toThrow();
+    const acc = (await db.query<{ id: string }>('select id from accounts')).rows[0]!.id;
+    await expect(db.query(`insert into share_links (id,runner_id,scope_kind,token_hash,created_at) values ($1,$2,'SESSION','h',1)`, [randomUUID(), acc])).rejects.toThrow();
+  });
+});
+
+describe('database: accounts survive a restart', () => {
+  it('register, sign in, profile, avatar, password reset all persist', async () => {
+    const first = boot();
+    const reg = await first.accounts.register({ email: 'Runner@Example.com', password: 'matkhau-dai', displayName: '  Hùng ' }, T0);
+    if (!reg.ok) throw new Error(reg.message);
+    const login = await first.accounts.login('runner@example.com', 'matkhau-dai', T0);
+    if (!login.ok) throw new Error(login.message);
+    await first.accounts.setAvatar(reg.profile.id, PNG, T0);
+    await first.accounts.updateDisplayName(reg.profile.id, 'Hùng Chạy');
+
+    const second = boot(first.avatars); // restart
+    expect(await second.accounts.authenticate(login.token, T0 + HOUR)).toMatchObject({ ok: true, accountId: reg.profile.id });
+    expect(await second.accounts.authenticate(login.token, T0 + 24 * HOUR)).toMatchObject({ ok: false });
+    expect(await second.accounts.getProfile(reg.profile.id)).toMatchObject({ ok: true, profile: { displayName: 'Hùng Chạy', hasAvatar: true, email: 'runner@example.com' } });
+    expect((await second.accounts.getAvatar(reg.profile.id))?.contentType).toBe('image/png');
+
+    await second.accounts.requestPasswordReset('runner@example.com', T0);
+    const token = second.mailer.sent[0]!.token;
+    const third = boot(first.avatars);
+    expect(await third.accounts.resetPassword(token, 'mat-khau-moi-1', T0 + 1000)).toMatchObject({ ok: true });
+    expect(await third.accounts.authenticate(login.token, T0 + 1000)).toMatchObject({ ok: false });
+    expect(await third.accounts.login('runner@example.com', 'mat-khau-moi-1', T0 + 1000)).toMatchObject({ ok: true });
+    expect(await count('password_resets')).toBe(0);
+  });
+
+  it('the stored password is the hash, and tokens are stored hashed', async () => {
+    const app = boot(new InMemoryAvatarStorage(), new OutboxMailer(), new ScryptPasswordHasher());
+    await app.accounts.register({ email: 'runner@example.com', password: 'matkhau-dai', displayName: 'A' }, T0);
+    const login = await app.accounts.login('runner@example.com', 'matkhau-dai', T0);
+    if (!login.ok) throw new Error('login');
+    const dump = JSON.stringify((await db.query('select * from accounts')).rows) + JSON.stringify((await db.query('select * from auth_sessions')).rows);
+    expect(dump).not.toContain('matkhau-dai');
+    expect(dump).not.toContain(login.token);
+  });
+});
+
+describe('database: sessions, links and the spectator view survive a restart', () => {
+  it('a Runner\'s session, samples (in order) and link keep working after restart', async () => {
+    const a = boot();
+    const reg = await a.accounts.register({ email: 'runner@example.com', password: 'matkhau-dai', displayName: 'Hùng' }, T0);
+    if (!reg.ok) throw new Error('register');
+    const id = reg.profile.id;
+    const started = await a.sessions.start(id, startBody, T0);
+    if (!started.ok) throw new Error(started.message);
+    await a.sessions.update(id, started.session.id, {
+      samples: [{ time: T0 + 1000, progressMeters: 10.5 }, { time: T0 + 2000, progressMeters: 25 }],
+      match: { status: 'ON_ROUTE', confidence: { value: 0.9, level: 'HIGH' } },
+      lastFix: { lat: 21, lon: 105, time: T0 + 2000 },
+      gpsLostSinceMs: T0 + 1500,
+    }, T0 + 2000);
+    await a.sessions.update(id, started.session.id, { samples: [{ time: T0 + 3000, progressMeters: 40 }] }, T0 + 3000);
+    await a.sessions.confirmCheckpoint(id, started.session.id, 'c1', {}, T0 + 3500);
+    const link = await a.links.createLink(id, { kind: 'ALL_SESSIONS' }, T0);
+    if (!link.ok) throw new Error('link');
+
+    const b = boot(); // restart
+    const r = await b.spectator.snapshotForToken(link.token, T0 + 4000);
+    expect(r).toMatchObject({ ok: true, snapshot: { runnerName: 'Hùng', raceName: 'Giải thử', status: 'LIVE', asOf: T0 + 3000 } });
+    if (!r.ok) return;
+    expect(r.snapshot.samples).toEqual([
+      { time: T0 + 1000, progressMeters: 10.5 },
+      { time: T0 + 2000, progressMeters: 25 },
+      { time: T0 + 3000, progressMeters: 40 },
+    ]);
+    // The second update sent no match/fix/gpsLost: they are cleared, as for the in-memory version.
+    expect(r.snapshot.match).toBeUndefined();
+    expect(r.snapshot.lastFix).toBeUndefined();
+    expect(r.snapshot.gpsLostSinceMs).toBeUndefined();
+    expect(r.snapshot.route.points).toHaveLength(2);
+    expect(r.snapshot.checkpoints[0]?.name).toBe('Nước');
+    // A confirmation (CONFIRMED) is saved with the checkpoint and survives the restart.
+    expect(r.snapshot.checkpoints[0]).toMatchObject({ id: 'c1', confirmed: true, confirmedAt: T0 + 3500 });
+    // Epoch milliseconds stay exact numbers.
+    expect(r.snapshot.startedAt).toBe(T0);
+    expect(JSON.stringify(r.snapshot)).not.toContain('runner@example.com');
+  });
+
+  it('refuses backwards progress against stored samples, and ending is persisted', async () => {
+    const a = boot();
+    const reg = await a.accounts.register({ email: 'runner@example.com', password: 'matkhau-dai', displayName: 'Hùng' }, T0);
+    if (!reg.ok) throw new Error('register');
+    const s = await a.sessions.start(reg.profile.id, startBody, T0);
+    if (!s.ok) throw new Error('start');
+    await a.sessions.update(reg.profile.id, s.session.id, { samples: [{ time: T0 + 1000, progressMeters: 50 }] }, T0 + 1000);
+    const b = boot();
+    expect(await b.sessions.update(reg.profile.id, s.session.id, { samples: [{ time: T0 + 2000, progressMeters: 40 }] }, T0 + 2000)).toMatchObject({ ok: false });
+    await b.sessions.end(reg.profile.id, s.session.id, T0 + HOUR);
+    const c = boot();
+    expect(await c.sessions.listForRunner(reg.profile.id)).toMatchObject([{ status: 'ENDED', endedAt: T0 + HOUR }]);
+    expect(await c.sessions.start(reg.profile.id, startBody, T0 + 2 * HOUR)).toMatchObject({ ok: true });
+  });
+
+  it('times with a fraction of a millisecond (as iOS sends them) are stored as whole milliseconds', async () => {
+    const a = boot();
+    const reg = await a.accounts.register({ email: 'runner@example.com', password: 'matkhau-dai', displayName: 'Hùng' }, T0);
+    if (!reg.ok) throw new Error('register');
+    const s = await a.sessions.start(reg.profile.id, startBody, T0);
+    if (!s.ok) throw new Error('start');
+    const r = await a.sessions.update(reg.profile.id, s.session.id, {
+      samples: [{ time: T0 + 1000.2224, progressMeters: 10 }],
+      lastFix: { lat: 21, lon: 105, time: T0 + 1000.2224 },
+      gpsLostSinceMs: T0 + 1000.2224,
+    }, T0 + 2000);
+    expect(r).toMatchObject({ ok: true });
+    const stored = await boot().sessions.getRecord(s.session.id);
+    expect(stored).toMatchObject({ gpsLostSinceMs: T0 + 1000, lastFix: { time: T0 + 1000 }, samples: [{ time: T0 + 1000 }] });
+  });
+
+  it('a revoked link stays revoked after restart', async () => {
+    const a = boot();
+    const reg = await a.accounts.register({ email: 'runner@example.com', password: 'matkhau-dai', displayName: 'Hùng' }, T0);
+    if (!reg.ok) throw new Error('register');
+    await a.sessions.start(reg.profile.id, startBody, T0);
+    const link = await a.links.createLink(reg.profile.id, { kind: 'ALL_SESSIONS' }, T0);
+    if (!link.ok) throw new Error('link');
+    await a.links.revokeLink(reg.profile.id, link.link.id, T0 + 10);
+    const b = boot();
+    expect(await b.spectator.snapshotForToken(link.token, T0 + 20)).toMatchObject({ ok: false });
+    expect(await b.links.listLinks(reg.profile.id)).toMatchObject([{ status: 'REVOKED', revokedAt: T0 + 10 }]);
+  });
+});
+
+describe('database: races (FR-063, migration 002)', () => {
+  it('a race, its link and the run it became survive a restart; a mistyped race id finds nothing', async () => {
+    const a = boot();
+    const reg = await a.accounts.register({ email: 'runner@example.com', password: 'matkhau-dai', displayName: 'Hùng' }, T0);
+    if (!reg.ok) throw new Error('register');
+    const id = reg.profile.id;
+    const gun = T0 + 48 * HOUR;
+    const created = await a.races.create(id, { name: 'Giải thử', scheduledStartAt: gun, route: startBody.route, checkpoints: startBody.checkpoints }, T0);
+    if (!created.ok) throw new Error(created.message);
+    const link = await a.links.createLink(id, { kind: 'RACE', raceId: created.race.id }, T0);
+    if (!link.ok) throw new Error(link.message);
+
+    const b = boot(); // restart
+    expect(await b.spectator.snapshotForToken(link.token, T0 + 1)).toMatchObject({ ok: true, snapshot: { status: 'SCHEDULED', scheduledStartAt: gun } });
+    expect(await b.races.list(id)).toMatchObject([{ status: 'SHARED', scheduledStartAt: gun }]);
+    expect(await b.races.get(id, 'not-a-uuid')).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    const runId = randomUUID();
+    expect(await b.races.start(id, created.race.id, { sessionId: runId, startedAt: gun + 30_000, startedBy: 'AUTO_GPS' }, gun + 40_000)).toMatchObject({ ok: true });
+
+    const c = boot();
+    expect(await c.spectator.snapshotForToken(link.token, gun + 50_000)).toMatchObject({
+      ok: true,
+      snapshot: { status: 'LIVE', startedAt: gun + 30_000, startSource: 'GPS', scheduledStartAt: gun },
+    });
+    // Retry after restart: same run, nothing doubled.
+    expect(await c.races.start(id, created.race.id, { sessionId: runId, startedAt: gun + 30_000, startedBy: 'AUTO_GPS' }, gun + 60_000)).toMatchObject({ ok: true });
+    expect(await count('run_sessions')).toBe(1);
+
+    await c.sessions.end(id, runId, gun + HOUR);
+    expect(await c.races.delete(id, created.race.id, gun + HOUR + 1)).toMatchObject({ ok: true });
+    expect(await count('races')).toBe(0);
+    expect((await db.query<{ race_id: string | null }>('select race_id from run_sessions')).rows[0]?.race_id).toBeNull();
+    expect(await c.spectator.snapshotForToken(link.token, gun + HOUR + 2)).toMatchObject({ ok: false });
+  });
+});
+
+describe('database: deleting an account (CLAUDE.md rule 8)', () => {
+  it('removes every row of the Runner, leaves other Runners alone, and removes the avatar file', async () => {
+    const mine = boot();
+    const other = new AccountsService(new PgAccountRepository(db), fakeHasher, mine.avatars, mine.mailer, [], randomUUID, { invitedEmails: ['other@example.com'] });
+    const o = await other.register({ email: 'other@example.com', password: 'matkhau-dai', displayName: 'Lan' }, T0);
+    const reg = await mine.accounts.register({ email: 'runner@example.com', password: 'matkhau-dai', displayName: 'Hùng' }, T0);
+    if (!reg.ok || !o.ok) throw new Error('register');
+    await mine.accounts.login('runner@example.com', 'matkhau-dai', T0);
+    await mine.accounts.setAvatar(reg.profile.id, PNG, T0);
+    const s = await mine.sessions.start(reg.profile.id, startBody, T0);
+    if (!s.ok) throw new Error('start');
+    await mine.sessions.update(reg.profile.id, s.session.id, { samples: [{ time: T0 + 1, progressMeters: 1 }] }, T0 + 1);
+    await mine.links.createLink(reg.profile.id, { kind: 'ALL_SESSIONS' }, T0);
+    await mine.accounts.requestPasswordReset('runner@example.com', T0);
+
+    expect(await mine.accounts.deleteAccount(reg.profile.id, 'matkhau-dai', T0 + 5)).toEqual({ ok: true });
+    for (const table of ['auth_sessions', 'password_resets', 'run_sessions', 'session_samples', 'share_links']) expect(await count(table)).toBe(0);
+    expect(await count('accounts')).toBe(1);
+    expect(mine.avatars.files.size).toBe(0);
+    expect(await other.getProfile(o.profile.id)).toMatchObject({ ok: true });
+  });
+});

@@ -1,0 +1,55 @@
+{
+  "expo": {
+    "name": "RunCheer",
+    "slug": "runcheer",
+    "scheme": "runcheer",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "bundleIdentifier": "com.ghun.runcheer.app",
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "location"
+        ],
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        },
+        "NSLocationWhenInUseUsageDescription": "RunCheer cần vị trí của bạn để ghi buổi chạy và cho người thân theo dõi.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "RunCheer cần vị trí kể cả khi tắt màn hình để tiếp tục ghi buổi chạy."
+      }
+    },
+    "android": {
+      "package": "com.runcheer.app",
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "POST_NOTIFICATIONS"
+      ]
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "RunCheer cần vị trí kể cả khi tắt màn hình để tiếp tục ghi buổi chạy.",
+          "locationWhenInUsePermission": "RunCheer cần vị trí của bạn để ghi buổi chạy và cho người thân theo dõi.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      "expo-status-bar"
+    ]
+  }
+}
