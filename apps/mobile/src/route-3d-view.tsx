@@ -1,0 +1,81 @@
+import { useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { WebView } from 'react-native-webview';
+import { colors, fonts, s } from './theme';
+
+/** The web app that serves the 3D map page (apps/web/app/embed/route-3d). Dot access so Expo inlines it. */
+export const WEB_URL = process.env.EXPO_PUBLIC_WEB_URL ?? 'https://runcheer.vercel.app';
+
+/** More points than this only slow the WebView down; the line looks the same. */
+const MAX_POINTS = 2500;
+
+type LatLon = { lat: number; lon: number };
+
+function thin<T>(points: readonly T[], max: number): T[] {
+  if (points.length <= max) return [...points];
+  const step = (points.length - 1) / (max - 1);
+  return Array.from({ length: max }, (_, i) => points[Math.round(i * step)]!);
+}
+
+/**
+ * 3D route map (MapLibre GL JS with terrain) inside a WebView. The route is handed to the page on the phone
+ * before it loads; nothing about it is sent to a server. Needs a network for the map and terrain tiles.
+ */
+export function Route3DView({ points, checkpoints, height = 440 }: { points: readonly LatLon[]; checkpoints: ReadonlyArray<LatLon & { name: string; type?: string }>; height?: number }) {
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [attempt, setAttempt] = useState(0);
+  const inject = useMemo(() => {
+    const route = { points: thin(points, MAX_POINTS).map((p) => ({ lat: p.lat, lon: p.lon })), checkpoints: checkpoints.map((c) => ({ name: c.name, lat: c.lat, lon: c.lon, ...(c.type ? { type: c.type } : {}) })) };
+    return `window.__RUNCHEER_ROUTE__ = ${JSON.stringify(route)}; true;`;
+  }, [points, checkpoints]);
+
+  return (
+    <View style={{ height, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, marginTop: 14 }}>
+      <WebView
+        key={attempt}
+        source={{ uri: `${WEB_URL}/embed/route-3d` }}
+        injectedJavaScriptBeforeContentLoaded={inject}
+        onMessage={(e) => {
+          try {
+            const msg = JSON.parse(e.nativeEvent.data) as { type?: string };
+            if (msg.type === 'ready') setState('ready');
+            if (msg.type === 'error') setState((cur) => (cur === 'ready' ? cur : 'error'));
+          } catch {
+            /* ignore */
+          }
+        }}
+        onError={() => setState('error')}
+        onHttpError={() => setState('error')}
+        originWhitelist={['https://*', 'http://*']}
+        setSupportMultipleWindows={false}
+        bounces={false}
+        scrollEnabled={false}
+        style={{ backgroundColor: colors.bg }}
+      />
+      {state !== 'ready' ? (
+        <View style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg, padding: 24 }}>
+          {state === 'loading' ? (
+            <>
+              <ActivityIndicator color={colors.accent} />
+              <Text style={[s.p, { marginTop: 10, textAlign: 'center' }]}>Đang dựng bản đồ 3D…</Text>
+            </>
+          ) : (
+            <>
+              <Text style={[s.p, { textAlign: 'center' }]}>Không tải được bản đồ 3D. Bản đồ cần mạng; số liệu tuyến bên dưới vẫn xem được.</Text>
+              <Pressable
+                onPress={() => {
+                  setState('loading');
+                  setAttempt((n) => n + 1);
+                }}
+                style={{ marginTop: 12 }}
+                hitSlop={8}
+              >
+                <Text style={{ color: colors.accent, fontFamily: fonts.semi }}>Thử lại</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+      ) : null}
+    </View>
+  );
+}

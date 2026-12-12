@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { analyzeRoute, canArm, type ImportedRoute } from '@runcheer/geo-core';
+import { analyzeRoute, canArm, computeRouteStats, type AnalyzedRoute, type ImportedRoute, type RouteStats } from '@runcheer/geo-core';
 import { getRace, listRaces, type RaceDetail, type RaceSummary } from './api';
 import { armedRunState } from './engine/run-engine';
 import type { RunInfo } from './engine/types';
@@ -62,8 +62,8 @@ export const newRunId = () =>
     return (c === 'x' ? r : (r & 3) | 8).toString(16);
   });
 
-/** "Sẵn sàng": save the race as an armed run on the phone. The caller then starts GPS. */
-export async function armRace(race: RaceDetail, now = Date.now()): Promise<RunInfo> {
+/** The race route with distances along it and its figures (label ROUTE), all from geo-core. */
+export function analyzeRaceRoute(race: RaceDetail): { analyzed: AnalyzedRoute; stats: RouteStats } {
   const withEle = race.route.points.filter((p) => p.ele !== undefined).length;
   const imported: ImportedRoute = {
     kind: 'TRACK',
@@ -74,6 +74,13 @@ export async function armRace(race: RaceDetail, now = Date.now()): Promise<RunIn
     ...(race.route.name ? { name: race.route.name } : {}),
   };
   const analyzed = analyzeRoute(imported);
+  const stats = computeRouteStats({ route: analyzed, source: race.route.elevationSource, ...(race.route.elevationProvider ? { provider: race.route.elevationProvider } : {}) });
+  return { analyzed, stats };
+}
+
+/** "Sẵn sàng": save the race as an armed run on the phone. The caller then starts GPS. */
+export async function armRace(race: RaceDetail, now = Date.now()): Promise<RunInfo> {
+  const { analyzed } = analyzeRaceRoute(race);
   const info: RunInfo = {
     sessionId: newRunId(),
     serverUrl: await readServerUrl(),

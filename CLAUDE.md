@@ -30,6 +30,7 @@ TypeScript cho toàn bộ, một monorepo (pnpm workspaces).
 | Bản đồ | OpenFreeMap tiles (bắt buộc giữ ghi công OpenMapTiles + OpenStreetMap) |
 | Độ cao khi GPX thiếu | Open-Meteo Elevation API (chỉ được vì đang phi thương mại) |
 | Geocoding | LocationIQ (bắt buộc có link ghi công) |
+| Địa hình 3D (chỉ minh hoạ, không lấy số) | AWS Open Data Terrain Tiles (Terrarium, miễn phí, không cần tài khoản), ghi công theo https://github.com/tilezen/joerd/blob/master/docs/attribution.md |
 | Push | FCM hoặc Expo Push |
 | Giọng đọc nhắc nhở | TTS có sẵn trên máy (`expo-speech`), tiếng Việt |
 | Hosting | API: Render Free (`render.yaml`, https://runcheer-api.onrender.com, ngủ sau ~15 phút, lần gọi đầu chậm 30–50 giây). Web: Vercel (`apps/web/vercel.json`, https://runcheer.vercel.app). Cả hai tự deploy khi push lên `main` của https://github.com/vghun/runcheer |
@@ -112,9 +113,9 @@ Chỉ bật kích hoạt tự động theo checkpoint và địa hình khi route
 
 ## Tiến độ (cập nhật 11/12/2026)
 
-Đã xong và có test (geo-core 183 test + 1 bỏ qua, api 94 test, mobile 27 test; web chưa có test tự động; `pnpm typecheck` sạch cả 5 package):
+Đã xong và có test (geo-core 183 test + 1 bỏ qua, api 94 test, mobile 32 test; web chưa có test tự động; `pnpm typecheck` sạch cả 5 package):
 - **Race có giờ xuất phát + tự bắt đầu theo GPS (FR-063, mới 11/12/2026; đề xuất sửa FR-063 đã đặt trong SRS, chờ chủ dự án duyệt):**
-  - Runner tạo race trước ngày chạy: tên, giờ xuất phát, tuyến GPX. Tạo ở web `/runs/new`; xem danh sách, tạo link và xoá ở `/runs`.
+  - Runner tạo race trước ngày chạy: tên, giờ xuất phát, tuyến GPX. Tạo ở web `/runs/new` hoặc trong app (màn hình "Tạo race": chọn GPX, tên, ngày bằng nút Hôm nay/Ngày mai/‹ ›, giờ bằng nút chọn nhanh và tăng/giảm, phút bước 5; logic ở `apps/mobile/src/race-time.ts` có test); xem danh sách, tạo link và xoá ở `/runs`. Trong app, bấm vào race để xem **tuyến 3D** (màn hình chi tiết race): trang web `/embed/route-3d` (MapLibre GL JS, địa hình phóng đại 1,6×, nút "Bay dọc tuyến") nhúng qua `react-native-webview`; app đưa tuyến vào trang ngay trên máy (`window.__RUNCHEER_ROUTE__`), không gửi lên máy chủ; cần mạng và cần web đã deploy (`EXPO_PUBLIC_WEB_URL`, mặc định https://runcheer.vercel.app). Cự ly, D+/D-, biểu đồ độ cao vẫn tính bằng geo-core từ GPX (ROUTE).
   - API: `GET|POST /races`, `GET|PATCH|DELETE /races/:id`, `POST /races/:id/start`.
     - `start` nhận `{sessionId (UUID do app tạo), startedAt, startedBy: AUTO_GPS|MANUAL}`. Gửi lại an toàn, nên app bắt đầu khi offline rồi gửi sau.
     - Không xoá được race đang LIVE. Xoá race thì thu hồi link nhưng giữ buổi chạy.

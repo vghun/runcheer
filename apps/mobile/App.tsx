@@ -4,7 +4,9 @@ import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
+import { CreateRaceScreen } from './src/screens/create-race-screen';
 import { HomeScreen } from './src/screens/home-screen';
+import { RaceDetailScreen } from './src/screens/race-detail-screen';
 import { LoginScreen } from './src/screens/login-screen';
 import { RegisterScreen } from './src/screens/register-screen';
 import { RunScreen } from './src/screens/run-screen';
@@ -18,6 +20,8 @@ type Screen =
   | { name: 'register' }
   | { name: 'home'; displayName: string }
   | { name: 'run'; displayName: string }
+  | { name: 'newRace'; displayName: string }
+  | { name: 'race'; raceId: string; displayName: string }
   /** `back` is where "Quay lại" returns to: the share screen opens from both home and the run screen. */
   | { name: 'share'; back: 'home' | 'run'; displayName: string };
 
@@ -54,7 +58,17 @@ export default function App() {
         <HomeScreen
           displayName={screen.displayName}
           onStarted={() => setScreen({ name: 'run', displayName: screen.displayName })}
+          onCreateRace={() => setScreen({ name: 'newRace', displayName: screen.displayName })}
+          onOpenRace={(raceId) => setScreen({ name: 'race', raceId, displayName: screen.displayName })}
           onShare={() => setScreen({ name: 'share', back: 'home', displayName: screen.displayName })}
+          onSignedOut={signOut}
+        />
+      ) : null}
+      {fontsReady && screen.name === 'race' ? <RaceDetailScreen raceId={screen.raceId} onBack={() => toHomeScreen(screen.displayName)} /> : null}
+      {fontsReady && screen.name === 'newRace' ? (
+        <CreateRaceScreen
+          onBack={() => toHomeScreen(screen.displayName)}
+          onCreated={() => toHomeScreen(screen.displayName)}
           onSignedOut={signOut}
         />
       ) : null}
