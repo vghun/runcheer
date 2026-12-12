@@ -113,7 +113,7 @@ Chỉ bật kích hoạt tự động theo checkpoint và địa hình khi route
 
 ## Tiến độ (cập nhật 11/12/2026)
 
-Đã xong và có test (geo-core 183 test + 1 bỏ qua, api 94 test, mobile 32 test; web chưa có test tự động; `pnpm typecheck` sạch cả 5 package):
+Đã xong và có test (geo-core 192 test + 1 bỏ qua, api 94 test, mobile 33 test; web chưa có test tự động; `pnpm typecheck` sạch cả 5 package):
 - **Race có giờ xuất phát + tự bắt đầu theo GPS (FR-063, mới 11/12/2026; đề xuất sửa FR-063 đã đặt trong SRS, chờ chủ dự án duyệt):**
   - Runner tạo race trước ngày chạy: tên, giờ xuất phát, tuyến GPX. Tạo ở web `/runs/new` hoặc trong app (màn hình "Tạo race": chọn GPX, tên, ngày bằng nút Hôm nay/Ngày mai/‹ ›, giờ bằng nút chọn nhanh và tăng/giảm, phút bước 5; logic ở `apps/mobile/src/race-time.ts` có test); xem danh sách, tạo link và xoá ở `/runs`. Trong app, bấm vào race để xem **tuyến 3D** (màn hình chi tiết race): trang web `/embed/route-3d` (MapLibre GL JS, địa hình phóng đại 1,6×, nút "Bay dọc tuyến") nhúng qua `react-native-webview`; app đưa tuyến vào trang ngay trên máy (`window.__RUNCHEER_ROUTE__`), không gửi lên máy chủ; cần mạng và cần web đã deploy (`EXPO_PUBLIC_WEB_URL`, mặc định https://runcheer.vercel.app). Cự ly, D+/D-, biểu đồ độ cao vẫn tính bằng geo-core từ GPX (ROUTE). Web cũng có nút **2D/3D** (mặc định 2D) trên bản đồ ở trang cổ động viên (chấm Runner ESTIMATED + GPS thô, nút "Tới vị trí"), trang Xem tuyến `/` và Tạo race `/runs/new`; component chung `apps/web/app/route-map-3d.tsx`.
   - API: `GET|POST /races`, `GET|PATCH|DELETE /races/:id`, `POST /races/:id/start`.
@@ -130,6 +130,12 @@ Chỉ bật kích hoạt tự động theo checkpoint và địa hình khi route
   - Đồng hồ không điều khiển được app (Apple Watch/Garmin không bật được app bên thứ ba); iOS không cho app tự mở đúng giờ.
   - Ngưỡng ở `RaceStartConfig` và giới hạn API (giờ race trong quá khứ ≤ 24 giờ, xa nhất 2 năm, `startedAt` chậm nhất 24 giờ) là **đề xuất, chưa duyệt**.
   - Chưa thử ngoài đời: tạo race giờ = hiện tại + 5 phút, bấm Sẵn sàng, đi bộ 50–100 m (checklist mục 6).
+- **Chi tiết race, pace từng km, độ cao trên bản đồ (12/12/2026):**
+  - Web `/runs/[id]` (bấm tên race hoặc "Chi tiết · 3D" ở `/runs`): bản đồ mặc định 3D, thông tin đã đặt (cự ly, D+/D-, giờ mở "Sẵn sàng", giờ tự bắt đầu sớm nhất, liên kết), checkpoint, tạo liên kết, sửa tên/giờ (`datetime-local`), đổi GPX (thay luôn checkpoint), xoá. Sửa chỉ khi DRAFT/SHARED (API `PATCH /races/:id` đã có sẵn).
+  - App, màn hình chi tiết race: thông tin đã đặt, đổi giờ (bộ chọn chung `src/start-picker.tsx`, `pickFromMs` có test), đổi GPX, đổi tên; sửa xong gọi `loadRaces()` để cập nhật bản trên máy. Nếu máy đang "Sẵn sàng" cho race đó thì nhắc huỷ chờ rồi bấm lại. Cần build lại app để có phần này.
+  - `geo-core/pace/splits.ts` (`kmSplits`, có test): pace từng km từ tiến độ ước tính (ESTIMATED); mốc km rơi vào khoảng trống dữ liệu (> 90 giây hoặc > 400 m giữa hai mẫu, giá trị đề xuất) thì km đó "không đủ dữ liệu", không nội suy. `SpectatorView.splits`; trang cổ động viên có mục "Pace từng km".
+  - Biểu đồ độ cao nằm đè phần dưới bản đồ (2D và 3D) ở trang cổ động viên và trang chi tiết race (web `profile-overlay.tsx`, app `src/elevation-profile.tsx`), có nút Ẩn; chừa 30 px dưới cùng cho dòng ghi công bản đồ. Trang nhúng `/embed/route-3d` nhận `bottomInset` để khung tuyến tránh phần biểu đồ.
+  - `geo-core/session-route/stored-route.ts` (`analyzeStoredRoute`): một hàm đọc tuyến đã lưu cho spectator, web và app.
 - **Sửa lỗi 11/12/2026:** iOS gửi mốc thời gian có phần lẻ mili giây làm cột `bigint` báo lỗi, nên mọi lần gửi có `gpsLostSinceMs` trả 500. Giờ server và app đều làm tròn.
 - `geo-core`: FR-040 nhập GPX, FR-041 khoảng cách cộng dồn, FR-042 thống kê tuyến (D+/D- làm mượt, cờ tin cậy), FR-044 chia đoạn địa hình, FR-045 địa hình sắp tới, FR-046 khớp GPS vào tuyến, FR-047 tiến độ, FR-048/049/050 checkpoint (tạo, nhập CSV/GPX, trạng thái `CONFIRMED` / ước tính), nhịp chạy (`pace`), dựng dữ liệu trang cổ động viên (`spectator`). Có adapter độ cao `ElevationProvider` (chưa có bản Open-Meteo thật).
 - `apps/api` (NestJS, ESM):

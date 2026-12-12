@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, defaultPick, formatDay, formatTime, localMidnight, startAt, startProblem, stepDay, stepHour, stepMinute } from './race-time';
+import { addDays, defaultPick, formatDay, formatTime, localMidnight, pickFromMs, startAt, startProblem, stepDay, stepHour, stepMinute } from './race-time';
 
 // 12/12/2026 10:00 local time.
 const now = new Date(2026, 11, 12, 10, 0).getTime();
@@ -37,5 +37,12 @@ describe('race start picker (FR-063 create race on the phone)', () => {
   it('rejects a start time already passed', () => {
     expect(startProblem({ day: today, hour: 9, minute: 55 }, now)).toBeDefined();
     expect(startProblem({ day: today, hour: 10, minute: 5 }, now)).toBeUndefined();
+  });
+
+  it('opens on the start time of a race being edited', () => {
+    const at = new Date(2026, 11, 13, 5, 35).getTime();
+    const p = pickFromMs(at);
+    expect(p).toEqual({ day: new Date(2026, 11, 13).getTime(), hour: 5, minute: 35 });
+    expect(startAt(p)).toBe(at);
   });
 });

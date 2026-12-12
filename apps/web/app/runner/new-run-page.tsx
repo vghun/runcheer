@@ -46,8 +46,8 @@ function NewRun() {
     setBusy(true);
     setError(undefined);
     try {
-      await call('/races', { method: 'POST', json: { name: raceName.trim(), scheduledStartAt, ...picked.payload } });
-      router.push('/runs');
+      const r = await call<{ race: { id: string } }>('/races', { method: 'POST', json: { name: raceName.trim(), scheduledStartAt, ...picked.payload } });
+      router.push(`/runs/${r.race.id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Có lỗi xảy ra.');
       setBusy(false);

@@ -64,7 +64,7 @@ export default function App() {
           onSignedOut={signOut}
         />
       ) : null}
-      {fontsReady && screen.name === 'race' ? <RaceDetailScreen raceId={screen.raceId} onBack={() => toHomeScreen(screen.displayName)} /> : null}
+      {fontsReady && screen.name === 'race' ? <RaceDetailScreen raceId={screen.raceId} onBack={() => toHomeScreen(screen.displayName)} onSignedOut={signOut} /> : null}
       {fontsReady && screen.name === 'newRace' ? (
         <CreateRaceScreen
           onBack={() => toHomeScreen(screen.displayName)}

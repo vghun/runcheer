@@ -28,6 +28,12 @@ export function startAt(p: StartPick): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate(), p.hour, p.minute).getTime();
 }
 
+/** The picker set to an existing start time (a race being edited). */
+export function pickFromMs(ms: number): StartPick {
+  const d = new Date(ms);
+  return { day: localMidnight(ms), hour: d.getHours(), minute: d.getMinutes() };
+}
+
 /** Default: tomorrow at 05:00, a common start time for road races in Vietnam. */
 export function defaultPick(now: number): StartPick {
   return { day: addDays(localMidnight(now), 1), hour: 5, minute: 0 };

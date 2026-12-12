@@ -109,6 +109,9 @@ export interface RaceDetail extends RaceSummary {
 export const listRaces = () => authed<{ races: RaceSummary[] }>('/races', { method: 'GET' });
 export const getRace = (id: string) => authed<{ race: RaceDetail }>(`/races/${encodeURIComponent(id)}`, { method: 'GET' });
 export const createRace = (body: { name: string; scheduledStartAt: number } & Record<string, unknown>) => authed<{ race: RaceDetail }>('/races', { method: 'POST', json: body });
+/** Until the race starts: name, start time, or the route (route and checkpoints together). */
+export const updateRace = (id: string, body: { name?: string; scheduledStartAt?: number } & Record<string, unknown>) =>
+  authed<{ race: RaceDetail }>(`/races/${encodeURIComponent(id)}`, { method: 'PATCH', json: body });
 
 export const startSession = (serverUrl: string, token: string, body: unknown) =>
   call<{ session: { id: string } }>(serverUrl, '/sessions', { method: 'POST', token, json: body });

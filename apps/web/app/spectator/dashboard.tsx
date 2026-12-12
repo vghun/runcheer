@@ -4,12 +4,13 @@ import './spectator.css';
 import { CHECKPOINT_TYPE_LABELS, formatPace, type SpectatorView } from '@runcheer/geo-core';
 import { useEffect, useState } from 'react';
 import { SectionHead, SiteFooter, SiteNav } from '../chrome';
-import { ElevationChart } from '../elevation-chart';
 import { formatKm, formatMeters } from '../format';
 import { MapSwitch, type MapMode } from '../map-switch';
+import { PROFILE_OVERLAY_INSET, ProfileOverlay } from '../profile-overlay';
 import { RouteMap } from '../route-map';
 import { RouteMap3D } from '../route-map-3d';
 import { CourseTrack } from './course-track';
+import { Splits } from './splits';
 
 const NAME_KEY = 'runcheer.spectatorName';
 const NAME_MAX = 40;
@@ -84,11 +85,23 @@ function Figure({ label, value, unit, source }: { label: string; value?: string;
 export function SpectatorDashboard({ view, embedded = false }: { view: SpectatorView; embedded?: boolean }) {
   const [hover, setHover] = useState<number | null>(null);
   const [mapMode, setMapMode] = useState<MapMode>('2d');
+  const [profileOpen, setProfileOpen] = useState(true);
   const runnerAt = { ...(view.positions.matched ? { matched: view.positions.matched } : {}), ...(view.positions.rawGps ? { raw: view.positions.rawGps } : {}) };
   const p = view.progress;
   const matched = p.status === 'MATCHED' ? p : undefined;
   const elevation = view.stats.elevation;
   const live = view.status === 'LIVE';
+  const overlay = (
+    <ProfileOverlay
+      elevation={elevation}
+      {...(matched ? { progressMeters: matched.matchedMeters } : {})}
+      highlightIndex={hover}
+      onHoverIndex={setHover}
+      open={profileOpen}
+      onToggle={setProfileOpen}
+    />
+  );
+  const inset = profileOpen && elevation.status !== 'UNAVAILABLE' ? PROFILE_OVERLAY_INSET : 0;
 
   return (
     <div className="sp-root">
@@ -149,14 +162,24 @@ export function SpectatorDashboard({ view, embedded = false }: { view: Spectator
             points={view.route.points}
             checkpoints={view.checkpoints.map((v) => ({ name: v.checkpoint.name, lat: v.checkpoint.lat, lon: v.checkpoint.lon, type: v.checkpoint.type, confirmed: v.status === 'CONFIRMED_PASSED' }))}
             runner={runnerAt}
+            overlay={overlay}
+            bottomInset={inset}
           />
         ) : (
-          <RouteMap points={view.route.points} checkpoints={view.checkpoints} runner={runnerAt} highlightIndex={hover} onHoverIndex={setHover} />
+          <RouteMap points={view.route.points} checkpoints={view.checkpoints} runner={runnerAt} highlightIndex={hover} onHoverIndex={setHover} overlay={overlay} bottomInset={inset} />
         )}
         <p className="sp-legend">
-          <span className="key key-dot" /> vị trí đã khớp vào tuyến (ước tính) &nbsp; <span className="key key-raw" /> vị trí GPS thô
+          <span className="key key-dot" /> vị trí đã khớp vào tuyến (ước tính) &nbsp; <span className="key key-raw" /> vị trí GPS thô &nbsp; Chấm đỏ trên biểu đồ độ cao: Runner đang ở đây (ước tính).
         </p>
       </section>
+
+      {view.status !== 'SCHEDULED' && (
+        <section className="sp-wrap sp-section">
+          <SectionHead eyebrow="Đã chạy" title="Pace từng km" aside={<Tag>ESTIMATED</Tag>} />
+          <Splits splits={view.splits} live={live} />
+          <p className="sp-legend">Tính từ tiến độ ước tính dọc tuyến; thanh dài hơn là km nhanh hơn, màu đỏ là km nhanh nhất.</p>
+        </section>
+      )}
 
       <section className="sp-wrap sp-section">
         <SectionHead eyebrow="Phía trước" title="Địa hình sắp tới" />
@@ -191,7 +214,6 @@ export function SpectatorDashboard({ view, embedded = false }: { view: Spectator
               </div>
             )}
             {elevation.status === 'UNRELIABLE' && <div className="sp-note">Độ cao không đáng tin, không hiển thị D+/D-: {elevation.reasons.map((r) => r.message).join(' ')}</div>}
-            <ElevationChart profile={elevation.profile} {...(matched ? { progressMeters: matched.matchedMeters } : {})} highlightIndex={hover} onHoverIndex={setHover} />
           </div>
         ) : (
           <div className="sp-note">{elevation.message}</div>

@@ -52,6 +52,19 @@ describe('FR-052 buildSpectatorView', () => {
     expect(view.stale).toBe(false);
   });
 
+  it('gives the pace of each km run so far (ESTIMATED), and none before the start', () => {
+    const view = buildSpectatorView(snapshot(800)); // 2.4 km at 3 m/s
+    expect(view.splits.map((x) => [x.index, x.partial, x.status])).toEqual([
+      [1, false, 'OK'],
+      [2, false, 'OK'],
+      [3, true, 'OK'],
+    ]);
+    expect(view.splits[0]!.pace!.secondsPerKm).toBeCloseTo(333.33, 1);
+    const scheduled = snapshot(0, { status: 'SCHEDULED', samples: [], match: undefined, lastFix: undefined });
+    delete (scheduled as { startedAt?: number }).startedAt;
+    expect(buildSpectatorView(scheduled).splits).toEqual([]);
+  });
+
   it('keeps the raw GPS position and the matched position apart', () => {
     const view = buildSpectatorView(snapshot(400, { lastFix: { lat: 10.52, lon: 107.12, time: 1_400_000 } }));
     expect(view.positions.rawGps).toEqual({ lat: 10.52, lon: 107.12, time: 1_400_000 });

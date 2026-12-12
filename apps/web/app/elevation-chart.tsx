@@ -6,8 +6,9 @@ import { formatKm, formatMeters } from './format';
 
 /** Drawn at the real width of its box (1 unit = 1 px), so labels stay readable on a phone. */
 const DEFAULT_W = 800;
-const H = 220;
-const PAD = { left: 48, right: 12, top: 12, bottom: 28 };
+const FULL = { height: 220, pad: { left: 48, right: 12, top: 12, bottom: 28 } };
+/** Small version laid over the map: fewer pixels, same profile and same numbers. */
+const COMPACT = { height: 96, pad: { left: 40, right: 8, top: 8, bottom: 18 } };
 const MAX_DRAWN_POINTS = 1500;
 
 interface Props {
@@ -15,11 +16,14 @@ interface Props {
   /** Estimated progress of the Runner: drawn as a marker on the profile. */
   progressMeters?: number;
   dark?: boolean;
+  /** Low chart for use over the map. */
+  compact?: boolean;
   highlightIndex: number | null;
   onHoverIndex: (index: number | null) => void;
 }
 
-export function ElevationChart({ profile, progressMeters, dark, highlightIndex, onHoverIndex }: Props) {
+export function ElevationChart({ profile, progressMeters, dark, compact, highlightIndex, onHoverIndex }: Props) {
+  const { height: H, pad: PAD } = compact ? COMPACT : FULL;
   const svgRef = useRef<SVGSVGElement>(null);
   const [W, setW] = useState(DEFAULT_W);
 
@@ -54,7 +58,8 @@ export function ElevationChart({ profile, progressMeters, dark, highlightIndex, 
     const path = (key: 'rawMeters' | 'smoothedMeters') =>
       drawn.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.distanceMeters).toFixed(1)},${y(p[key]).toFixed(1)}`).join(' ');
     return { total, min, max, x, y, smoothedPath: path('smoothedMeters'), rawPath: path('rawMeters') };
-  }, [profile, W]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile, W, compact]);
 
   const pointFromEvent = (clientX: number) => {
     const svg = svgRef.current;
@@ -79,7 +84,7 @@ export function ElevationChart({ profile, progressMeters, dark, highlightIndex, 
   return (
     <svg
       ref={svgRef}
-      className="chart"
+      className={`chart${compact ? ' compact' : ''}`}
       viewBox={`0 0 ${W} ${H}`}
       role="img"
       aria-label="Biểu đồ độ cao"
@@ -90,10 +95,10 @@ export function ElevationChart({ profile, progressMeters, dark, highlightIndex, 
       onPointerLeave={() => onHoverIndex(null)}
     >
       <line x1={PAD.left} x2={W - PAD.right} y1={H - PAD.bottom} y2={H - PAD.bottom} stroke={axis} />
-      <text x={PAD.left - 6} y={geometry.y(geometry.max) + 4} textAnchor="end" fill={label}>{formatMeters(geometry.max)}</text>
+      <text x={PAD.left - 6} y={geometry.y(geometry.max) + (compact ? 8 : 4)} textAnchor="end" fill={label}>{formatMeters(geometry.max)}</text>
       <text x={PAD.left - 6} y={geometry.y(geometry.min) + 4} textAnchor="end" fill={label}>{formatMeters(geometry.min)}</text>
       {(W < 480 ? ticks.filter((_, i) => i % 2 === 0) : ticks).map((d, i, all) => (
-        <text key={d} x={geometry.x(d)} y={H - 8} textAnchor={i === all.length - 1 ? 'end' : 'middle'} fill={label}>{formatKm(d)}</text>
+        <text key={d} x={geometry.x(d)} y={H - (compact ? 4 : 8)} textAnchor={i === all.length - 1 ? 'end' : 'middle'} fill={label}>{formatKm(d)}</text>
       ))}
       {/* Race-profile look: the smoothed line over a light fill down to the baseline. */}
       <path d={`${geometry.smoothedPath} L${geometry.x(geometry.total)} ${baseline} L${geometry.x(0)} ${baseline} Z`} fill={dark ? 'rgba(255,255,255,.06)' : 'rgba(13,13,13,.06)'} stroke="none" />

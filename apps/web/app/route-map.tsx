@@ -3,7 +3,7 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { nearestPointIndex, type CheckpointView, type LatLon } from '@runcheer/geo-core';
 import type { Map as MapLibreMap, Marker } from 'maplibre-gl';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 
 // OpenFreeMap tiles. The style carries the required OpenMapTiles + OpenStreetMap attribution,
 // which MapLibre shows in its attribution control: keep that control on.
@@ -52,6 +52,10 @@ interface Props {
   highlightIndex: number | null;
   /** Called when the cursor is over the route line (index) or leaves it (null). */
   onHoverIndex: (index: number | null) => void;
+  /** Laid over the bottom of the map (the elevation profile). */
+  overlay?: ReactNode;
+  /** Pixels at the bottom covered by the overlay: the route is framed above them. */
+  bottomInset?: number;
 }
 
 function lineData(points: readonly LatLon[]) {
@@ -62,7 +66,9 @@ function lineData(points: readonly LatLon[]) {
   };
 }
 
-export function RouteMap({ points, checkpoints, dark, runner, highlightIndex, onHoverIndex }: Props) {
+export function RouteMap({ points, checkpoints, dark, runner, highlightIndex, onHoverIndex, overlay, bottomInset = 0 }: Props) {
+  const insetRef = useRef(bottomInset);
+  insetRef.current = bottomInset;
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const markersRef = useRef<{ hover?: Marker; matched?: Marker; raw?: Marker; checkpoints: Marker[] }>({ checkpoints: [] });
@@ -101,7 +107,7 @@ export function RouteMap({ points, checkpoints, dark, runner, highlightIndex, on
 
     const bounds = new LngLatBounds([first.lon, first.lat], [first.lon, first.lat]);
     for (const p of pts) bounds.extend([p.lon, p.lat]);
-    map.fitBounds(bounds, { padding: 40, duration: 0 });
+    map.fitBounds(bounds, { padding: { top: 40, left: 40, right: 40, bottom: 40 + insetRef.current }, duration: 0 });
   };
 
   // Checkpoint markers: rebuilt whenever the list or a status changes (there are few).
@@ -213,5 +219,12 @@ export function RouteMap({ points, checkpoints, dark, runner, highlightIndex, on
     })();
   }, [highlightIndex]);
 
-  return <div ref={containerRef} className="map" role="img" aria-label="Bản đồ tuyến chạy" />;
+  const map = <div ref={containerRef} className="map" role="img" aria-label="Bản đồ tuyến chạy" />;
+  if (!overlay) return map;
+  return (
+    <div className="map-stage">
+      {map}
+      {overlay}
+    </div>
+  );
 }

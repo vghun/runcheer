@@ -147,3 +147,18 @@
   .ph-strip { grid-template-columns: 1fr 1fr; }
   .ph-strip .ph-card:first-child { grid-column: 1 / -1; aspect-ratio: 16 / 10; }
 }
+
+/* Pace per km (FR-052, ESTIMATED) */
+.sp-splits { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ink); }
+.sp-split { display: grid; grid-template-columns: 92px 1fr 74px 58px; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--line); }
+.sp-split-km { display: flex; flex-direction: column; font: 700 .78rem/1.15 var(--f-body); letter-spacing: .08em; }
+.sp-split-km small { font-weight: 400; letter-spacing: 0; color: var(--mute); }
+.sp-split-bar { height: 10px; background: #ecece8; }
+.sp-split-bar i { display: block; height: 100%; background: var(--ink); }
+.sp-split.best .sp-split-bar i { background: var(--red); }
+.sp-split.partial .sp-split-bar i { background: repeating-linear-gradient(90deg, var(--ink) 0 6px, transparent 6px 9px); }
+.sp-split-pace { font: 400 1.5rem/1 var(--f-display); text-align: right; }
+.sp-split-pace em { font: 400 .7rem var(--f-body); font-style: normal; color: var(--mute); margin-left: 2px; }
+.sp-split-time { text-align: right; font-size: .8rem; color: var(--mute); font-variant-numeric: tabular-nums; }
+.sp-split-none { grid-column: 2 / -1; font-size: .82rem; color: var(--mute); font-style: italic; }
+@media (max-width: 480px) { .sp-split { grid-template-columns: 70px 1fr 64px 50px; gap: 8px; } .sp-split-pace { font-size: 1.3rem; } }

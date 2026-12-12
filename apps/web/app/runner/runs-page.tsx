@@ -103,13 +103,14 @@ function Runs() {
         races.map((r) => (
           <div className="rn-row" key={r.id}>
             <div>
-              <b>{r.name}</b> <span className={`sp-pill ${r.status === 'LIVE' ? 'live' : ''}`}>{RACE_STATUS[r.status]}</span>
+              <Link href={`/runs/${r.id}`} className="rn-title"><b>{r.name}</b></Link> <span className={`sp-pill ${r.status === 'LIVE' ? 'live' : ''}`}>{RACE_STATUS[r.status]}</span>
               <small>
                 Xuất phát dự kiến {when(r.scheduledStartAt)}
                 {r.startedAt !== undefined && ` · bắt đầu ${when(r.startedAt)}${r.startedBy === 'AUTO_GPS' ? ' (tự động theo GPS)' : ' (bấm tay)'}`}
               </small>
             </div>
             <div className="rn-actions">
+              <Link href={`/runs/${r.id}`} className="sp-btn" style={{ textDecoration: 'none' }}>Chi tiết · 3D</Link>
               <button type="button" className="sp-btn" disabled={busy} onClick={() => void createLink({ kind: 'RACE', raceId: r.id }, `Race: ${r.name}`)}>
                 Tạo liên kết
               </button>

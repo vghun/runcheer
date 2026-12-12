@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { colors, fonts, s } from './theme';
@@ -21,18 +21,36 @@ function thin<T>(points: readonly T[], max: number): T[] {
  * 3D route map (MapLibre GL JS with terrain) inside a WebView. The route is handed to the page on the phone
  * before it loads; nothing about it is sent to a server. Needs a network for the map and terrain tiles.
  */
-export function Route3DView({ points, checkpoints, height = 440 }: { points: readonly LatLon[]; checkpoints: ReadonlyArray<LatLon & { name: string; type?: string }>; height?: number }) {
+export function Route3DView({
+  points,
+  checkpoints,
+  height = 440,
+  overlay,
+  bottomInset = 0,
+}: {
+  points: readonly LatLon[];
+  checkpoints: ReadonlyArray<LatLon & { name: string; type?: string }>;
+  height?: number;
+  /** Laid over the bottom of the map (the elevation profile), clear of the map's attribution. */
+  overlay?: ReactNode;
+  /** Pixels covered by the overlay, so the page frames the route above it. */
+  bottomInset?: number;
+}) {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);
   const inject = useMemo(() => {
-    const route = { points: thin(points, MAX_POINTS).map((p) => ({ lat: p.lat, lon: p.lon })), checkpoints: checkpoints.map((c) => ({ name: c.name, lat: c.lat, lon: c.lon, ...(c.type ? { type: c.type } : {}) })) };
+    const route = { bottomInset, points: thin(points, MAX_POINTS).map((p) => ({ lat: p.lat, lon: p.lon })), checkpoints: checkpoints.map((c) => ({ name: c.name, lat: c.lat, lon: c.lon, ...(c.type ? { type: c.type } : {}) })) };
     return `window.__RUNCHEER_ROUTE__ = ${JSON.stringify(route)}; true;`;
-  }, [points, checkpoints]);
+  }, [points, checkpoints, bottomInset]);
+
+  // A new route (GPX changed) needs the page loaded again: the route is injected before the page loads.
+  const routeKey = points.length < 2 ? '' : `${points.length}:${points[0]!.lat},${points[0]!.lon}:${points[points.length - 1]!.lat}`;
+  useEffect(() => setState('loading'), [routeKey]);
 
   return (
     <View style={{ height, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, marginTop: 14 }}>
       <WebView
-        key={attempt}
+        key={`${attempt}:${routeKey}`}
         source={{ uri: `${WEB_URL}/embed/route-3d` }}
         injectedJavaScriptBeforeContentLoaded={inject}
         onMessage={(e) => {
@@ -52,6 +70,7 @@ export function Route3DView({ points, checkpoints, height = 440 }: { points: rea
         scrollEnabled={false}
         style={{ backgroundColor: colors.bg }}
       />
+      {state === 'ready' && overlay ? <View style={{ position: 'absolute', left: 8, right: 8, bottom: 34 }}>{overlay}</View> : null}
       {state !== 'ready' ? (
         <View style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg, padding: 24 }}>
           {state === 'loading' ? (

@@ -8,6 +8,8 @@ import { RouteMap3D, type Checkpoint3D } from '../../route-map-3d';
 export interface Route3DInput {
   points: LatLon[];
   checkpoints?: Checkpoint3D[];
+  /** Pixels at the bottom covered by the app's own elevation panel: the route is framed above them. */
+  bottomInset?: number;
 }
 
 declare global {
@@ -42,5 +44,5 @@ export function Route3D() {
   }, []);
 
   if (!input) return <div className="r3-root full"><div className="r3-status">Đang chờ tuyến…</div></div>;
-  return <RouteMap3D points={input.points} checkpoints={input.checkpoints ?? []} fullScreen onReady={() => tell({ type: 'ready' })} onError={(message) => tell({ type: 'error', message })} />;
+  return <RouteMap3D points={input.points} checkpoints={input.checkpoints ?? []} fullScreen bottomInset={typeof input.bottomInset === 'number' ? Math.max(0, Math.min(400, input.bottomInset)) : 0} onReady={() => tell({ type: 'ready' })} onError={(message) => tell({ type: 'error', message })} />;
 }

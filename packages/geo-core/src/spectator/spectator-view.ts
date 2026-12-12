@@ -1,12 +1,12 @@
 import { classifyCheckpoints, type Checkpoint, type CheckpointView } from '../checkpoints';
 import type { ElevationSource } from '../elevation/provider';
-import type { ImportedRoute } from '../gpx-import/types';
-import { averagePace, currentPace, DEFAULT_PACE_CONFIG, type Pace, type PaceConfig, type ProgressSample } from '../pace';
+import { averagePace, currentPace, DEFAULT_PACE_CONFIG, kmSplits, type KmSplit, type Pace, type PaceConfig, type ProgressSample, type SplitConfig } from '../pace';
 import { describeRouteProgress, routeProgress, type RouteProgress } from '../progress/route-progress';
 import type { ConfidenceLevel, MatchStatus } from '../route-matching/match-fix';
-import { analyzeRoute, type AnalyzedRoute } from '../route-metrics/analyze-route';
+import type { AnalyzedRoute } from '../route-metrics/analyze-route';
 import { pointAtDistance } from '../route-metrics/pick-point';
-import { computeRouteStats, type RouteStats } from '../route-metrics/route-stats';
+import type { RouteStats } from '../route-metrics/route-stats';
+import { analyzeStoredRoute } from '../session-route/stored-route';
 import type { LatLon } from '../shared/haversine';
 import { segmentTerrain, type TerrainAnalysis } from '../terrain/segment-terrain';
 import { describeUpcomingTerrain, upcomingTerrain, type UpcomingTerrain } from '../terrain/upcoming-terrain';
@@ -62,6 +62,8 @@ export interface SpectatorView {
   progressText: ReturnType<typeof describeRouteProgress>;
   /** Pace over the last minute and since the start. Estimates. */
   pace: { current?: Pace; average?: Pace };
+  /** Pace for each km run so far (ESTIMATED). Empty before the start; a km with a gap in the data says so. */
+  splits: KmSplit[];
   /** The terrain right ahead, with the sentence to show. Absent before the first match or without terrain data. */
   upcomingTerrain?: { upcoming: UpcomingTerrain; headline: string; distance: string };
   checkpoints: CheckpointView[];
@@ -75,25 +77,12 @@ export interface SpectatorView {
 
 export interface SpectatorViewConfig {
   pace: Partial<PaceConfig>;
+  splits: Partial<SplitConfig>;
 }
 
 /** FR-052: turn a snapshot into what the spectator's page shows. Pure. */
 export function buildSpectatorView(snapshot: SpectatorSnapshot, config: Partial<SpectatorViewConfig> = {}): SpectatorView {
-  const withEle = snapshot.route.points.reduce((n, p) => (p.ele !== undefined ? n + 1 : n), 0);
-  const imported: ImportedRoute = {
-    kind: 'TRACK',
-    points: snapshot.route.points.map((p) => ({ lat: p.lat, lon: p.lon, ...(p.ele !== undefined ? { ele: p.ele } : {}) })),
-    elevation: { status: withEle === 0 ? 'NONE' : withEle === snapshot.route.points.length ? 'FULL' : 'PARTIAL', pointsWithElevation: withEle },
-    segmentCount: 1,
-    dataSource: 'ROUTE',
-    ...(snapshot.route.name ? { name: snapshot.route.name } : {}),
-  };
-  const route = analyzeRoute(imported);
-  const stats = computeRouteStats({
-    route,
-    source: snapshot.route.elevationSource,
-    ...(snapshot.route.elevationProvider ? { provider: snapshot.route.elevationProvider } : {}),
-  });
+  const { route, stats } = analyzeStoredRoute(snapshot.route);
   const terrain = segmentTerrain(stats);
 
   const lastSample = snapshot.samples[snapshot.samples.length - 1];
@@ -116,6 +105,7 @@ export function buildSpectatorView(snapshot: SpectatorSnapshot, config: Partial<
     progress,
     progressText: describeRouteProgress(progress),
     pace: {},
+    splits: [],
     checkpoints: classifyCheckpoints(snapshot.checkpoints, hasMatched ? progressMeters : undefined),
     positions: {},
     stale: false,
@@ -132,6 +122,7 @@ export function buildSpectatorView(snapshot: SpectatorSnapshot, config: Partial<
   if (snapshot.startedAt !== undefined) {
     const avg = averagePace(snapshot.samples, snapshot.startedAt, config.pace);
     if (avg) view.pace.average = avg;
+    if (snapshot.status !== 'SCHEDULED') view.splits = kmSplits(snapshot.samples, snapshot.startedAt, config.splits);
   }
 
   if (hasMatched) {

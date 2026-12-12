@@ -4,7 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import './route-map-3d.css';
 import { cumulativeDistancesMeters, haversineMeters, pointAtDistance, type LatLon } from '@runcheer/geo-core';
 import type { Map as MapLibreMap, Marker } from 'maplibre-gl';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 // OpenFreeMap base map (its style carries the OpenMapTiles + OpenStreetMap attribution, shown by MapLibre).
 const STYLE = 'https://tiles.openfreemap.org/styles/positron';
@@ -33,6 +33,10 @@ interface Props {
   runner?: { matched?: LatLon; raw?: LatLon };
   /** Fill the window (the page embedded in the app) instead of the usual map box. */
   fullScreen?: boolean;
+  /** Laid over the bottom of the map (the elevation profile). */
+  overlay?: ReactNode;
+  /** Pixels at the bottom covered by the overlay: the route is framed above them. */
+  bottomInset?: number;
   onReady?: () => void;
   onError?: (message: string) => void;
 }
@@ -53,7 +57,10 @@ function el(className: string, text = '', title = ''): HTMLElement {
 }
 
 /** MapLibre GL JS with 3D terrain: the route draped on the hills, start/finish, checkpoints and the Runner. */
-export function RouteMap3D({ points, checkpoints = [], runner, fullScreen, onReady, onError }: Props) {
+export function RouteMap3D({ points, checkpoints = [], runner, fullScreen, overlay, bottomInset = 0, onReady, onError }: Props) {
+  const insetRef = useRef(bottomInset);
+  insetRef.current = bottomInset;
+  const pad = () => ({ top: 60, left: 50, right: 50, bottom: 50 + insetRef.current });
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const routeRef = useRef<Array<LatLon & { distanceMeters: number }>>([]);
@@ -88,7 +95,7 @@ export function RouteMap3D({ points, checkpoints = [], runner, fullScreen, onRea
         container: ref.current,
         style: STYLE,
         bounds,
-        fitBoundsOptions: { padding: 50 },
+        fitBoundsOptions: { padding: pad() },
         pitch: 60,
         maxPitch: 80,
         attributionControl: { compact: true },
@@ -178,7 +185,7 @@ export function RouteMap3D({ points, checkpoints = [], runner, fullScreen, onRea
     void import('maplibre-gl').then(({ LngLatBounds }) => {
       const b = new LngLatBounds();
       for (const p of points) b.extend([p.lon, p.lat]);
-      map.fitBounds(b, { padding: 50, pitch: 60, bearing: 0, duration: 1200 });
+      map.fitBounds(b, { padding: pad(), pitch: 60, bearing: 0, duration: 1200 });
     });
   }
 
@@ -186,7 +193,7 @@ export function RouteMap3D({ points, checkpoints = [], runner, fullScreen, onRea
     stopFly();
     const at = runner?.matched ?? runner?.raw;
     if (!at) return;
-    mapRef.current?.easeTo({ center: [at.lon, at.lat], zoom: 15, pitch: 62, duration: 1200 });
+    mapRef.current?.easeTo({ center: [at.lon, at.lat], zoom: 15, pitch: 62, duration: 1200, offset: [0, -insetRef.current / 2] });
   }
 
   /** Camera follows the route from start to finish (a preview; the moving dot is not the Runner). */
@@ -226,7 +233,7 @@ export function RouteMap3D({ points, checkpoints = [], runner, fullScreen, onRea
   const note = <div className="r3-note">Địa hình 3D minh hoạ, phóng đại {String(TERRAIN_EXAGGERATION).replace('.', ',')}×</div>;
   return (
     <>
-    <div className={`r3-root${fullScreen ? ' full' : ''}`}>
+    <div className={`r3-root${fullScreen ? ' full' : ''}${overlay ? ' has-overlay' : ''}`}>
       <div ref={ref} className="r3-map" />
       {status !== 'ready' ? (
         <div className="r3-status">{status === 'error' ? 'Không tải được bản đồ. Kiểm tra mạng.' : 'Đang dựng địa hình 3D…'}</div>
@@ -240,6 +247,7 @@ export function RouteMap3D({ points, checkpoints = [], runner, fullScreen, onRea
         </div>
       )}
       {fullScreen ? note : null}
+      {overlay}
     </div>
     {fullScreen ? null : note}
     </>

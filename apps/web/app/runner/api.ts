@@ -1,3 +1,5 @@
+import type { Checkpoint, StoredRoute } from '@runcheer/geo-core';
+
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
 const STORAGE_KEY = 'runcheer.auth';
@@ -79,6 +81,12 @@ export interface RaceSummary {
   startedAt?: number;
   startedBy?: 'AUTO_GPS' | 'MANUAL';
   createdAt: number;
+}
+
+/** One race with its route (points only, no distances: geo-core adds them) and checkpoints. */
+export interface RaceDetail extends RaceSummary {
+  route: StoredRoute;
+  checkpoints: Checkpoint[];
 }
 
 interface Options {
