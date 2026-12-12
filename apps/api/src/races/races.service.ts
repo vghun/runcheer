@@ -108,15 +108,19 @@ export class RacesService implements RaceDirectory {
   }
 
   /**
-   * FR-067 (part): delete a race and revoke its links. Its run, if any, stays in the Runner's history, unlinked.
-   * A race whose run is live cannot be deleted: end the run first.
+   * FR-067 (part): delete a race with everything about it: its links, and its run (positions, pace), as the
+   * owner decided (12/12/2026). A race whose run is live cannot be deleted: end the run first.
    */
-  async delete(runnerId: string, raceId: string, now: number): Promise<RaceResult<object>> {
+  async delete(runnerId: string, raceId: string, _now: number): Promise<RaceResult<object>> {
     const record = await this.owned(runnerId, raceId);
     if (!record) return NOT_FOUND;
     const run = await this.sessions.findByRace(runnerId, raceId);
     if (run && run.endedAt === undefined) return { ok: false, error: 'LIVE', message: 'Race đang chạy. Hãy kết thúc buổi chạy trước khi xoá.' };
-    await this.links.revokeRaceLinks(runnerId, raceId, now);
+    await this.links.deleteLinksFor(runnerId, { raceId });
+    if (run) {
+      await this.links.deleteLinksFor(runnerId, { sessionId: run.id });
+      await this.sessions.deleteSession(runnerId, run.id);
+    }
     await this.repo.delete(raceId);
     return { ok: true };
   }

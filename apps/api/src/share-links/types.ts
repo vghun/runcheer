@@ -46,6 +46,7 @@ export interface ShareLinkRepository {
   findById(id: string): Promise<ShareLinkRecord | undefined>;
   findByTokenHash(tokenHash: string): Promise<ShareLinkRecord | undefined>;
   listByRunner(runnerId: string): Promise<ShareLinkRecord[]>;
+  delete(id: string): Promise<void>;
 }
 
 export interface ShareLinkConfig {

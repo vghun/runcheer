@@ -291,7 +291,7 @@ function Race({ raceId }: { raceId: string }) {
             className="sp-btn rn-danger"
             disabled={busy}
             onClick={() => {
-              if (!confirm(`Xoá race "${race.name}"? Liên kết của race sẽ ngừng hoạt động. Buổi chạy đã ghi (nếu có) vẫn giữ.`)) return;
+              if (!confirm(`Xoá race "${race.name}"? Liên kết của race ngừng hoạt động ngay; buổi chạy đã ghi (nếu có) cũng bị xoá. Không khôi phục được.`)) return;
               void call(`/races/${encodeURIComponent(raceId)}`, { method: 'DELETE' })
                 .then(() => router.push('/runs'))
                 .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Không xoá được.'));

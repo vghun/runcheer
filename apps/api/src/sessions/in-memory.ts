@@ -15,6 +15,7 @@ export class InMemorySessionRepository implements SessionRepository {
   async listByRunner(runnerId: string) {
     return [...this.byId.values()].filter((r) => r.runnerId === runnerId).sort((a, b) => a.startedAt - b.startedAt).map(copy);
   }
+  async delete(id: string) { this.byId.delete(id); }
   async deleteByRunner(runnerId: string) {
     for (const [id, r] of this.byId) if (r.runnerId === runnerId) this.byId.delete(id);
   }

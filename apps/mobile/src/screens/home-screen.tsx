@@ -1,4 +1,4 @@
-import { createTracker } from '@runcheer/geo-core';
+import { createTracker, DEFAULT_RACE_START_CONFIG } from '@runcheer/geo-core';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { ApiError, startSession, type RaceSummary } from '../api';
@@ -27,7 +27,13 @@ function Races({ onArmed, onCreate, onOpen, onSignedOut }: { onArmed: () => void
   const load = useCallback(async () => {
     try {
       const r = await loadRaces();
-      setRaces(r.races.filter((x) => x.status === 'DRAFT' || x.status === 'SHARED'));
+      // Upcoming only, soonest first. A race whose start passed long ago without starting is no longer offered.
+      const now = Date.now();
+      setRaces(
+        r.races
+          .filter((x) => (x.status === 'DRAFT' || x.status === 'SHARED') && now <= x.scheduledStartAt + DEFAULT_RACE_START_CONFIG.autoStartGiveUpMs)
+          .sort((a, b) => a.scheduledStartAt - b.scheduledStartAt),
+      );
       setOffline(r.offline);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return onSignedOut();

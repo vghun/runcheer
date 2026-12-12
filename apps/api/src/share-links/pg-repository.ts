@@ -55,6 +55,10 @@ export class PgShareLinkRepository implements ShareLinkRepository {
     return rows[0] && toRecord(rows[0]);
   }
 
+  async delete(id: string): Promise<void> {
+    await this.db.query('delete from share_links where id=$1', [id]);
+  }
+
   async listByRunner(runnerId: string): Promise<ShareLinkRecord[]> {
     const { rows } = await this.db.query<Row>('select * from share_links where runner_id=$1 order by created_at', [runnerId]);
     return rows.map(toRecord);

@@ -98,6 +98,24 @@ export class ShareLinksService {
   }
 
   /** Revoke every live link to a race (the race is being deleted, FR-067). */
+  /** Removes a link for good (it stops working at once, like a revoke, and leaves the list). */
+  async deleteLink(runnerId: string, linkId: string): Promise<ChangeLinkResult> {
+    const record = await this.ownedRecord(runnerId, linkId);
+    if (!record) return { ok: false, reason: 'LINK_NOT_FOUND', message: 'Không tìm thấy liên kết.' };
+    const link = toPublic(record);
+    await this.repository.delete(linkId);
+    return { ok: true, link };
+  }
+
+  /** The links of a race or of one run, when that race or run is deleted. */
+  async deleteLinksFor(runnerId: string, target: { raceId: string } | { sessionId: string }): Promise<void> {
+    for (const record of await this.repository.listByRunner(runnerId)) {
+      const s = record.scope;
+      const hit = 'raceId' in target ? s.kind === 'RACE' && s.raceId === target.raceId : s.kind === 'SESSION' && s.sessionId === target.sessionId;
+      if (hit) await this.repository.delete(record.id);
+    }
+  }
+
   async revokeRaceLinks(runnerId: string, raceId: string, now: number): Promise<void> {
     for (const record of await this.repository.listByRunner(runnerId)) {
       if (record.scope.kind === 'RACE' && record.scope.raceId === raceId && record.revokedAt === undefined) {

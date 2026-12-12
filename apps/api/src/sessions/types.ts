@@ -74,6 +74,8 @@ export interface SessionRepository {
   findById(id: string): Promise<SessionRecord | undefined>;
   /** Oldest first. `samples` may be left empty: use `findById` when they are needed. */
   listByRunner(runnerId: string): Promise<SessionRecord[]>;
+  /** Deletes the run with its samples and checkpoint confirmations. */
+  delete(id: string): Promise<void>;
   deleteByRunner(runnerId: string): Promise<void>;
 }
 

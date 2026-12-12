@@ -124,7 +124,7 @@ describe('FR-063 races', () => {
     expect(await races.update('runnerA', id, { name: 'Muộn' }, GUN + 1)).toMatchObject({ ok: false, error: 'STARTED' });
   });
 
-  it('FR-067: a live race cannot be deleted; deleting revokes its links and keeps the run', async () => {
+  it('FR-067: a live race cannot be deleted; deleting removes its links and its run', async () => {
     const id = await createRace();
     const link = await links.createLink('runnerA', { kind: 'RACE', raceId: id }, T0);
     if (!link.ok) throw new Error(link.message);
@@ -134,6 +134,25 @@ describe('FR-063 races', () => {
     expect(await races.delete('runnerA', id, GUN + HOUR + 1)).toMatchObject({ ok: true });
     expect(await races.list('runnerA')).toEqual([]);
     expect(await spectator.snapshotForToken(link.token, GUN + HOUR + 2)).toMatchObject({ ok: false });
-    expect(await sessions.getRecord(RUN_ID)).toBeDefined();
+    expect(await sessions.getRecord(RUN_ID)).toBeUndefined();
+    expect(await links.listLinks('runnerA')).toEqual([]);
+  });
+
+  it('a run can be deleted once ended, with the links made for it; a link can be deleted', async () => {
+    const id = await createRace();
+    await races.start('runnerA', id, { sessionId: RUN_ID, startedAt: GUN, startedBy: 'MANUAL' }, GUN);
+    const runLink = await links.createLink('runnerA', { kind: 'SESSION', sessionId: RUN_ID }, GUN + 1);
+    const all = await links.createLink('runnerA', { kind: 'ALL_SESSIONS' }, GUN + 1);
+    if (!runLink.ok || !all.ok) throw new Error('link');
+    expect(await sessions.deleteSession('runnerA', RUN_ID)).toMatchObject({ ok: false, error: 'LIVE' });
+    expect(await sessions.deleteSession('runnerB', RUN_ID)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    await sessions.end('runnerA', RUN_ID, GUN + HOUR);
+    expect(await sessions.deleteSession('runnerA', RUN_ID)).toMatchObject({ ok: true });
+    await links.deleteLinksFor('runnerA', { sessionId: RUN_ID });
+    expect((await links.listLinks('runnerA')).map((l) => l.id)).toEqual([all.link.id]);
+    expect(await links.deleteLink('runnerB', all.link.id)).toMatchObject({ ok: false });
+    expect(await links.deleteLink('runnerA', all.link.id)).toMatchObject({ ok: true });
+    expect(await links.listLinks('runnerA')).toEqual([]);
+    expect(await spectator.snapshotForToken(all.token, GUN + HOUR + 2)).toMatchObject({ ok: false });
   });
 });

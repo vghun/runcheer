@@ -251,7 +251,10 @@ describe('database: races (FR-063, migration 002)', () => {
     await c.sessions.end(id, runId, gun + HOUR);
     expect(await c.races.delete(id, created.race.id, gun + HOUR + 1)).toMatchObject({ ok: true });
     expect(await count('races')).toBe(0);
-    expect((await db.query<{ race_id: string | null }>('select race_id from run_sessions')).rows[0]?.race_id).toBeNull();
+    // Deleting a race deletes its run (and samples) and its links, as the owner decided.
+    expect(await count('run_sessions')).toBe(0);
+    expect(await count('session_samples')).toBe(0);
+    expect(await count('share_links')).toBe(0);
     expect(await c.spectator.snapshotForToken(link.token, gun + HOUR + 2)).toMatchObject({ ok: false });
   });
 });

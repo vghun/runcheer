@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { AccountsService } from '../accounts/accounts.service.js';
 import { requireAccountId } from '../accounts/http-auth.js';
@@ -63,6 +63,18 @@ export class ShareLinksController {
       return { error: result.reason, message: result.message };
     }
     return { link: result.link };
+  }
+
+  /** Removes the link from the list; it stops working at once. */
+  @Delete(':id')
+  @HttpCode(200)
+  async remove(@Req() req: Request, @Param('id') id: string, @Res({ passthrough: true }) res: Response) {
+    const result = await this.links.deleteLink(await requireAccountId(this.accounts, req), id);
+    if (!result.ok) {
+      res.status(404);
+      return { error: result.reason, message: result.message };
+    }
+    return { ok: true };
   }
 
   /** Revokes the old link and issues a new one. */

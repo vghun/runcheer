@@ -22,6 +22,10 @@ export class InMemoryShareLinkRepository implements ShareLinkRepository {
     return undefined;
   }
 
+  async delete(id: string): Promise<void> {
+    this.byId.delete(id);
+  }
+
   async listByRunner(runnerId: string): Promise<ShareLinkRecord[]> {
     return [...this.byId.values()].filter((r) => r.runnerId === runnerId).sort((a, b) => a.createdAt - b.createdAt).map((r) => ({ ...r }));
   }

@@ -78,6 +78,11 @@ export class PgSessionRepository implements SessionRepository {
     return rows.map((r) => toRecord(r, []));
   }
 
+  /** session_samples go with it (on delete cascade). */
+  async delete(id: string): Promise<void> {
+    await this.db.query('delete from run_sessions where id=$1', [id]);
+  }
+
   async deleteByRunner(runnerId: string): Promise<void> {
     await this.db.query('delete from run_sessions where runner_id=$1', [runnerId]);
   }

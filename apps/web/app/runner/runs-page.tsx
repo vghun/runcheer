@@ -1,15 +1,43 @@
 'use client';
 
-import { SectionHead } from '../chrome';
-import { PhotoStrip } from '../photos';
+import { DEFAULT_RACE_START_CONFIG } from '@runcheer/geo-core';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { SectionHead } from '../chrome';
+import { PhotoStrip } from '../photos';
 import { type RaceSummary, type SessionSummary, type ShareLink } from './api';
 import { RunnerShell, useRunner } from './runner-shell';
 
-const when = (ms: number) => new Date(ms).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+const time = (ms: number) => new Date(ms).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+const day = (ms: number) => new Date(ms).toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+const when = (ms: number) => `${time(ms)} · ${day(ms)}`;
 
-const RACE_STATUS: Record<RaceSummary['status'], string> = { DRAFT: 'Chưa chia sẻ', SHARED: 'Đã chia sẻ', LIVE: 'Đang chạy', FINISHED: 'Đã chạy' };
+/** A race that never started is "past" once auto start would have given up waiting (3 h after the start time). */
+const isPastUnstarted = (r: RaceSummary, now: number) => r.status !== 'LIVE' && r.status !== 'FINISHED' && now > r.scheduledStartAt + DEFAULT_RACE_START_CONFIG.autoStartGiveUpMs;
+
+/** "Còn 2 ngày", "Còn 5 giờ", "Còn 20 phút". */
+function countdown(ms: number, now: number): string {
+  const left = ms - now;
+  if (left <= 0) return 'Đã tới giờ';
+  const min = Math.round(left / 60_000);
+  if (min < 60) return `Còn ${min} phút`;
+  const h = Math.round(min / 60);
+  if (h < 36) return `Còn ${h} giờ`;
+  return `Còn ${Math.round(h / 24)} ngày`;
+}
+
+/** Big date block on the left of a race: day number over the month. */
+function DateBlock({ ms }: { ms: number }) {
+  const d = new Date(ms);
+  return (
+    <div className="rl-date" aria-hidden>
+      <b>{String(d.getDate()).padStart(2, '0')}</b>
+      <span>TH{d.getMonth() + 1}</span>
+    </div>
+  );
+}
+
+type PastItem = { kind: 'race'; race: RaceSummary; at: number } | { kind: 'run'; run: SessionSummary; at: number };
 
 function Runs() {
   const { call } = useRunner();
@@ -21,6 +49,7 @@ function Runs() {
   /** The full link exists only in the reply that created it (the server keeps a hash), so it is shown once. */
   const [fresh, setFresh] = useState<{ url: string; label: string }>();
   const [copied, setCopied] = useState(false);
+  const now = Date.now();
 
   const load = useCallback(async () => {
     try {
@@ -30,7 +59,7 @@ function Runs() {
         call<{ races: RaceSummary[] }>('/races'),
       ]);
       setRaces(r.races);
-      setSessions([...s.sessions].sort((a, b) => b.startedAt - a.startedAt));
+      setSessions(s.sessions);
       setLinks([...l.links].sort((a, b) => b.createdAt - a.createdAt));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Có lỗi xảy ra.');
@@ -63,13 +92,30 @@ function Runs() {
       setFresh({ url: r.url, label });
     });
 
-  const sessionName = (id: string) => {
-    const s = sessions?.find((x) => x.id === id);
-    return s ? (s.raceName ?? `Buổi chạy ${when(s.startedAt)}`) : 'Buổi chạy không còn';
+  const deleteRace = (r: RaceSummary) => {
+    const extra = r.status === 'FINISHED' ? ' Buổi chạy đã ghi (vị trí, pace) cũng bị xoá.' : '';
+    if (confirm(`Xoá race "${r.name}"? Liên kết của race ngừng hoạt động ngay.${extra} Không khôi phục được.`)) {
+      void act(async () => void (await call(`/races/${r.id}`, { method: 'DELETE' })));
+    }
   };
-  const raceName = (id: string) => races?.find((r) => r.id === id)?.name ?? 'Race đã xoá';
-  const linkLabel = (scope: ShareLink['scope']) =>
-    scope.kind === 'ALL_SESSIONS' ? 'Mọi buổi chạy' : scope.kind === 'RACE' ? `Race: ${raceName(scope.raceId)}` : sessionName(scope.sessionId);
+  const deleteRun = (s: SessionSummary) => {
+    if (confirm('Xoá buổi chạy này cùng vị trí và pace đã ghi? Không khôi phục được.')) void act(async () => void (await call(`/sessions/${s.id}`, { method: 'DELETE' })));
+  };
+  const endRun = (s: SessionSummary) => {
+    if (confirm('Kết thúc buổi chạy này? Không thể tiếp tục sau khi kết thúc.')) void act(async () => void (await call(`/sessions/${s.id}/end`, { method: 'POST' })));
+  };
+
+  const raceName = (id: string) => races?.find((r) => r.id === id)?.name;
+  const runName = (s: SessionSummary) => s.raceName ?? `Buổi chạy ${when(s.startedAt)}`;
+  const linkLabel = (scope: ShareLink['scope']): string | undefined => {
+    if (scope.kind === 'ALL_SESSIONS') return 'Mọi buổi chạy (liên kết chung)';
+    if (scope.kind === 'RACE') {
+      const name = raceName(scope.raceId);
+      return name && `Race: ${name}`;
+    }
+    const s = sessions?.find((x) => x.id === scope.sessionId);
+    return s && runName(s);
+  };
 
   async function copy(text: string) {
     try {
@@ -80,11 +126,28 @@ function Runs() {
     }
   }
 
+  if (races === undefined || sessions === undefined) {
+    return <div className="rn-page">{error ? <p className="rn-err" role="alert">{error}</p> : <p className="rn-empty">Đang tải…</p>}</div>;
+  }
+
+  // Free runs: recorded without a race. Runs of a race are shown on the race.
+  const freeRuns = sessions.filter((s) => !s.raceId);
+  const liveRaces = races.filter((r) => r.status === 'LIVE');
+  const liveRuns = freeRuns.filter((s) => s.status === 'LIVE');
+  const upcoming = races.filter((r) => (r.status === 'DRAFT' || r.status === 'SHARED') && !isPastUnstarted(r, now)).sort((a, b) => a.scheduledStartAt - b.scheduledStartAt);
+  const past: PastItem[] = [
+    ...races.filter((r) => r.status === 'FINISHED' || isPastUnstarted(r, now)).map((race) => ({ kind: 'race' as const, race, at: race.startedAt ?? race.scheduledStartAt })),
+    ...freeRuns.filter((s) => s.status === 'ENDED').map((run) => ({ kind: 'run' as const, run, at: run.startedAt })),
+  ].sort((a, b) => b.at - a.at);
+  // Only links that still work are listed (revoked ones and links of deleted runs are not shown).
+  const activeLinks = links.filter((l) => l.status === 'ACTIVE' && linkLabel(l.scope) !== undefined);
+  const runOf = (r: RaceSummary) => sessions.find((s) => s.id === r.sessionId);
+
   return (
     <div className="rn-page">
-      <SectionHead eyebrow="Sắp tới và đã chạy" title="Race" />
-      <div className="rn-actions" style={{ marginBottom: 8 }}>
-        <Link href="/runs/new" className="sp-btn" style={{ textDecoration: 'none' }}>Tạo race</Link>
+      <div className="rl-top">
+        <SectionHead eyebrow="Quản lý" title="Race của bạn" />
+        <Link href="/runs/new" className="sp-btn" style={{ textDecoration: 'none' }}>+ Tạo race</Link>
       </div>
       {error && <p className="rn-err" role="alert">{error}</p>}
 
@@ -92,121 +155,142 @@ function Runs() {
         <div className="rn-fresh" role="status">
           <b>Liên kết cho: {fresh.label}</b>
           <code>{fresh.url}</code>
-          <button type="button" className="sp-btn" style={{ marginTop: 4 }} onClick={() => void copy(fresh.url)}>{copied ? 'Đã sao chép' : 'Sao chép'}</button>
-          <p className="rn-hint">Liên kết chỉ hiện một lần này, vì máy chủ không lưu bản đầy đủ. Mất thì tạo lại. Ai có liên kết đều xem được buổi chạy.</p>
+          <div className="rn-actions" style={{ marginTop: 4 }}>
+            <button type="button" className="sp-btn" onClick={() => void copy(fresh.url)}>{copied ? 'Đã sao chép' : 'Sao chép'}</button>
+            <button type="button" className="rn-link" onClick={() => setFresh(undefined)}>Đóng</button>
+          </div>
+          <p className="rn-hint">Liên kết chỉ hiện một lần này, vì máy chủ không lưu bản đầy đủ. Mất thì bấm "Tạo lại". Ai có liên kết đều xem được.</p>
         </div>
       )}
 
-      {races === undefined ? null : races.length === 0 ? (
-        <p className="rn-empty">Chưa có race nào. Tạo race từ file GPX và giờ xuất phát; cổ động viên mở liên kết của race là thấy tuyến trước ngày chạy.</p>
-      ) : (
-        races.map((r) => (
-          <div className="rn-row" key={r.id}>
-            <div>
-              <Link href={`/runs/${r.id}`} className="rn-title"><b>{r.name}</b></Link> <span className={`sp-pill ${r.status === 'LIVE' ? 'live' : ''}`}>{RACE_STATUS[r.status]}</span>
-              <small>
-                Xuất phát dự kiến {when(r.scheduledStartAt)}
-                {r.startedAt !== undefined && ` · bắt đầu ${when(r.startedAt)}${r.startedBy === 'AUTO_GPS' ? ' (tự động theo GPS)' : ' (bấm tay)'}`}
-              </small>
+      {(liveRaces.length > 0 || liveRuns.length > 0) && (
+        <section className="rl-live" aria-label="Đang chạy">
+          <span className="eyebrow">● Đang chạy</span>
+          {liveRaces.map((r) => {
+            const run = runOf(r);
+            return (
+              <div className="rl-live-row" key={r.id}>
+                <div>
+                  <Link href={`/runs/${r.id}`} className="rl-name">{r.name}</Link>
+                  <small>Bắt đầu {r.startedAt !== undefined ? time(r.startedAt) : '—'} {r.startedBy === 'AUTO_GPS' ? '· tự động theo GPS' : '· bấm tay'}</small>
+                </div>
+                <div className="rn-actions">
+                  <button type="button" className="sp-btn alt" disabled={busy} onClick={() => void createLink({ kind: 'RACE', raceId: r.id }, `Race: ${r.name}`)}>Tạo liên kết</button>
+                  {run && <button type="button" className="sp-btn alt" disabled={busy} onClick={() => endRun(run)}>Kết thúc</button>}
+                </div>
+              </div>
+            );
+          })}
+          {liveRuns.map((s) => (
+            <div className="rl-live-row" key={s.id}>
+              <div>
+                <span className="rl-name">{runName(s)}</span>
+                <small>Chạy tự do · bắt đầu {time(s.startedAt)}</small>
+              </div>
+              <div className="rn-actions">
+                <button type="button" className="sp-btn alt" disabled={busy} onClick={() => void createLink({ kind: 'SESSION', sessionId: s.id }, runName(s))}>Tạo liên kết</button>
+                <button type="button" className="sp-btn alt" disabled={busy} onClick={() => endRun(s)}>Kết thúc</button>
+              </div>
             </div>
-            <div className="rn-actions">
-              <Link href={`/runs/${r.id}`} className="sp-btn" style={{ textDecoration: 'none' }}>Chi tiết · 3D</Link>
-              <button type="button" className="sp-btn" disabled={busy} onClick={() => void createLink({ kind: 'RACE', raceId: r.id }, `Race: ${r.name}`)}>
-                Tạo liên kết
-              </button>
-              {r.status !== 'LIVE' && (
-                <button
-                  type="button"
-                  className="sp-btn rn-danger"
-                  disabled={busy}
-                  onClick={() => {
-                    if (confirm(`Xoá race "${r.name}"? Liên kết của race sẽ ngừng hoạt động. Buổi chạy đã ghi (nếu có) vẫn giữ.`)) {
-                      void act(async () => void (await call(`/races/${r.id}`, { method: 'DELETE' })));
-                    }
-                  }}
-                >
-                  Xoá
-                </button>
-              )}
-            </div>
-          </div>
-        ))
+          ))}
+        </section>
       )}
 
-      <SectionHead eyebrow="Ghi bằng app điện thoại" title="Buổi chạy" />
-      {sessions === undefined ? (
-        <p className="rn-empty">Đang tải…</p>
-      ) : sessions.length === 0 ? (
+      <h3 className="rl-group">Sắp tới <span>{upcoming.length}</span></h3>
+      {upcoming.length === 0 ? (
+        <p className="rn-empty">Chưa có race nào sắp tới. Bấm "+ Tạo race", chọn file GPX và giờ xuất phát.</p>
+      ) : (
+        <ul className="rl-list">
+          {upcoming.map((r) => (
+            <li className="rl-item" key={r.id}>
+              <DateBlock ms={r.scheduledStartAt} />
+              <div className="rl-body">
+                <Link href={`/runs/${r.id}`} className="rl-name">{r.name}</Link>
+                <small>
+                  Xuất phát {when(r.scheduledStartAt)} · <b>{countdown(r.scheduledStartAt, now)}</b>
+                </small>
+                <span className={`sp-tag${r.status === 'SHARED' ? ' ok' : ''}`}>{r.status === 'SHARED' ? 'ĐÃ CÓ LIÊN KẾT' : 'CHƯA CHIA SẺ'}</span>
+              </div>
+              <div className="rn-actions rl-actions">
+                <Link href={`/runs/${r.id}`} className="sp-btn" style={{ textDecoration: 'none' }}>Chi tiết · 3D</Link>
+                <button type="button" className="sp-btn ghost" disabled={busy} onClick={() => void createLink({ kind: 'RACE', raceId: r.id }, `Race: ${r.name}`)}>Tạo liên kết</button>
+                <button type="button" className="rn-link rn-del" disabled={busy} onClick={() => deleteRace(r)}>Xoá</button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <h3 className="rl-group">Đã qua <span>{past.length}</span></h3>
+      {past.length === 0 ? (
         <>
           <p className="rn-empty">Chưa có buổi chạy nào. Buổi chạy được ghi bằng app điện thoại.</p>
           <PhotoStrip />
         </>
       ) : (
-        sessions.map((s) => (
-          <div className="rn-row" key={s.id}>
-            <div>
-              <b>{s.raceName ?? 'Buổi chạy'}</b>{' '}
-              <span className={`sp-pill ${s.status === 'LIVE' ? 'live' : ''}`}>{s.status === 'LIVE' ? 'Đang chạy' : 'Đã kết thúc'}</span>
-              <small>
-                Bắt đầu {when(s.startedAt)}
-                {s.endedAt !== undefined && ` · kết thúc ${when(s.endedAt)}`}
-              </small>
-            </div>
-            <div className="rn-actions">
-              <button type="button" className="sp-btn" disabled={busy} onClick={() => void createLink({ kind: 'SESSION', sessionId: s.id }, s.raceName ?? `Buổi chạy ${when(s.startedAt)}`)}>
-                Tạo liên kết
-              </button>
-              {s.status === 'LIVE' && (
-                <button
-                  type="button"
-                  className="sp-btn"
-                  disabled={busy}
-                  onClick={() => {
-                    if (confirm('Kết thúc buổi chạy này? Không thể tiếp tục sau khi kết thúc.')) void act(async () => void (await call(`/sessions/${s.id}/end`, { method: 'POST' })));
-                  }}
-                >
-                  Kết thúc
-                </button>
-              )}
-            </div>
-          </div>
-        ))
+        <ul className="rl-list past">
+          {past.map((item) =>
+            item.kind === 'race' ? (
+              <li className="rl-item" key={item.race.id}>
+                <DateBlock ms={item.at} />
+                <div className="rl-body">
+                  <Link href={`/runs/${item.race.id}`} className="rl-name">{item.race.name}</Link>
+                  <small>
+                    {item.race.status === 'FINISHED'
+                      ? `Đã chạy · bắt đầu ${when(item.race.startedAt ?? item.race.scheduledStartAt)}`
+                      : `Không bắt đầu · dự kiến ${when(item.race.scheduledStartAt)}`}
+                  </small>
+                </div>
+                <div className="rn-actions rl-actions">
+                  <Link href={`/runs/${item.race.id}`} className="sp-btn ghost" style={{ textDecoration: 'none' }}>Xem</Link>
+                  <button type="button" className="rn-link rn-del" disabled={busy} onClick={() => deleteRace(item.race)}>Xoá</button>
+                </div>
+              </li>
+            ) : (
+              <li className="rl-item" key={item.run.id}>
+                <DateBlock ms={item.at} />
+                <div className="rl-body">
+                  <span className="rl-name">{item.run.raceName ?? 'Chạy tự do'}</span>
+                  <small>
+                    {time(item.run.startedAt)}
+                    {item.run.endedAt !== undefined && `–${time(item.run.endedAt)}`} · {day(item.run.startedAt)}
+                  </small>
+                </div>
+                <div className="rn-actions rl-actions">
+                  <button type="button" className="sp-btn ghost" disabled={busy} onClick={() => void createLink({ kind: 'SESSION', sessionId: item.run.id }, runName(item.run))}>Tạo liên kết</button>
+                  <button type="button" className="rn-link rn-del" disabled={busy} onClick={() => deleteRun(item.run)}>Xoá</button>
+                </div>
+              </li>
+            ),
+          )}
+        </ul>
       )}
 
-      <SectionHead eyebrow="Cho cổ động viên" title="Liên kết chia sẻ" />
-      <p className="rn-hint" style={{ maxWidth: 600 }}>
-        Cổ động viên mở liên kết là xem được, không cần đăng nhập. Liên kết cho một buổi chạy hết hiệu lực 24 giờ sau khi buổi đó kết thúc. Thu hồi bất cứ lúc nào để chặn ngay.
+      <h3 className="rl-group">Liên kết đang hoạt động <span>{activeLinks.length}</span></h3>
+      <p className="rn-hint" style={{ maxWidth: 640, marginTop: 0 }}>
+        Cổ động viên mở liên kết là xem được, không cần đăng nhập. Liên kết của một race hay một buổi chạy hết hiệu lực 24 giờ sau khi chạy xong; liên kết chung luôn mở buổi đang chạy (hoặc buổi vừa xong).
       </p>
-      <div className="rn-actions" style={{ margin: '14px 0' }}>
-        <button type="button" className="sp-btn" disabled={busy} onClick={() => void createLink({ kind: 'ALL_SESSIONS' }, 'Mọi buổi chạy của bạn')}>
-          Tạo liên kết chung (mọi buổi chạy)
-        </button>
-      </div>
-      {links.length === 0 ? (
-        <p className="rn-empty">Chưa có liên kết nào.</p>
-      ) : (
-        links.map((l) => (
-          <div className="rn-row" key={l.id}>
-            <div>
-              <b>{linkLabel(l.scope)}</b>{' '}
-              <span className={`sp-tag ${l.status === 'ACTIVE' ? 'ok' : ''}`}>{l.status === 'ACTIVE' ? 'ĐANG HIỆU LỰC' : 'ĐÃ THU HỒI'}</span>
-              <small>
-                Tạo {when(l.createdAt)}
-                {l.revokedAt !== undefined && ` · thu hồi ${when(l.revokedAt)}`}
-              </small>
-            </div>
-            {l.status === 'ACTIVE' && (
+      {activeLinks.length > 0 && (
+        <ul className="rl-links">
+          {activeLinks.map((l) => (
+            <li key={l.id}>
+              <div>
+                <b>{linkLabel(l.scope)}</b>
+                <small>Tạo {when(l.createdAt)}</small>
+              </div>
               <div className="rn-actions">
                 <button
                   type="button"
-                  className="sp-btn"
+                  className="rn-link"
                   disabled={busy}
                   onClick={() => {
-                    if (confirm('Tạo liên kết mới? Liên kết cũ sẽ ngừng hoạt động ngay.')) {
+                    if (confirm('Tạo liên kết mới? Liên kết cũ ngừng hoạt động ngay.')) {
                       void act(async () => {
                         const r = await call<{ url: string }>(`/share-links/${l.id}/regenerate`, { method: 'POST' });
+                        // The old one is revoked now: delete it so the list keeps only working links.
+                        await call(`/share-links/${l.id}`, { method: 'DELETE' });
                         setCopied(false);
-                        setFresh({ url: r.url, label: linkLabel(l.scope) });
+                        setFresh({ url: r.url, label: linkLabel(l.scope) ?? '' });
                       });
                     }
                   }}
@@ -215,19 +299,24 @@ function Runs() {
                 </button>
                 <button
                   type="button"
-                  className="sp-btn rn-danger"
+                  className="rn-link rn-del"
                   disabled={busy}
                   onClick={() => {
-                    if (confirm('Thu hồi liên kết này? Người đang xem sẽ không xem được nữa.')) void act(async () => void (await call(`/share-links/${l.id}/revoke`, { method: 'POST' })));
+                    if (confirm('Xoá liên kết này? Người đang xem sẽ không xem được nữa.')) void act(async () => void (await call(`/share-links/${l.id}`, { method: 'DELETE' })));
                   }}
                 >
-                  Thu hồi
+                  Xoá
                 </button>
               </div>
-            )}
-          </div>
-        ))
+            </li>
+          ))}
+        </ul>
       )}
+      <div className="rn-actions" style={{ marginTop: 14 }}>
+        <button type="button" className="sp-btn ghost" disabled={busy} onClick={() => void createLink({ kind: 'ALL_SESSIONS' }, 'Mọi buổi chạy của bạn')}>
+          Tạo liên kết chung (mọi buổi chạy)
+        </button>
+      </div>
     </div>
   );
 }

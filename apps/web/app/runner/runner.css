@@ -74,3 +74,39 @@
 .rn-facts li::before { content: ''; position: absolute; left: 0; top: 18px; width: 8px; height: 2px; background: var(--red); }
 .rn-row a.rn-title { color: inherit; text-decoration: none; }
 .rn-row a.rn-title:hover b { color: var(--red); }
+
+/* Race list (/runs): live first, then upcoming (soonest first), then past (newest first), then working links */
+.rl-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; }
+.rl-top > :first-child { flex: 1 1 260px; }
+.rl-top .sp-btn { margin-bottom: 18px; }
+.rl-group { display: flex; align-items: baseline; gap: 10px; margin: 40px 0 12px; padding-top: 14px; border-top: 2px solid var(--ink); font: 400 clamp(1.5rem, 5vw, 2rem)/1 var(--f-display); text-transform: uppercase; }
+.rl-group span { font: 700 .72rem/1 var(--f-body); letter-spacing: .1em; padding: 4px 9px; border-radius: 999px; background: var(--ink); color: var(--white); }
+.rl-list, .rl-links { list-style: none; margin: 0; padding: 0; }
+.rl-item { display: grid; grid-template-columns: 62px 1fr auto; gap: 14px 18px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.rl-date { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 62px; border: 1.5px solid var(--ink); border-radius: 6px; }
+.rl-date b { font: 400 1.9rem/1 var(--f-display); }
+.rl-date span { font: 700 .62rem/1 var(--f-body); letter-spacing: .12em; color: var(--mute); margin-top: 3px; }
+.rl-list.past .rl-date { border-color: var(--line); color: var(--mute); }
+.rl-body { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.rl-name { font: 400 clamp(1.25rem, 4vw, 1.6rem)/1.1 var(--f-display); text-transform: uppercase; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+a.rl-name:hover { color: var(--red); }
+.rl-body small { color: var(--mute); font-size: .86rem; }
+.rl-body small b { color: var(--ink); }
+.rl-actions { justify-content: flex-end; }
+.rl-actions .sp-btn { min-height: 40px; padding: 8px 16px; }
+.rn-link.rn-del { color: var(--red); }
+.rl-live { margin: 18px 0 8px; padding: 16px 18px 6px; background: var(--night, #121212); color: var(--white); border-radius: 6px; }
+.rl-live .eyebrow { color: var(--red); }
+.rl-live-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; padding: 12px 0; border-top: 1px solid rgba(255, 255, 255, .14); }
+.rl-live-row .rl-name { color: var(--white); }
+.rl-live-row small { display: block; color: #9a9a96; margin-top: 4px; }
+.sp-btn.alt { background: var(--white); color: var(--ink); border-color: var(--white); min-height: 40px; padding: 8px 16px; }
+.rl-links li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.rl-links b { font-weight: 700; }
+.rl-links small { display: block; color: var(--mute); font-size: .82rem; margin-top: 2px; }
+@media (max-width: 640px) {
+  .rl-item { grid-template-columns: 52px 1fr; }
+  .rl-date { height: 52px; }
+  .rl-date b { font-size: 1.6rem; }
+  .rl-actions { grid-column: 1 / -1; justify-content: flex-start; }
+}

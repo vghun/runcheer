@@ -2,9 +2,10 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Req, Res 
 import type { Request, Response } from 'express';
 import { AccountsService } from '../accounts/accounts.service.js';
 import { requireAccountId } from '../accounts/http-auth.js';
+import { ShareLinksService } from '../share-links/share-links.service.js';
 import { SessionsService, type SessionError } from './sessions.service.js';
 
-const STATUS: Record<SessionError, number> = { INVALID_INPUT: 400, NOT_FOUND: 404, ALREADY_LIVE: 409, ENDED: 409 };
+const STATUS: Record<SessionError, number> = { INVALID_INPUT: 400, NOT_FOUND: 404, ALREADY_LIVE: 409, ENDED: 409, LIVE: 409 };
 
 /** The Runner's app (or web) sends the route when the session starts, then its progress every few seconds. */
 @Controller('sessions')
@@ -12,6 +13,7 @@ export class SessionsController {
   constructor(
     @Inject(AccountsService) private readonly accounts: AccountsService,
     @Inject(SessionsService) private readonly sessions: SessionsService,
+    @Inject(ShareLinksService) private readonly links: ShareLinksService,
   ) {}
 
   @Get()
@@ -34,6 +36,17 @@ export class SessionsController {
   @HttpCode(200)
   async end(@Req() req: Request, @Param('id') id: string, @Res({ passthrough: true }) res: Response) {
     return this.reply(res, await this.sessions.end(await requireAccountId(this.accounts, req), id, Date.now()));
+  }
+
+  /** Deletes an ended run with its samples and the links made for it. */
+  @Delete(':id')
+  @HttpCode(200)
+  async remove(@Req() req: Request, @Param('id') id: string, @Res({ passthrough: true }) res: Response) {
+    const runnerId = await requireAccountId(this.accounts, req);
+    const result = await this.sessions.deleteSession(runnerId, id);
+    if (!result.ok) return this.fail(res, result);
+    await this.links.deleteLinksFor(runnerId, { sessionId: id });
+    return { ok: true };
   }
 
   @Post(':id/checkpoints/:checkpointId/confirm')

@@ -12,7 +12,7 @@ export const DEFAULT_SESSIONS_CONFIG: SessionsConfig = {
 /** A confirmation time sent from the phone may be a little ahead of the server clock; more than this is refused. */
 const CONFIRM_CLOCK_SKEW_MS = 60_000;
 
-export type SessionError = 'INVALID_INPUT' | 'NOT_FOUND' | 'ALREADY_LIVE' | 'ENDED';
+export type SessionError = 'INVALID_INPUT' | 'NOT_FOUND' | 'ALREADY_LIVE' | 'ENDED' | 'LIVE';
 export type SessionResult<T> = ({ ok: true } & T) | { ok: false; error: SessionError; message: string };
 
 /** What the Runner sees in a list: no route, no samples. */
@@ -205,6 +205,15 @@ export class SessionsService implements SessionDirectory {
 
   async getRecord(sessionId: string): Promise<SessionRecord | undefined> {
     return this.repo.findById(sessionId);
+  }
+
+  /** A run the Runner no longer wants: gone with its samples. A live run must be ended first. */
+  async deleteSession(runnerId: string, sessionId: string): Promise<SessionResult<object>> {
+    const record = await this.owned(runnerId, sessionId);
+    if (!record) return NOT_FOUND;
+    if (record.endedAt === undefined) return { ok: false, error: 'LIVE', message: 'Buổi chạy đang diễn ra. Hãy kết thúc trước khi xoá.' };
+    await this.repo.delete(sessionId);
+    return { ok: true };
   }
 
   async deleteAllOf(runnerId: string): Promise<void> {
