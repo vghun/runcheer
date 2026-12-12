@@ -79,3 +79,8 @@ button { font: inherit; }
   .cp-table td:first-child { font-family: var(--f-display); font-size: 1.3rem; text-transform: uppercase; }
   .cp-table td:last-child { padding-top: 8px; }
 }
+
+/* 2D / 3D map switch (map-switch.tsx). */
+.map-switch { display: inline-flex; margin: 0 0 12px; border: 1.5px solid var(--ink); border-radius: 999px; overflow: hidden; }
+.map-switch button { min-width: 56px; min-height: 36px; padding: 0 16px; border: 0; background: transparent; color: var(--ink); font: 700 .78rem/1 var(--f-body); letter-spacing: .12em; cursor: pointer; }
+.map-switch button.on { background: var(--ink); color: var(--white); }

@@ -22,7 +22,9 @@ import {
 import { useMemo, useState } from 'react';
 import { ElevationChart } from './elevation-chart';
 import { formatKm, formatMeters } from './format';
+import { MapSwitch, type MapMode } from './map-switch';
 import { RouteMap } from './route-map';
+import { RouteMap3D } from './route-map-3d';
 
 type View =
   | { kind: 'idle' }
@@ -52,6 +54,7 @@ function Notice({ tone, title, items }: { tone: 'warn' | 'err'; title: string; i
 export function RouteViewer() {
   const [view, setView] = useState<View>({ kind: 'idle' });
   const [hover, setHover] = useState<number | null>(null);
+  const [mapMode, setMapMode] = useState<MapMode>('2d');
   const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
   const [report, setReport] = useState<ImportReport>({ messages: [], pending: [] });
   // Preview only: lets you see how the statuses look at a position. It is not Runner data.
@@ -165,7 +168,8 @@ export function RouteViewer() {
             {view.warnings.length > 0 && <Notice tone="warn" title="Cảnh báo về file" items={view.warnings.map((w) => w.message)} />}
           </div>
 
-          <RouteMap points={view.route.points} checkpoints={views} highlightIndex={hover} onHoverIndex={setHover} />
+          <MapSwitch mode={mapMode} onChange={setMapMode} />
+          {mapMode === '3d' ? <RouteMap3D points={view.route.points} checkpoints={views.map((v) => ({ name: v.checkpoint.name, lat: v.checkpoint.lat, lon: v.checkpoint.lon, type: v.checkpoint.type, confirmed: v.status === 'CONFIRMED_PASSED' }))} /> : <RouteMap points={view.route.points} checkpoints={views} highlightIndex={hover} onHoverIndex={setHover} />}
 
           {elevation && elevation.status !== 'UNAVAILABLE' && (
             <div className="panel">

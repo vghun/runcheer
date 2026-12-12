@@ -6,7 +6,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { formatKm, formatMeters } from '../format';
+import { MapSwitch, type MapMode } from '../map-switch';
 import { RouteMap } from '../route-map';
+import { RouteMap3D } from '../route-map-3d';
 import { RunnerShell, useRunner } from './runner-shell';
 
 type Ready = Extract<PreparedRoute, { status: 'READY' }>;
@@ -23,6 +25,7 @@ function NewRun() {
   const [startLocal, setStartLocal] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [mapMode, setMapMode] = useState<MapMode>('2d');
 
   const views = useMemo(() => (picked.kind === 'ready' ? classifyCheckpoints(picked.checkpoints, undefined) : []), [picked]);
 
@@ -96,7 +99,8 @@ function NewRun() {
           {picked.warnings.map((w, i) => <p className="sp-note" key={`w${i}`}>{w.message}</p>)}
           {picked.notes.map((n, i) => <p className="sp-note" key={`n${i}`}>{n}</p>)}
 
-          <RouteMap points={picked.route.points} checkpoints={views} highlightIndex={null} onHoverIndex={() => undefined} />
+          <MapSwitch mode={mapMode} onChange={setMapMode} />
+          {mapMode === '3d' ? <RouteMap3D points={picked.route.points} checkpoints={views.map((v) => ({ name: v.checkpoint.name, lat: v.checkpoint.lat, lon: v.checkpoint.lon, type: v.checkpoint.type, confirmed: v.status === 'CONFIRMED_PASSED' }))} /> : <RouteMap points={picked.route.points} checkpoints={views} highlightIndex={null} onHoverIndex={() => undefined} />}
 
           <form
             className="rn-form"
