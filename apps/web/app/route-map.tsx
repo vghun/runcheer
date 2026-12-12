@@ -7,7 +7,7 @@ import { useEffect, useRef } from 'react';
 
 // OpenFreeMap tiles. The style carries the required OpenMapTiles + OpenStreetMap attribution,
 // which MapLibre shows in its attribution control: keep that control on.
-const STYLE_LIGHT = 'https://tiles.openfreemap.org/styles/liberty';
+const STYLE_LIGHT = 'https://tiles.openfreemap.org/styles/positron';
 const STYLE_DARK = 'https://tiles.openfreemap.org/styles/dark';
 const SOURCE_ID = 'route';
 const LINE_LAYER_ID = 'route-line';
@@ -29,12 +29,13 @@ function checkpointElement(view: CheckpointView): HTMLElement {
   el.textContent = GLYPHS[view.checkpoint.type] ?? '●';
   el.title = `${view.checkpoint.name} · ${view.label}`;
   el.style.cssText = [
-    'width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;cursor:default',
-    `background:${confirmed ? '#2b8a3e' : view.isNext ? '#fff3bf' : '#fff'}`,
-    `color:${confirmed ? '#fff' : '#1d2320'}`,
-    `border:${view.isNext ? '3px solid #f08c00' : estimated ? '2px dashed #868e96' : '2px solid #495057'}`,
-    `opacity:${estimated ? 0.65 : 1}`,
-    'box-shadow:0 1px 3px rgba(0,0,0,.35)',
+    'width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;cursor:default',
+    `background:${confirmed ? '#0d0d0d' : '#fff'}`,
+    `color:${confirmed ? '#fff' : '#0d0d0d'}`,
+    // Next: red ring. Estimated passed: dashed (an estimate). Confirmed: filled black. Same code as the source tags.
+    `border:${view.isNext ? '3px solid #e3261c' : estimated ? '2px dashed #6e6e6a' : '2px solid #0d0d0d'}`,
+    `opacity:${estimated ? 0.7 : 1}`,
+    'box-shadow:0 1px 4px rgba(0,0,0,.25)',
   ].join(';');
   return el;
 }
@@ -90,7 +91,7 @@ export function RouteMap({ points, checkpoints, dark, runner, highlightIndex, on
         type: 'line',
         source: SOURCE_ID,
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#d9480f', 'line-width': 4 },
+        paint: { 'line-color': '#e3261c', 'line-width': 4 },
       });
     }
 
@@ -122,7 +123,8 @@ export function RouteMap({ points, checkpoints, dark, runner, highlightIndex, on
       // The bundler renames the worker file and breaks it; use the copy served from /maplibre (scripts/copy-maplibre-worker.mjs).
       maplibregl.setWorkerUrl(`${window.location.origin}/maplibre/maplibre-gl-worker.mjs`);
       if (disposed || !containerRef.current) return;
-      const map = new maplibregl.Map({ container: containerRef.current, style: dark ? STYLE_DARK : STYLE_LIGHT, center: [106.7, 10.8], zoom: 9 });
+      // cooperativeGestures: on a phone one finger scrolls the page, two fingers move the map (no page stuck on the map).
+      const map = new maplibregl.Map({ container: containerRef.current, style: dark ? STYLE_DARK : STYLE_LIGHT, center: [106.7, 10.8], zoom: 9, cooperativeGestures: true });
       mapRef.current = map;
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
       map.on('load', () => {
@@ -179,13 +181,13 @@ export function RouteMap({ points, checkpoints, dark, runner, highlightIndex, on
       place('matched', runner?.matched, () => {
         const el = document.createElement('div');
         el.title = 'Vị trí đã khớp tuyến (ước tính)';
-        el.style.cssText = 'width:18px;height:18px;border-radius:50%;background:#e8864f;border:3px solid #fff;box-shadow:0 0 0 4px rgba(232,134,79,.35)';
+        el.style.cssText = 'width:20px;height:20px;border-radius:50%;background:#e3261c;border:3px solid #fff;box-shadow:0 0 0 5px rgba(227,38,28,.28)';
         return el;
       });
       place('raw', runner?.raw, () => {
         const el = document.createElement('div');
         el.title = 'Vị trí GPS thô';
-        el.style.cssText = 'width:12px;height:12px;transform:rotate(45deg);background:transparent;border:2px solid #cfd8dc;box-shadow:0 0 0 1px #263238';
+        el.style.cssText = 'width:12px;height:12px;transform:rotate(45deg);background:rgba(255,255,255,.6);border:2px solid #0d0d0d';
         return el;
       });
     })();
@@ -204,7 +206,7 @@ export function RouteMap({ points, checkpoints, dark, runner, highlightIndex, on
       const { Marker } = await import('maplibre-gl');
       if (!markersRef.current.hover) {
         const el = document.createElement('div');
-        el.style.cssText = 'width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #1c7ed6;box-shadow:0 0 0 2px #fff';
+        el.style.cssText = 'width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #0d0d0d;box-shadow:0 0 0 2px #fff';
         markersRef.current.hover = new Marker({ element: el });
       }
       markersRef.current.hover.setLngLat([p.lon, p.lat]).addTo(map);

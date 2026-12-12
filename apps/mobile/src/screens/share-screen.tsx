@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import { ApiError, createShareLink, listShareLinks, regenerateShareLink, revokeShareLink, type ShareLink, type ShareScope } from '../api';
 import { runStore } from '../storage';
-import { colors, s } from '../theme';
+import { Brand } from '../brand';
+import { PHOTOS, PhotoBanner } from '../photos';
+import { colors, fonts, s } from '../theme';
 
 const when = (ms: number) => new Date(ms).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
 const scopeText = (l: ShareLink) => (l.scope.kind === 'ALL_SESSIONS' ? 'Mọi buổi chạy của bạn' : 'Một buổi chạy');
@@ -83,13 +85,15 @@ export function ShareScreen({ onBack, onSignedOut }: { onBack: () => void; onSig
 
   return (
     <ScrollView style={s.screen}>
-      <Pressable onPress={onBack}><Text style={{ color: colors.accent, marginBottom: 12 }}>← Quay lại</Text></Pressable>
+      <Pressable onPress={onBack}><Text style={[s.link, { marginBottom: 16 }]}>← Quay lại</Text></Pressable>
+      <Brand />
+      <PhotoBanner photo={PHOTOS.roadSilhouettes} height={160} />
       <Text style={s.h1}>Chia sẻ cho người thân</Text>
       <Text style={s.p}>Người thân mở liên kết là xem được vị trí của bạn, không cần đăng nhập. Chỉ gửi cho người bạn tin; bạn thu hồi được bất cứ lúc nào.</Text>
 
       {fresh ? (
         <Text style={[s.card, { borderColor: colors.accent }]} selectable>
-          <Text style={{ color: colors.text, fontWeight: '700' }}>Liên kết mới{'\n'}</Text>
+          <Text style={{ color: colors.text, fontFamily: fonts.bold }}>Liên kết mới{'\n'}</Text>
           <Text style={{ color: colors.accent }}>{fresh.url}{'\n'}</Text>
           <Text style={{ color: colors.muted, fontSize: 12 }}>Chỉ hiện một lần. Mất thì bấm "Tạo lại" ở dưới.</Text>
         </Text>
@@ -113,14 +117,14 @@ export function ShareScreen({ onBack, onSignedOut }: { onBack: () => void; onSig
       {links?.length === 0 ? <Text style={s.p}>Chưa có liên kết nào.</Text> : null}
       {links?.map((l) => (
         <View key={l.id} style={[s.card, { marginTop: 8 }]}>
-          <Text style={{ color: colors.text, fontWeight: '600' }}>{scopeText(l)}</Text>
-          <Text style={{ color: l.status === 'ACTIVE' ? colors.ok : colors.muted, fontSize: 12, marginTop: 4 }}>
+          <Text style={{ color: colors.text, fontFamily: fonts.semi }}>{scopeText(l)}</Text>
+          <Text style={{ color: l.status === 'ACTIVE' ? colors.ok : colors.muted, fontFamily: fonts.body, fontSize: 12, marginTop: 4 }}>
             {l.status === 'ACTIVE' ? 'Đang hiệu lực' : `Đã thu hồi ${l.revokedAt ? when(l.revokedAt) : ''}`} · tạo {when(l.createdAt)}
           </Text>
           {l.status === 'ACTIVE' ? (
             <View style={{ flexDirection: 'row', gap: 16, marginTop: 12 }}>
-              <Pressable disabled={busy} onPress={() => void regenerate(l)}><Text style={{ color: colors.accent, fontWeight: '600' }}>Tạo lại</Text></Pressable>
-              <Pressable disabled={busy} onPress={() => revoke(l)}><Text style={{ color: colors.danger, fontWeight: '600' }}>Thu hồi</Text></Pressable>
+              <Pressable disabled={busy} onPress={() => void regenerate(l)}><Text style={{ color: colors.accent, fontFamily: fonts.semi }}>Tạo lại</Text></Pressable>
+              <Pressable disabled={busy} onPress={() => revoke(l)}><Text style={{ color: colors.danger, fontFamily: fonts.semi }}>Thu hồi</Text></Pressable>
             </View>
           ) : null}
         </View>

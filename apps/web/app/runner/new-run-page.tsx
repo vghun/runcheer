@@ -1,5 +1,6 @@
 'use client';
 
+import { SectionHead } from '../chrome';
 import { classifyCheckpoints, prepareSessionRoute, type PreparedRoute } from '@runcheer/geo-core';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -54,8 +55,7 @@ function NewRun() {
 
   return (
     <div className="rn-page">
-      <h2 className="sp-h2">Race mới</h2>
-      <div className="sp-rule" />
+      <SectionHead eyebrow="Chuẩn bị trước ngày chạy" title="Race mới" />
       <p className="rn-hint" style={{ maxWidth: 620 }}>
         Chọn file GPX của tuyến và đặt giờ xuất phát. Số liệu cự ly, D+/D- tính ngay trên máy bạn từ file này (nhãn ROUTE). Ngày race, mở app điện thoại ở vạch xuất phát, bấm "Sẵn sàng": race tự bắt đầu khi bạn rời vạch sau giờ xuất phát.
       </p>
@@ -96,7 +96,7 @@ function NewRun() {
           {picked.warnings.map((w, i) => <p className="sp-note" key={`w${i}`}>{w.message}</p>)}
           {picked.notes.map((n, i) => <p className="sp-note" key={`n${i}`}>{n}</p>)}
 
-          <RouteMap points={picked.route.points} checkpoints={views} dark highlightIndex={null} onHoverIndex={() => undefined} />
+          <RouteMap points={picked.route.points} checkpoints={views} highlightIndex={null} onHoverIndex={() => undefined} />
 
           <form
             className="rn-form"
@@ -130,7 +130,7 @@ function NewRun() {
 
 export function NewRunPage() {
   return (
-    <RunnerShell active="runs">
+    <RunnerShell active="new">
       <NewRun />
     </RunnerShell>
   );

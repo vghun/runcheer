@@ -1,6 +1,7 @@
 'use client';
 
-import { RunnerHero } from '../runner-art';
+import { SiteFooter, SiteNav } from '../chrome';
+import { PHOTOS, PhotoCard } from '../photos';
 import './runner.css';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -25,12 +26,8 @@ export function useRunner(): RunnerContext {
   return ctx;
 }
 
-export function Brand() {
-  return <span className="sp-brand">RunCheer</span>;
-}
-
 /** Page frame for signed-in screens. Without a valid sign-in it goes to /login. */
-export function RunnerShell({ children, active }: { children: ReactNode; active: 'runs' | 'account' }) {
+export function RunnerShell({ children, active }: { children: ReactNode; active: 'runs' | 'new' | 'account' }) {
   const router = useRouter();
   const [token, setToken] = useState<string>();
   const [profile, setProfile] = useState<Profile>();
@@ -84,6 +81,7 @@ export function RunnerShell({ children, active }: { children: ReactNode; active:
   if (failure) {
     return (
       <div className="sp-root">
+        <SiteNav />
         <div className="sp-msg">
           <h1>Chưa kết nối được</h1>
           <p>{failure}</p>
@@ -94,9 +92,10 @@ export function RunnerShell({ children, active }: { children: ReactNode; active:
   if (!value) {
     return (
       <div className="sp-root">
+        <SiteNav />
         <div className="sp-msg">
-          <h1>RunCheer</h1>
-          <p>Đang tải…</p>
+          <h1>Đang tải</h1>
+          <p>Đang mở tài khoản của bạn…</p>
         </div>
       </div>
     );
@@ -105,22 +104,24 @@ export function RunnerShell({ children, active }: { children: ReactNode; active:
   return (
     <Ctx.Provider value={value}>
       <div className="sp-root">
-        <div className="sp-wrap">
-          <nav className="sp-nav rn-nav">
-            <Brand />
-            <span className="rn-links">
-              <Link href="/runs" className={active === 'runs' ? 'on' : ''}>Buổi chạy</Link>
+        <SiteNav
+          links={
+            <>
+              <Link href="/runs" className={active === 'runs' ? 'on' : ''}>Race & buổi chạy</Link>
+              <Link href="/runs/new" className={active === 'new' ? 'on' : ''}>Tạo race</Link>
               <Link href="/account" className={active === 'account' ? 'on' : ''}>Tài khoản</Link>
               <Link href="/">Xem tuyến</Link>
-            </span>
-            <span className="rn-user">
-              <Avatar />
-              <span>{value.profile.displayName}</span>
-              <button type="button" className="rn-link" onClick={() => void value.signOut()}>Đăng xuất</button>
-            </span>
-          </nav>
-          {children}
-        </div>
+            </>
+          }
+        >
+          <span className="rn-user">
+            <Avatar />
+            <span className="rn-user-name">{value.profile.displayName}</span>
+            <button type="button" className="rn-link" onClick={() => void value.signOut()}>Đăng xuất</button>
+          </span>
+        </SiteNav>
+        <main className="sp-wrap rn-main">{children}</main>
+        <SiteFooter map={active === 'new'} />
       </div>
     </Ctx.Provider>
   );
@@ -130,17 +131,16 @@ export function RunnerShell({ children, active }: { children: ReactNode; active:
 export function AuthFrame({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="sp-root">
-      <div className="sp-wrap">
-        <nav className="sp-nav"><Brand /></nav>
-        <div className="rn-auth-split">
-          <div>
-            <h1 className="rn-title">{title}</h1>
-            <div className="sp-rule" />
-            <div className="rn-card">{children}</div>
-          </div>
-          <RunnerHero pose="sprint" word={'RUN YOUR\nOWN PACE'} caption="Chạy cùng người thân" />
+      <SiteNav />
+      <main className="sp-wrap rn-auth-split">
+        <div>
+          <span className="eyebrow">Dành cho Runner</span>
+          <h1 className="rn-title">{title}</h1>
+          <div className="rn-card">{children}</div>
         </div>
-      </div>
+        <PhotoCard photo={PHOTOS.cityRunner} caption="Người thân xem bạn chạy" className="rn-auth-photo" eager />
+      </main>
+      <SiteFooter />
     </div>
   );
 }

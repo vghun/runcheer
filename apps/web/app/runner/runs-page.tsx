@@ -1,6 +1,7 @@
 'use client';
 
-import { RunnerStrip } from '../runner-art';
+import { SectionHead } from '../chrome';
+import { PhotoStrip } from '../photos';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { type RaceSummary, type SessionSummary, type ShareLink } from './api';
@@ -81,8 +82,7 @@ function Runs() {
 
   return (
     <div className="rn-page">
-      <h2 className="sp-h2">Race</h2>
-      <div className="sp-rule" />
+      <SectionHead eyebrow="Sắp tới và đã chạy" title="Race" />
       <div className="rn-actions" style={{ marginBottom: 8 }}>
         <Link href="/runs/new" className="sp-btn" style={{ textDecoration: 'none' }}>Tạo race</Link>
       </div>
@@ -132,14 +132,13 @@ function Runs() {
         ))
       )}
 
-      <h2 className="sp-h2">Buổi chạy</h2>
-      <div className="sp-rule" />
+      <SectionHead eyebrow="Ghi bằng app điện thoại" title="Buổi chạy" />
       {sessions === undefined ? (
         <p className="rn-empty">Đang tải…</p>
       ) : sessions.length === 0 ? (
         <>
           <p className="rn-empty">Chưa có buổi chạy nào. Buổi chạy được ghi bằng app điện thoại.</p>
-          <RunnerStrip />
+          <PhotoStrip />
         </>
       ) : (
         sessions.map((s) => (
@@ -173,8 +172,7 @@ function Runs() {
         ))
       )}
 
-      <h2 className="sp-h2">Liên kết chia sẻ</h2>
-      <div className="sp-rule" />
+      <SectionHead eyebrow="Cho cổ động viên" title="Liên kết chia sẻ" />
       <p className="rn-hint" style={{ maxWidth: 600 }}>
         Cổ động viên mở liên kết là xem được, không cần đăng nhập. Liên kết cho một buổi chạy hết hiệu lực 24 giờ sau khi buổi đó kết thúc. Thu hồi bất cứ lúc nào để chặn ngay.
       </p>

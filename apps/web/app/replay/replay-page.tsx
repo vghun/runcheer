@@ -1,5 +1,6 @@
 'use client';
 
+import { SectionHead, SiteFooter, SiteNav } from '../chrome';
 import '../spectator/spectator.css';
 import {
   analyzeRoute,
@@ -116,13 +117,11 @@ export function ReplayPage() {
 
   return (
     <div className="sp-root">
-      <div className="sp-wrap">
-        <nav className="sp-nav">
-          <span className="sp-brand">RunCheer</span>
-          <span className="sp-pill">Phát lại</span>
-        </nav>
-        <h2 className="sp-h2" style={{ marginTop: 8 }}>Phát lại buổi chạy</h2>
-        <div className="sp-rule" />
+      <SiteNav>
+        <span className="sp-pill">Phát lại</span>
+      </SiteNav>
+      <div className="sp-wrap sp-section">
+        <SectionHead eyebrow="Công cụ kiểm thử" title="Phát lại buổi chạy" />
         <p className="sp-legend">Chọn file GPX của tuyến và file GPX của track GPS đã ghi (có thời gian từng điểm). Trang sẽ phát lại như một buổi chạy đang diễn ra. Đây là công cụ kiểm thử, không phải trang cổ động viên thật.</p>
         <div className="sp-tools">
           <label className="sp-btn">
@@ -146,7 +145,7 @@ export function ReplayPage() {
                 {playing ? 'Tạm dừng' : 'Chạy'}
               </button>
               {SPEEDS.map((s) => (
-                <button key={s} className="sp-btn" type="button" style={speed === s ? { borderColor: '#e8864f', color: '#e8864f' } : undefined} onClick={() => setSpeed(s)}>
+                <button key={s} className={`sp-btn ghost${speed === s ? ' on' : ''}`} type="button" onClick={() => setSpeed(s)}>
                   ×{s}
                 </button>
               ))}
@@ -158,7 +157,8 @@ export function ReplayPage() {
           </div>
         )}
       </div>
-      {view && <SpectatorDashboard view={view} />}
+      {view && <SpectatorDashboard view={view} embedded />}
+      <SiteFooter map note="Công cụ kiểm thử: số liệu là phát lại từ file, không phải buổi chạy thật." />
     </div>
   );
 }

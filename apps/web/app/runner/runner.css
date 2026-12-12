@@ -1,48 +1,69 @@
 @import '../spectator/spectator.css';
-.rn-nav { flex-wrap: wrap; }
-.rn-links { display: flex; gap: 24px; }
-.rn-links a { color: var(--sage); text-decoration: none; font-weight: 600; }
-.rn-links a.on, .rn-links a:hover { color: #fff; }
-.rn-user { display: flex; align-items: center; gap: 10px; color: var(--sage); font-size: .85rem; }
-.rn-avatar { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; border: 2px solid var(--forest-2); color: #fff; background: var(--forest); object-fit: cover; font-weight: 700; flex: none; }
-.rn-link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-size: .8rem; cursor: pointer; text-decoration: underline; }
-.rn-auth { max-width: 520px; }
-.rn-title { margin: 28px 0 0; color: #fff; font-family: var(--f-display); font-style: italic; font-weight: 800; font-size: clamp(2.6rem, 8vw, 4rem); line-height: .94; text-transform: uppercase; }
-.rn-card { background: var(--cream); color: var(--ink); border-radius: 18px; padding: 24px 24px 26px; }
+
+/* Runner screens: sign-in, races and runs, new race, account. Same paper look as the spectator page. */
+.rn-main { flex: 1; padding-top: clamp(8px, 2vw, 16px); }
+.rn-page { padding-bottom: 24px; }
+.rn-user { display: flex; align-items: center; gap: 10px; font-size: .84rem; }
+.rn-user-name { font-weight: 600; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 480px) { .rn-user-name { display: none; } }
+.rn-avatar { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--ink); color: var(--white); object-fit: cover; font-weight: 700; flex: none; }
+.rn-link { background: none; border: 0; padding: 4px 0; color: var(--ink); font-size: .78rem; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.rn-link:hover { color: var(--red); }
+
+/* Sign-in pages: form on the left, drawing on the right (hidden on phones). */
+.rn-auth-split { flex: 1; display: grid; grid-template-columns: minmax(0, 500px) minmax(0, 1fr); gap: clamp(28px, 5vw, 64px); align-items: start; padding-top: clamp(28px, 6vw, 64px); }
+.rn-auth-photo { height: min(640px, 72vh); min-height: 420px; }
+.rn-auth-photo img { object-position: 50% 40%; }
+@media (max-width: 900px) { .rn-auth-split { grid-template-columns: 1fr; } .rn-auth-photo { order: -1; height: auto; min-height: 0; aspect-ratio: 16 / 10; } .rn-auth-photo img { object-position: 50% 35%; } }
+.rn-title { margin: 10px 0 22px; font-family: var(--f-display); font-weight: 400; font-size: clamp(3rem, 13vw, 5.6rem); line-height: 1.02; text-transform: uppercase; padding-top: .05em; }
+.rn-card { background: var(--white); padding: clamp(20px, 4vw, 30px); border-top: 3px solid var(--ink); }
+
+/* Forms. Inputs are 16px so iPhone Safari does not zoom in when one is focused. */
 .rn-form { display: grid; gap: 18px; }
-.rn-form label { display: block; margin: 0 0 6px; color: var(--sage); font-size: .78rem; font-weight: 600; letter-spacing: .04em; }
-.rn-form input[type=text], .rn-form input[type=email], .rn-form input[type=password], .rn-form input[type=datetime-local] { width: 100%; padding: 12px 14px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px; color: #fff; font: inherit; }
-.rn-form input:focus { outline: none; border-color: var(--terra); }
-.rn-form .hint, .rn-hint { color: var(--muted); font-size: .8rem; margin: 6px 0 0; line-height: 1.5; }
-.rn-card .rn-form label { color: var(--ink-muted); }
-.rn-card .rn-form input[type=text], .rn-card .rn-form input[type=email], .rn-card .rn-form input[type=password] { background: #fff; border: 1px solid #cfcbbd; color: var(--ink); }
-.rn-card .rn-form .hint, .rn-card .rn-hint { color: var(--ink-muted); }
-.rn-actions { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-top: 4px; }
-.rn-actions .sp-btn { margin-top: 0; }
-.rn-card .sp-btn { background: var(--forest); color: var(--cream); }
-.rn-card .sp-btn:hover { background: var(--forest-2); }
-.rn-err, .rn-ok { margin: 4px 0 0; padding: 10px 14px; font-size: .88rem; line-height: 1.5; border-radius: 10px; }
-.rn-err { background: rgba(229, 119, 111, .14); color: #f3b9b4; }
-.rn-ok { background: rgba(111, 194, 154, .14); color: #b9e6d0; }
-.rn-card .rn-err { background: #f6dcd8; color: #8a2f28; }
-.rn-card .rn-ok { background: #dcefe4; color: #1f5a41; }
-.rn-sub { margin: 24px 0 0; color: var(--sage); font-size: .92rem; }
-.rn-sub a { color: var(--accent); font-weight: 600; }
-.rn-danger { background: transparent !important; border: 1px solid var(--danger) !important; color: var(--danger) !important; }
-.rn-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; padding: 16px 0; border-top: 1px solid var(--line); }
-.rn-row:first-child { border-top: 0; }
-.rn-row b { color: #fff; }
-.rn-row small { display: block; color: var(--muted); margin-top: 3px; }
-.rn-row .sp-btn { margin-top: 0; padding: 7px 18px; }
-.rn-fresh { margin: 0 0 18px; padding: 16px 18px; border-radius: 14px; border: 1px solid var(--terra); background: rgba(185, 121, 93, .12); }
-.rn-fresh code { display: block; margin: 8px 0; padding: 10px 12px; border-radius: 8px; background: #07100c; color: #fff; word-break: break-all; font-size: .85rem; }
-.rn-empty { color: var(--muted); padding: 18px 0; }
-.rn-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; margin: 18px 0; }
-.rn-form label.rn-file, .rn-file { display: inline-block; width: auto; margin: 0; cursor: pointer; }
-.sp-root .map { margin-top: 14px; }
+.rn-form label { display: block; margin: 0 0 8px; font-size: .68rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
+.rn-form input[type=text], .rn-form input[type=email], .rn-form input[type=password], .rn-form input[type=datetime-local] {
+  display: block; width: 100%; min-height: 50px; padding: 12px 16px; background: var(--white); border: 1px solid #bdbdb8; border-radius: 12px; color: var(--ink); font: inherit; font-size: 16px; -webkit-appearance: none; appearance: none;
+}
+.rn-form input:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.rn-form .hint, .rn-hint { color: var(--mute); font-size: .84rem; margin: 8px 0 0; line-height: 1.55; }
+.rn-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.rn-err, .rn-ok { margin: 4px 0 0; padding: 12px 16px; font-size: .9rem; line-height: 1.5; border-left: 3px solid; }
+.rn-err { background: #fdecea; border-color: var(--red); color: #7a120c; }
+.rn-ok { background: #e9f4ee; border-color: var(--ok); color: #124a2b; }
+.rn-sub { margin: 22px 0 0; color: var(--mute); font-size: .92rem; }
+.rn-sub a { color: var(--ink); font-weight: 700; }
+.sp-btn.rn-danger { background: transparent; border-color: var(--red); color: var(--red); }
+.sp-btn.rn-danger:hover { background: var(--red); color: var(--white); }
+
+/* Lists of races, runs and links: hairline rows, like a results table. */
+.rn-row { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; padding: 18px 0; border-bottom: 1px solid var(--line); }
+.rn-row > div:first-child { flex: 1 1 260px; min-width: 0; }
+.rn-row b { font-family: var(--f-display); font-weight: 400; font-size: clamp(1.4rem, 4vw, 1.9rem); line-height: 1.1; text-transform: uppercase; margin-right: 8px; overflow-wrap: anywhere; }
+.rn-row .sp-pill, .rn-row .sp-tag { vertical-align: .35em; }
+.rn-row small { display: block; color: var(--mute); margin-top: 6px; font-size: .86rem; }
+.rn-row .sp-btn { min-height: 40px; padding: 8px 18px; }
+.rn-row:first-of-type { border-top: 1px solid var(--line); }
+.rn-empty { color: var(--mute); padding: 18px 0; margin: 0; border-top: 1px solid var(--line); }
+.rn-fresh { margin: 0 0 20px; padding: 18px 20px; background: var(--night); color: var(--white); }
+.rn-fresh b { font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; color: var(--mute-dark); }
+.rn-fresh code { display: block; margin: 10px 0 14px; padding: 12px 14px; background: #1f1f1d; color: var(--white); word-break: break-all; font-size: .9rem; border-left: 3px solid var(--red); }
+.rn-fresh .sp-btn { background: var(--white); color: var(--ink); border-color: var(--white); }
+.rn-fresh .sp-btn:hover { background: var(--red); border-color: var(--red); color: var(--white); }
+.rn-fresh .rn-hint { color: var(--mute-dark); }
+
+/* New race: figures of the route file. */
+.rn-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); margin: 18px 0; border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.sp-stat { padding: 14px 16px 16px; background: var(--white); border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.sp-stat small { display: block; font-size: .64rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
+.sp-stat b { display: block; margin-top: 8px; font-family: var(--f-display); font-weight: 400; font-size: 1.9rem; line-height: 1.05; overflow-wrap: anywhere; }
+.rn-form label.rn-file, .rn-file { display: inline-flex; width: auto; margin: 0; cursor: pointer; }
 .rn-file input { display: none; }
-.rn-page { padding-bottom: 40px; }
 .rn-two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
 @media (max-width: 760px) { .rn-two { grid-template-columns: 1fr; } }
-.rn-card .rn-sub { color: var(--ink-muted); }
-.rn-card .rn-sub a, .rn-card a { color: #8f4f36; }
+
+/* A file button inside a form is a <label>: keep the button look, not the field-label look. */
+.rn-form label.sp-btn, label.sp-btn { margin: 0; color: var(--white); font-size: .76rem; letter-spacing: .1em; }
+/* Air between sections of one page; the first heading sits right under the nav. */
+.rn-main { padding-top: clamp(20px, 4vw, 36px); }
+.rn-main .sp-head { margin-top: clamp(44px, 8vw, 80px); }
+.rn-main .rn-page > .sp-head:first-child, .rn-main > .sp-head:first-child { margin-top: 0; }

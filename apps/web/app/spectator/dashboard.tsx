@@ -1,26 +1,32 @@
 'use client';
 
-import { RunnerHero } from '../runner-art';
 import './spectator.css';
-import { CHECKPOINT_TYPE_LABELS, formatPace, type CheckpointType, type SpectatorView } from '@runcheer/geo-core';
+import { CHECKPOINT_TYPE_LABELS, formatPace, type SpectatorView } from '@runcheer/geo-core';
 import { useEffect, useState } from 'react';
+import { SectionHead, SiteFooter, SiteNav } from '../chrome';
 import { ElevationChart } from '../elevation-chart';
 import { formatKm, formatMeters } from '../format';
 import { RouteMap } from '../route-map';
+import { CourseTrack } from './course-track';
 
-const GLYPHS: Record<CheckpointType, string> = { START: '▶', FINISH: '🏁', WATER_STATION: '💧', AID_STATION: '🍌', MEDICAL: '✚', CHECKPOINT: '●', CUSTOM: '★' };
 const NAME_KEY = 'runcheer.spectatorName';
 const NAME_MAX = 40;
 
-const STATUS_TEXT = { SCHEDULED: 'Chưa xuất phát', LIVE: 'Đang chạy', ENDED: 'Đã kết thúc' } as const;
+const STATUS_TEXT = { SCHEDULED: 'Chưa xuất phát', LIVE: 'Đang chạy', ENDED: 'Đã về đích' } as const;
 
 /** Local time of the spectator's browser, e.g. "06:30, 20/12". */
 function when(ms: number): string {
   return new Date(ms).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
 }
 
-function Tag({ children, tone }: { children: string; tone?: 'route' | 'ok' }) {
-  return <span className={`sp-tag${tone ? ` ${tone}` : ''}`}>{children}</span>;
+/** Source label of a figure. Solid border: route or GPS. Dashed: estimated. Filled: confirmed by the Runner. */
+function Tag({ children }: { children: 'ROUTE' | 'GPS' | 'ESTIMATED' | 'CONFIRMED' | string }) {
+  const tone = children === 'ESTIMATED' ? ' est' : children === 'CONFIRMED' ? ' ok' : '';
+  return <span className={`sp-tag${tone}`}>{children}</span>;
+}
+
+function StatusPill({ status }: { status: SpectatorView['status'] }) {
+  return <span className={`sp-pill${status === 'LIVE' ? ' live' : ''}`}>{STATUS_TEXT[status]}</span>;
 }
 
 /** Display name of a spectator: kept in this browser only (FR-051). */
@@ -47,177 +53,178 @@ function DisplayNameForm() {
   return (
     <div className="sp-form">
       <label htmlFor="sp-name">Tên hiển thị của bạn</label>
-      <input id="sp-name" value={name} maxLength={NAME_MAX} placeholder="Ví dụ: Bố Hùng" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
-      <div>
+      <div className="sp-inline">
+        <input id="sp-name" value={name} maxLength={NAME_MAX} placeholder="Ví dụ: Bố Hùng" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
         <button className="sp-btn" type="button" onClick={save} disabled={!name.trim()}>
           Lưu tên
         </button>
-        {saved && <span className="sp-legend"> &nbsp; Đã lưu trên trình duyệt này: {saved}</span>}
       </div>
+      {saved ? <p className="sp-legend">Đã lưu trên trình duyệt này: {saved}</p> : null}
       <p className="sp-legend">Tên này giúp Runner biết ai gửi lời cổ vũ. Gửi lời cổ vũ và nhắc nhở sẽ có ở bản sau.</p>
     </div>
   );
 }
 
-export function SpectatorDashboard({ view }: { view: SpectatorView }) {
+/** A big figure in the black band: number, unit, and where it comes from. */
+function Figure({ label, value, unit, source }: { label: string; value?: string; unit: string; source?: string }) {
+  return (
+    <div className="sp-fig">
+      <span className="eyebrow">{label}</span>
+      <b>
+        {value ?? '—'}
+        <em>{unit}</em>
+      </b>
+      {value && source ? <Tag>{source}</Tag> : <span className="sp-fig-none">{value ? '' : 'chưa có số liệu'}</span>}
+    </div>
+  );
+}
+
+export function SpectatorDashboard({ view, embedded = false }: { view: SpectatorView; embedded?: boolean }) {
   const [hover, setHover] = useState<number | null>(null);
   const p = view.progress;
   const matched = p.status === 'MATCHED' ? p : undefined;
   const elevation = view.stats.elevation;
+  const live = view.status === 'LIVE';
 
   return (
     <div className="sp-root">
-      <div className="sp-wrap">
-        <nav className="sp-nav">
-          <span className="sp-brand">RunCheer</span>
-          <span className={`sp-pill${view.status === 'LIVE' ? ' live' : ''}`}>{STATUS_TEXT[view.status]}</span>
-        </nav>
+      {embedded ? null : (
+        <SiteNav>
+          <StatusPill status={view.status} />
+        </SiteNav>
+      )}
 
-        <div className="sp-hero-split">
-        <header className="sp-hero">
-          <span className="race">{view.raceName ?? 'Buổi chạy'}</span>
-          <h1>{view.runnerName}</h1>
-          {view.status === 'SCHEDULED' ? (
-            <p>Chưa xuất phát{view.scheduledStartAt !== undefined ? ` · dự kiến ${when(view.scheduledStartAt)}` : ''}. Trang sẽ tự cập nhật khi Runner bắt đầu.</p>
-          ) : (
-            <p>{view.progressText.headline}</p>
-          )}
-          {view.startedAt !== undefined && (
-            <p className="sp-legend">
-              Bắt đầu lúc {when(view.startedAt)} {view.startSource === 'GPS' ? <Tag>GPS</Tag> : view.startSource === 'MANUAL' ? '(Runner bấm bắt đầu)' : ''}
-            </p>
-          )}
-          {matched && (
-            <div className="sp-bar" role="progressbar" aria-valuenow={Math.round(matched.percentComplete)} aria-valuemin={0} aria-valuemax={100}>
-              <i style={{ width: `${matched.percentComplete}%` }} />
-            </div>
-          )}
-          {view.progressText.gpsLost && <div className="sp-note">{view.progressText.gpsLost}</div>}
-          {view.stale && !view.progressText.gpsLost && view.dataAgeSeconds !== undefined && (
-            <div className="sp-note">Dữ liệu chưa được cập nhật {Math.round(view.dataAgeSeconds / 60) >= 1 ? `${Math.round(view.dataAgeSeconds / 60)} phút` : `${Math.round(view.dataAgeSeconds)} giây`}, đang hiển thị vị trí cuối cùng.</div>
-          )}
-        </header>
-        <RunnerHero pose="stride" word={'KEEP\nMOVING'} caption={view.status === 'LIVE' ? 'Đang chạy' : view.status === 'SCHEDULED' ? 'Sắp xuất phát' : 'Đã về'} />
-        </div>
-
-        <div className="sp-grid">
-          <div className="sp-stat">
-            <small>Đã chạy</small>
-            <b>
-              {matched ? formatKm(matched.matchedMeters).replace(' km', '') : '—'}
-              <em>km</em>
-              {matched && <Tag>ESTIMATED</Tag>}
-            </b>
-          </div>
-          <div className="sp-stat">
-            <small>Còn lại</small>
-            <b>
-              {matched ? formatKm(matched.remainingMeters).replace(' km', '') : '—'}
-              <em>km</em>
-              {matched && <Tag>ESTIMATED</Tag>}
-            </b>
-          </div>
-          <div className="sp-stat">
-            <small>Pace hiện tại</small>
-            <b>
-              {view.pace.current ? formatPace(view.pace.current).replace(' /km', '') : '—'}
-              <em>/km</em>
-              {view.pace.current && <Tag>ESTIMATED</Tag>}
-            </b>
-          </div>
-          <div className="sp-stat">
-            <small>Pace trung bình</small>
-            <b>
-              {view.pace.average ? formatPace(view.pace.average).replace(' /km', '') : '—'}
-              <em>/km</em>
-              {view.pace.average && <Tag>ESTIMATED</Tag>}
-            </b>
-          </div>
-        </div>
-
-        <h2 className="sp-h2">Vị trí</h2>
-        <div className="sp-rule" />
-        <div className="sp-map">
-          <RouteMap
-            dark
-            points={view.route.points}
-            checkpoints={view.checkpoints}
-            runner={{ ...(view.positions.matched ? { matched: view.positions.matched } : {}), ...(view.positions.rawGps ? { raw: view.positions.rawGps } : {}) }}
-            highlightIndex={hover}
-            onHoverIndex={setHover}
-          />
-        </div>
-        <p className="sp-legend">
-          Chấm cam: vị trí đã khớp vào tuyến (ước tính). Hình thoi rỗng: vị trí GPS thô. Tổng cự ly tuyến {formatKm(view.stats.totalDistanceMeters)} <Tag tone="route">ROUTE</Tag>
+      <header className="sp-wrap sp-hero">
+        <span className="sp-chip">{view.raceName ?? 'Buổi chạy'}</span>
+        <h1 className="sp-display">
+          {view.runnerName}
+          {live ? <span className="sp-live-dot" aria-label="đang chạy" /> : null}
+        </h1>
+        <p className="sp-lede">
+          {view.status === 'SCHEDULED'
+            ? `Chưa xuất phát${view.scheduledStartAt !== undefined ? ` · dự kiến ${when(view.scheduledStartAt)}` : ''}. Trang tự cập nhật khi Runner bắt đầu.`
+            : view.progressText.headline}
         </p>
+        {view.startedAt !== undefined && (
+          <p className="sp-meta">
+            Bắt đầu lúc {when(view.startedAt)} {view.startSource === 'GPS' ? <Tag>GPS</Tag> : view.startSource === 'MANUAL' ? '· Runner bấm bắt đầu' : null}
+          </p>
+        )}
+        {view.progressText.gpsLost && <div className="sp-note">{view.progressText.gpsLost}</div>}
+        {view.stale && !view.progressText.gpsLost && view.dataAgeSeconds !== undefined && (
+          <div className="sp-note">
+            Dữ liệu chưa được cập nhật {Math.round(view.dataAgeSeconds / 60) >= 1 ? `${Math.round(view.dataAgeSeconds / 60)} phút` : `${Math.round(view.dataAgeSeconds)} giây`}, đang hiển thị vị trí cuối cùng.
+          </div>
+        )}
+      </header>
 
-        <h2 className="sp-h2">Địa hình sắp tới</h2>
-        <div className="sp-rule" />
-        <div className="sp-card">
+      <section className="sp-band" aria-label="Số liệu chính">
+        <div className="sp-wrap">
+          <CourseTrack
+            totalMeters={view.stats.totalDistanceMeters}
+            {...(matched ? { progressMeters: matched.matchedMeters } : {})}
+            live={live}
+            ticks={view.checkpoints
+              .filter((c) => c.checkpoint.type !== 'START' && c.checkpoint.type !== 'FINISH')
+              .map((c) => ({ meters: c.checkpoint.distanceMeters, name: c.checkpoint.name, next: c.isNext, passed: c.status === 'CONFIRMED_PASSED' || c.status === 'ESTIMATED_PASSED' }))}
+          />
+          <div className="sp-figs">
+            <Figure label="Đã chạy" value={matched ? formatKm(matched.matchedMeters).replace(' km', '') : undefined} unit="km" source="ESTIMATED" />
+            <Figure label="Còn lại" value={matched ? formatKm(matched.remainingMeters).replace(' km', '') : undefined} unit="km" source="ESTIMATED" />
+            <Figure label="Pace hiện tại" value={view.pace.current ? formatPace(view.pace.current).replace(' /km', '') : undefined} unit="/km" source="ESTIMATED" />
+            <Figure label="Pace trung bình" value={view.pace.average ? formatPace(view.pace.average).replace(' /km', '') : undefined} unit="/km" source="ESTIMATED" />
+          </div>
+        </div>
+      </section>
+
+      <section className="sp-wrap sp-section">
+        <SectionHead eyebrow="Bản đồ trực tiếp" title="Vị trí" aside={<span className="sp-legend-inline">Tuyến {formatKm(view.stats.totalDistanceMeters)} <Tag>ROUTE</Tag></span>} />
+        <RouteMap
+          points={view.route.points}
+          checkpoints={view.checkpoints}
+          runner={{ ...(view.positions.matched ? { matched: view.positions.matched } : {}), ...(view.positions.rawGps ? { raw: view.positions.rawGps } : {}) }}
+          highlightIndex={hover}
+          onHoverIndex={setHover}
+        />
+        <p className="sp-legend">
+          <span className="key key-dot" /> vị trí đã khớp vào tuyến (ước tính) &nbsp; <span className="key key-raw" /> vị trí GPS thô
+        </p>
+      </section>
+
+      <section className="sp-wrap sp-section">
+        <SectionHead eyebrow="Phía trước" title="Địa hình sắp tới" />
+        <div className="sp-terrain">
           {view.upcomingTerrain ? (
             <>
-              <p className="headline">
-                {view.upcomingTerrain.headline} <Tag tone="route">ROUTE</Tag>
+              <p className="sp-terrain-head">
+                {view.upcomingTerrain.headline} <Tag>ROUTE</Tag>
               </p>
-              <p className="sub">
+              <p className="sp-terrain-sub">
                 {view.upcomingTerrain.distance} <Tag>ESTIMATED</Tag>
               </p>
             </>
           ) : view.terrain.status === 'UNAVAILABLE' ? (
-            <p className="headline">{view.terrain.message}</p>
+            <p className="sp-terrain-head">{view.terrain.message}</p>
           ) : matched ? (
-            <p className="headline">Phía trước không còn đoạn địa hình nào khác.</p>
+            <p className="sp-terrain-head">Phía trước không còn đoạn địa hình nào khác.</p>
           ) : (
-            <p className="headline">Chưa xác định được vị trí trên tuyến.</p>
+            <p className="sp-terrain-head">Chưa xác định được vị trí trên tuyến.</p>
           )}
         </div>
 
         {elevation.status !== 'UNAVAILABLE' ? (
-          <div className="sp-card" style={{ marginTop: 16 }}>
+          <div className="sp-chart">
             {elevation.status === 'AVAILABLE' && (
-              <p className="sp-legend" style={{ margin: '0 0 10px' }}>
-                D+ {formatMeters(elevation.gainMeters)} · D- {formatMeters(elevation.lossMeters)} · cao nhất {formatMeters(elevation.highestMeters)} · thấp nhất {formatMeters(elevation.lowestMeters)} <Tag tone="route">{elevation.provider ?? elevation.source}</Tag>
-              </p>
+              <div className="sp-elev">
+                <span><small>D+</small>{formatMeters(elevation.gainMeters)}</span>
+                <span><small>D-</small>{formatMeters(elevation.lossMeters)}</span>
+                <span><small>Cao nhất</small>{formatMeters(elevation.highestMeters)}</span>
+                <span><small>Thấp nhất</small>{formatMeters(elevation.lowestMeters)}</span>
+                <Tag>{elevation.provider ?? elevation.source}</Tag>
+              </div>
             )}
             {elevation.status === 'UNRELIABLE' && <div className="sp-note">Độ cao không đáng tin, không hiển thị D+/D-: {elevation.reasons.map((r) => r.message).join(' ')}</div>}
-            <ElevationChart dark profile={elevation.profile} {...(matched ? { progressMeters: matched.matchedMeters } : {})} highlightIndex={hover} onHoverIndex={setHover} />
+            <ElevationChart profile={elevation.profile} {...(matched ? { progressMeters: matched.matchedMeters } : {})} highlightIndex={hover} onHoverIndex={setHover} />
           </div>
         ) : (
           <div className="sp-note">{elevation.message}</div>
         )}
+      </section>
 
-        <h2 className="sp-h2">Checkpoint</h2>
-        <div className="sp-rule" />
-        <div className="sp-cp-grid">
-          {view.checkpoints.map((c) => (
-            <div key={c.checkpoint.id} className={`sp-cp${c.isNext ? ' next' : ''}${c.status === 'ESTIMATED_PASSED' ? ' estimated' : ''}`}>
-              <div className="glyph">{GLYPHS[c.checkpoint.type]}</div>
-              <h3>{c.checkpoint.name}</h3>
-              <div className="meta">
-                {CHECKPOINT_TYPE_LABELS[c.checkpoint.type]} · km {formatKm(c.checkpoint.distanceMeters).replace(' km', '')} <Tag tone="route">ROUTE</Tag>
+      <section className="sp-wrap sp-section">
+        <SectionHead eyebrow="Theo thứ tự trên tuyến" title="Checkpoint" />
+        <ol className="sp-cps">
+          {view.checkpoints.map((c, i) => (
+            <li key={c.checkpoint.id} className={`sp-cp${c.isNext ? ' next' : ''}${c.status === 'CONFIRMED_PASSED' ? ' done' : ''}${c.status === 'ESTIMATED_PASSED' ? ' est' : ''}`}>
+              <span className="sp-cp-n">{String(i + 1).padStart(2, '0')}</span>
+              <div className="sp-cp-body">
+                <b>{c.checkpoint.name}</b>
+                <small>
+                  {CHECKPOINT_TYPE_LABELS[c.checkpoint.type]}
+                  {c.distanceToMeters !== undefined ? ` · ${c.isNext ? 'kế tiếp, ' : ''}còn ${formatKm(c.distanceToMeters)} (ước tính)` : ''}
+                </small>
               </div>
-              <div className="state">
+              <span className="sp-cp-km">
+                km {formatKm(c.checkpoint.distanceMeters).replace(' km', '')}
+                <Tag>ROUTE</Tag>
+              </span>
+              <span className="sp-cp-state">
                 {c.label}
-                {c.status === 'CONFIRMED_PASSED' && <Tag tone="ok">CONFIRMED</Tag>}
+                {c.status === 'CONFIRMED_PASSED' && <Tag>CONFIRMED</Tag>}
                 {c.status === 'ESTIMATED_PASSED' && <Tag>ESTIMATED</Tag>}
-                {c.distanceToMeters !== undefined && (
-                  <div className="meta">
-                    {c.isNext ? 'Kế tiếp · ' : ''}còn {formatKm(c.distanceToMeters)} (ước tính)
-                  </div>
-                )}
-              </div>
-            </div>
+              </span>
+            </li>
           ))}
-        </div>
+        </ol>
         {view.progressText.nextCheckpoint && <p className="sp-legend">{view.progressText.nextCheckpoint}</p>}
+      </section>
 
-        <h2 className="sp-h2">Cổ vũ</h2>
-        <div className="sp-rule" />
+      <section className="sp-wrap sp-section">
+        <SectionHead eyebrow="Gửi tới Runner" title="Cổ vũ" />
         <DisplayNameForm />
-        <p className="sp-legend" style={{ marginTop: 32 }}>
-          Bản đồ: OpenFreeMap, © OpenMapTiles, dữ liệu © OpenStreetMap. "Đã qua" chỉ hiện khi Runner xác nhận; còn lại là "ước tính đã qua".
-        </p>
-      </div>
+      </section>
+
+      {embedded ? null : <SiteFooter map note={'"Đã qua" chỉ hiện khi Runner xác nhận; còn lại là "ước tính đã qua".'} />}
     </div>
   );
 }

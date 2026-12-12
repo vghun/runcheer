@@ -1,5 +1,6 @@
 'use client';
 
+import { SectionHead } from '../chrome';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { clearAuth, type Profile } from './api';
@@ -60,8 +61,7 @@ function Profiles() {
 
   return (
     <>
-      <h2 className="sp-h2">Hồ sơ</h2>
-      <div className="sp-rule" />
+      <SectionHead eyebrow="Cổ động viên thấy thông tin này" title="Hồ sơ" />
       <div className="rn-two">
         <div className="rn-form">
           <div style={{ display: 'flex', gap: 18, alignItems: 'center' }}>
@@ -131,8 +131,7 @@ function DeleteAccount() {
 
   return (
     <>
-      <h2 className="sp-h2">Xoá tài khoản</h2>
-      <div className="sp-rule" />
+      <SectionHead eyebrow="Không thể hoàn tác" title="Xoá tài khoản" />
       <p className="rn-hint" style={{ maxWidth: 560 }}>
         Xoá tài khoản sẽ xoá vĩnh viễn ảnh đại diện, mọi buổi chạy và vị trí đã gửi, và thu hồi mọi liên kết chia sẻ. Không khôi phục được.
       </p>

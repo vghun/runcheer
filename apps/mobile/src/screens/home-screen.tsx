@@ -9,7 +9,9 @@ import { askLocationPermissions, startTracking } from '../location';
 import { askNotificationPermission, cancelReadyReminder } from '../notifications';
 import { armRace, canPressReady, loadRaces, newRunId, raceDetail, readyOpensAt } from '../races';
 import { clearAuth, readServerUrl, readToken, saveNewRun } from '../storage';
-import { colors, s } from '../theme';
+import { Brand } from '../brand';
+import { PHOTOS, PhotoBanner } from '../photos';
+import { colors, fonts, s } from '../theme';
 
 type Ready = Extract<PreparedRoute, { status: 'READY' }>;
 type Picked = { kind: 'idle' } | { kind: 'rejected'; fileName: string; errors: string[] } | ({ kind: 'ready'; fileName: string } & Ready);
@@ -80,7 +82,7 @@ function Races({ onArmed, onSignedOut }: { onArmed: () => void; onSignedOut: () 
             void load();
           }}
         >
-          <Text style={{ color: colors.accent, fontWeight: '600' }}>Tải lại</Text>
+          <Text style={{ color: colors.accent, fontFamily: fonts.semi }}>Tải lại</Text>
         </Pressable>
       </View>
       {races === undefined && !error ? <ActivityIndicator color={colors.accent} /> : null}
@@ -88,11 +90,11 @@ function Races({ onArmed, onSignedOut }: { onArmed: () => void; onSignedOut: () 
       {offline ? <Text style={s.warn}>Không có mạng: đang dùng bản đã lưu trên máy.</Text> : null}
       {races?.map((r) => (
         <View key={r.id} style={s.card}>
-          <Text style={{ color: colors.text, fontWeight: '700', fontSize: 16 }}>{r.name}</Text>
-          <Text style={{ color: colors.muted, marginTop: 2 }}>Xuất phát {when(r.scheduledStartAt)}</Text>
+          <Text style={{ color: colors.text, fontFamily: fonts.display, fontSize: 24, lineHeight: 28, textTransform: 'uppercase' }}>{r.name}</Text>
+          <Text style={{ color: colors.muted, fontFamily: fonts.body, marginTop: 2 }}>Xuất phát {when(r.scheduledStartAt)}</Text>
           <Pressable style={[s.btn, busy === r.id && { opacity: 0.6 }, !canPressReady(r) && s.btnGhost]} disabled={busy !== undefined} onPress={() => void ready(r)}>
             {busy === r.id ? (
-              <ActivityIndicator color="#1b1209" />
+              <ActivityIndicator color={colors.onInk} />
             ) : (
               <Text style={canPressReady(r) ? s.btnText : s.btnGhostText}>{canPressReady(r) ? 'Sẵn sàng' : `Sẵn sàng (mở từ ${when(readyOpensAt(r))})`}</Text>
             )}
@@ -166,13 +168,16 @@ export function HomeScreen({ displayName, onStarted, onShare, onSignedOut }: { d
 
   return (
     <ScrollView style={s.screen} keyboardShouldPersistTaps="handled">
-      <Text style={s.h1}>Xin chào, {displayName}</Text>
+      <Brand />
+      <PhotoBanner photo={PHOTOS.mountainRunner} caption="Ngày race" />
+      <Text style={s.h1}>Xin chào,{'\n'}<Text style={{ color: colors.accent }}>{displayName}</Text></Text>
       <Text style={s.p}>Ngày race, mở app ở vạch xuất phát và bấm "Sẵn sàng" rồi cất điện thoại. Race tự bắt đầu khi bạn rời vạch sau giờ xuất phát.</Text>
       <Pressable style={[s.btn, s.btnGhost]} onPress={onShare}>
         <Text style={s.btnGhostText}>Chia sẻ cho người thân</Text>
       </Pressable>
       <Races onArmed={onStarted} onSignedOut={onSignedOut} />
-      <Text style={[s.label, { marginTop: 28 }]}>CHẠY TỰ DO (KHÔNG CÓ RACE)</Text>
+      <View style={s.rule} />
+      <Text style={[s.label, { marginTop: 22 }]}>CHẠY TỰ DO (KHÔNG CÓ RACE)</Text>
       <Text style={s.p}>Chọn file GPX của tuyến rồi bắt đầu ngay.</Text>
       <Pressable style={[s.btn, s.btnGhost]} onPress={() => void pick()}>
         <Text style={s.btnGhostText}>{picked.kind === 'idle' ? 'Chọn file GPX' : 'Chọn file khác'}</Text>
@@ -197,12 +202,13 @@ export function HomeScreen({ displayName, onStarted, onShare, onSignedOut }: { d
           </Text>
           {picked.notes.map((n, i) => <Text key={i} style={s.warn}>{n}</Text>)}
           <Pressable style={[s.btn, busy && { opacity: 0.6 }]} disabled={busy} onPress={() => void start()}>
-            {busy ? <ActivityIndicator color="#1b1209" /> : <Text style={s.btnText}>Bắt đầu chạy</Text>}
+            {busy ? <ActivityIndicator color={colors.onInk} /> : <Text style={s.btnText}>Bắt đầu chạy</Text>}
           </Pressable>
         </>
       ) : null}
       {error ? <Text style={s.err}>{error}</Text> : null}
-      <Pressable style={[s.btn, s.btnGhost, { marginTop: 40 }]} onPress={() => void clearAuth().then(onSignedOut)}>
+      <View style={s.rule} />
+      <Pressable style={[s.btn, s.btnGhost, { marginTop: 20, marginBottom: 48 }]} onPress={() => void clearAuth().then(onSignedOut)}>
         <Text style={s.btnGhostText}>Đăng xuất</Text>
       </Pressable>
     </ScrollView>

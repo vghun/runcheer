@@ -3,6 +3,7 @@
 import '../../spectator/spectator.css';
 import { buildSpectatorView, type SpectatorSnapshot, type SpectatorView } from '@runcheer/geo-core';
 import { useEffect, useState } from 'react';
+import { SiteNav } from '../../chrome';
 import { SpectatorDashboard } from '../../spectator/dashboard';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
@@ -20,6 +21,7 @@ type State =
 function Message({ title, body }: { title: string; body: string }) {
   return (
     <div className="sp-root">
+      <SiteNav />
       <div className="sp-msg">
         <h1>{title}</h1>
         <p>{body}</p>
@@ -64,7 +66,7 @@ export function SpectatorLive({ token }: { token: string }) {
     };
   }, [token]);
 
-  if (state.kind === 'loading') return <Message title="RunCheer" body="Đang tải buổi chạy…" />;
+  if (state.kind === 'loading') return <Message title="Đang tải" body="Đang mở buổi chạy…" />;
   if (state.kind === 'invalid') return <Message title="Không xem được" body="Liên kết không còn hiệu lực hoặc không hợp lệ." />;
   if (state.kind === 'offline') return <Message title="Chưa kết nối được" body="Không kết nối được máy chủ. Trang sẽ tự thử lại." />;
   return <SpectatorDashboard view={state.view} />;

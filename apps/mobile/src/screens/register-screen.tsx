@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput } from 'react-native';
 import { login, register } from '../api';
 import { readServerUrl, saveAuth, saveServerUrl } from '../storage';
+import { Brand } from '../brand';
+import { PHOTOS, PhotoBanner } from '../photos';
 import { colors, s } from '../theme';
 
 /** Sign-up is invite-only: the server accepts only emails the project owner listed, and says so in one fixed sentence. */
@@ -42,6 +44,8 @@ export function RegisterScreen({ onDone, onBack }: { onDone: (displayName: strin
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView style={s.screen} keyboardShouldPersistTaps="handled">
+        <Brand />
+        <PhotoBanner photo={PHOTOS.trailSunset} height={170} />
         <Text style={s.h1}>Đăng ký</Text>
         <Text style={s.p}>Chỉ dành cho email được mời. Mật khẩu từ 8 ký tự.</Text>
         <Text style={s.label}>Địa chỉ máy chủ</Text>
@@ -57,10 +61,10 @@ export function RegisterScreen({ onDone, onBack }: { onDone: (displayName: strin
         {mismatch ? <Text style={s.warn}>Hai mật khẩu chưa giống nhau.</Text> : null}
         {error ? <Text style={s.err}>{error}</Text> : null}
         <Pressable style={[s.btn, busy && { opacity: 0.6 }]} disabled={busy || !name.trim() || !email || !password || !again || !server} onPress={() => void submit()}>
-          {busy ? <ActivityIndicator color="#1b1209" /> : <Text style={s.btnText}>Tạo tài khoản</Text>}
+          {busy ? <ActivityIndicator color={colors.onInk} /> : <Text style={s.btnText}>Tạo tài khoản</Text>}
         </Pressable>
         <Pressable onPress={onBack} style={{ marginTop: 18, alignItems: 'center' }}>
-          <Text style={{ color: colors.accent }}>Đã có tài khoản? Đăng nhập</Text>
+          <Text style={s.link}>Đã có tài khoản? Đăng nhập</Text>
         </Pressable>
       </ScrollView>
     </KeyboardAvoidingView>

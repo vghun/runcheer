@@ -1,3 +1,6 @@
+import { Anton_400Regular } from '@expo-google-fonts/anton';
+import { Archivo_400Regular, Archivo_600SemiBold, Archivo_700Bold } from '@expo-google-fonts/archivo';
+import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
@@ -20,6 +23,9 @@ type Screen =
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>({ name: 'boot' });
+  // Fonts are bundled with the app (no network); if loading fails the system font is used instead.
+  const [fontsLoaded, fontError] = useFonts({ Anton_400Regular, Archivo_400Regular, Archivo_600SemiBold, Archivo_700Bold });
+  const fontsReady = fontsLoaded || fontError !== null;
 
   useEffect(() => {
     void (async () => {
@@ -40,11 +46,11 @@ export default function App() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <StatusBar style="light" />
-      {screen.name === 'boot' ? <ActivityIndicator style={{ flex: 1 }} color={colors.accent} /> : null}
-      {screen.name === 'login' ? <LoginScreen onDone={toHomeScreen} onRegister={() => setScreen({ name: 'register' })} /> : null}
-      {screen.name === 'register' ? <RegisterScreen onDone={toHomeScreen} onBack={() => setScreen({ name: 'login' })} /> : null}
-      {screen.name === 'home' ? (
+      <StatusBar style="dark" />
+      {screen.name === 'boot' || !fontsReady ? <ActivityIndicator style={{ flex: 1 }} color={colors.accent} /> : null}
+      {fontsReady && screen.name === 'login' ? <LoginScreen onDone={toHomeScreen} onRegister={() => setScreen({ name: 'register' })} /> : null}
+      {fontsReady && screen.name === 'register' ? <RegisterScreen onDone={toHomeScreen} onBack={() => setScreen({ name: 'login' })} /> : null}
+      {fontsReady && screen.name === 'home' ? (
         <HomeScreen
           displayName={screen.displayName}
           onStarted={() => setScreen({ name: 'run', displayName: screen.displayName })}
@@ -52,10 +58,10 @@ export default function App() {
           onSignedOut={signOut}
         />
       ) : null}
-      {screen.name === 'run' ? (
+      {fontsReady && screen.name === 'run' ? (
         <RunScreen onClosed={() => void toHome()} onShare={() => setScreen({ name: 'share', back: 'run', displayName: screen.displayName })} onSignedOut={signOut} />
       ) : null}
-      {screen.name === 'share' ? (
+      {fontsReady && screen.name === 'share' ? (
         <ShareScreen onBack={() => setScreen(screen.back === 'home' ? { name: 'home', displayName: screen.displayName } : { name: 'run', displayName: screen.displayName })} onSignedOut={signOut} />
       ) : null}
     </View>

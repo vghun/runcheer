@@ -7,7 +7,9 @@ import { localNotifier } from '../notifications';
 import type { RunInfo, RunState } from '../engine/types';
 import { isTracking, stopTracking } from '../location';
 import { clearRun, runStore } from '../storage';
-import { colors, s } from '../theme';
+import { Brand } from '../brand';
+import { PHOTOS, PhotoBanner } from '../photos';
+import { colors, fonts, s } from '../theme';
 
 const deps = { store: runStore, uploader: httpUploader, notifier: localNotifier };
 const hhmm = (ms: number) => new Date(ms).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -40,7 +42,7 @@ function StartCheckCard({ check }: { check: NonNullable<RunState['startCheck']> 
   const d = check.detail;
   return (
     <Text style={s.card}>
-      <Text style={{ color: colors.text, fontWeight: '700' }}>Vì sao chưa bắt đầu{'\n'}</Text>
+      <Text style={{ color: colors.text, fontFamily: fonts.bold }}>Vì sao chưa bắt đầu{'\n'}</Text>
       <Text style={{ color: colors.muted }}>
         {waitReason(check)}
         {d ? `\n\nĐiểm GPS lúc ${hhmm(d.time)} [GPS]` : ''}
@@ -160,11 +162,13 @@ export function RunScreen({ onClosed, onShare, onSignedOut }: { onClosed: () => 
     const autoFrom = info.race.scheduledStartAt - 10 * 60_000;
     return (
       <ScrollView style={s.screen}>
+        <Brand />
+        <PhotoBanner photo={PHOTOS.shoesShadow} caption="Sẵn sàng" height={160} />
         <Text style={s.h1}>{info.raceName ?? 'Race'}</Text>
         <Text style={s.p}>Sẵn sàng · xuất phát dự kiến {hhmm(info.race.scheduledStartAt)}</Text>
-        <Text style={s.card}>
-          <Text style={s.big}>Chờ xuất phát{'\n'}</Text>
-          <Text style={{ color: colors.muted }}>
+        <Text style={[s.card, s.band]}>
+          <Text style={[s.big, { color: colors.onInk }]}>Chờ xuất phát{'\n'}</Text>
+          <Text style={{ color: colors.nightMuted }}>
             {watch?.lastAtLineTime !== undefined
               ? `Đã thấy bạn ở vạch xuất phát lúc ${hhmm(watch.lastAtLineTime)}.`
               : 'Chưa thấy bạn ở vạch xuất phát (trong khoảng 60 m quanh điểm đầu tuyến).'}
@@ -213,6 +217,7 @@ export function RunScreen({ onClosed, onShare, onSignedOut }: { onClosed: () => 
 
   return (
     <ScrollView style={s.screen}>
+      <Brand />
       <Text style={s.h1}>{info.raceName ?? info.route.name ?? 'Buổi chạy'}</Text>
       <Text style={s.p}>
         Bắt đầu {hhmm(startedAt)}
@@ -221,9 +226,9 @@ export function RunScreen({ onClosed, onShare, onSignedOut }: { onClosed: () => 
       </Text>
       {state.startOp ? <Text style={s.warn}>Chưa báo được máy chủ là race đã bắt đầu (mất mạng?). Vị trí vẫn ghi trên máy và sẽ gửi khi có mạng.</Text> : null}
 
-      <Text style={s.card}>
-        <Text style={s.big}>{progress.status === 'MATCHED' ? `${(progress.matchedMeters / 1000).toFixed(2).replace('.', ',')} km\n` : '— km\n'}</Text>
-        <Text style={{ color: colors.muted }}>{text.headline}</Text>
+      <Text style={[s.card, s.band]}>
+        <Text style={[s.big, { color: colors.onInk }]}>{progress.status === 'MATCHED' ? `${(progress.matchedMeters / 1000).toFixed(2).replace('.', ',')} km\n` : '— km\n'}</Text>
+        <Text style={{ color: colors.nightMuted }}>{text.headline}</Text>
       </Text>
       {text.gpsLost ? <Text style={s.warn}>{text.gpsLost}</Text> : null}
 
@@ -246,14 +251,14 @@ export function RunScreen({ onClosed, onShare, onSignedOut }: { onClosed: () => 
             const done = c.confirmed === true;
             return (
               <Pressable key={c.id} style={[s.card, { marginTop: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]} onPress={() => askCheckpoint(c.id, c.name, done)} disabled={stopped}>
-                <Text style={{ flex: 1, paddingRight: 10 }}>
-                  <Text style={{ color: colors.text, fontWeight: '600' }}>{c.name}{'\n'}</Text>
+                <Text style={{ flex: 1, paddingRight: 10, fontFamily: fonts.body }}>
+                  <Text style={{ color: colors.text, fontFamily: fonts.semi }}>{c.name}{'\n'}</Text>
                   <Text style={{ color: colors.muted, fontSize: 12 }}>
                     {(c.distanceMeters / 1000).toFixed(2).replace('.', ',')} km · {done ? `Đã qua${c.confirmedAt ? ` lúc ${hhmm(c.confirmedAt)}` : ''}${waiting.has(c.id) ? ' (chờ gửi)' : ''}` : v.label}
                     {v.isNext && v.distanceToMeters !== undefined ? ` · còn ${(v.distanceToMeters / 1000).toFixed(2).replace('.', ',')} km (ước tính)` : ''}
                   </Text>
                 </Text>
-                <Text style={{ color: done ? colors.ok : colors.accent, fontWeight: '700' }}>{done ? '✓' : 'Đã qua?'}</Text>
+                <Text style={{ color: done ? colors.ok : colors.accent, fontFamily: fonts.bold }}>{done ? '✓' : 'Đã qua?'}</Text>
               </Pressable>
             );
           })}
@@ -272,8 +277,8 @@ export function RunScreen({ onClosed, onShare, onSignedOut }: { onClosed: () => 
       <Pressable style={[s.btn, s.btnGhost, busy && { opacity: 0.6 }]} disabled={busy} onPress={() => void sendNow()}>
         <Text style={s.btnGhostText}>Gửi ngay</Text>
       </Pressable>
-      <Pressable style={[s.btn, busy && { opacity: 0.6 }]} disabled={busy} onPress={confirmFinish}>
-        {busy ? <ActivityIndicator color="#1b1209" /> : <Text style={s.btnText}>Kết thúc buổi chạy</Text>}
+      <Pressable style={[s.btn, s.btnRed, busy && { opacity: 0.6 }]} disabled={busy} onPress={confirmFinish}>
+        {busy ? <ActivityIndicator color={colors.onInk} /> : <Text style={s.btnText}>Kết thúc buổi chạy</Text>}
       </Pressable>
       <Text style={[s.p, { marginTop: 16, marginBottom: 40 }]}>Vị trí trên bản đồ được tính trên máy bằng GPS (ước tính, không phải xác nhận). Giữ app chạy nền, không vuốt tắt.</Text>
     </ScrollView>

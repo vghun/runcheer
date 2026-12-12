@@ -1,10 +1,11 @@
 'use client';
 
 import { indexAtDistance, type ElevationProfilePoint } from '@runcheer/geo-core';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatKm, formatMeters } from './format';
 
-const W = 800;
+/** Drawn at the real width of its box (1 unit = 1 px), so labels stay readable on a phone. */
+const DEFAULT_W = 800;
 const H = 220;
 const PAD = { left: 48, right: 12, top: 12, bottom: 28 };
 const MAX_DRAWN_POINTS = 1500;
@@ -20,6 +21,21 @@ interface Props {
 
 export function ElevationChart({ profile, progressMeters, dark, highlightIndex, onHoverIndex }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
+  const [W, setW] = useState(DEFAULT_W);
+
+  useEffect(() => {
+    const svg = svgRef.current;
+    const box = svg?.parentElement;
+    if (!box || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const width = Math.round(svg.getBoundingClientRect().width);
+      if (width > 0) setW(Math.max(260, width));
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(box);
+    measure();
+    return () => ro.disconnect();
+  }, []);
 
   const geometry = useMemo(() => {
     const total = profile[profile.length - 1]?.distanceMeters ?? 0;
@@ -38,7 +54,7 @@ export function ElevationChart({ profile, progressMeters, dark, highlightIndex, 
     const path = (key: 'rawMeters' | 'smoothedMeters') =>
       drawn.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.distanceMeters).toFixed(1)},${y(p[key]).toFixed(1)}`).join(' ');
     return { total, min, max, x, y, smoothedPath: path('smoothedMeters'), rawPath: path('rawMeters') };
-  }, [profile]);
+  }, [profile, W]);
 
   const pointFromEvent = (clientX: number) => {
     const svg = svgRef.current;
@@ -52,10 +68,12 @@ export function ElevationChart({ profile, progressMeters, dark, highlightIndex, 
 
   const hl = highlightIndex === null ? undefined : profile[highlightIndex];
   const here = progressMeters === undefined ? undefined : profile[indexAtDistance(profile, progressMeters)];
-  const axis = dark ? '#3a4452' : '#c9d1c8';
-  const label = dark ? '#9aa3ad' : '#5b665f';
-  const rawLine = dark ? '#4b5563' : '#b8c2b5';
-  const accent = dark ? '#e8864f' : '#d9480f';
+  const axis = dark ? '#3a3a38' : '#dcdcd8';
+  const label = dark ? '#9a9a96' : '#6e6e6a';
+  const rawLine = dark ? '#4a4a46' : '#cfcfca';
+  const line = dark ? '#ffffff' : '#0d0d0d';
+  const accent = '#e3261c';
+  const baseline = H - PAD.bottom;
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((r) => r * geometry.total);
 
   return (
@@ -74,11 +92,13 @@ export function ElevationChart({ profile, progressMeters, dark, highlightIndex, 
       <line x1={PAD.left} x2={W - PAD.right} y1={H - PAD.bottom} y2={H - PAD.bottom} stroke={axis} />
       <text x={PAD.left - 6} y={geometry.y(geometry.max) + 4} textAnchor="end" fill={label}>{formatMeters(geometry.max)}</text>
       <text x={PAD.left - 6} y={geometry.y(geometry.min) + 4} textAnchor="end" fill={label}>{formatMeters(geometry.min)}</text>
-      {ticks.map((d) => (
-        <text key={d} x={geometry.x(d)} y={H - 8} textAnchor="middle" fill={label}>{formatKm(d)}</text>
+      {(W < 480 ? ticks.filter((_, i) => i % 2 === 0) : ticks).map((d, i, all) => (
+        <text key={d} x={geometry.x(d)} y={H - 8} textAnchor={i === all.length - 1 ? 'end' : 'middle'} fill={label}>{formatKm(d)}</text>
       ))}
+      {/* Race-profile look: the smoothed line over a light fill down to the baseline. */}
+      <path d={`${geometry.smoothedPath} L${geometry.x(geometry.total)} ${baseline} L${geometry.x(0)} ${baseline} Z`} fill={dark ? 'rgba(255,255,255,.06)' : 'rgba(13,13,13,.06)'} stroke="none" />
       <path d={geometry.rawPath} fill="none" stroke={rawLine} strokeWidth={1} />
-      <path d={geometry.smoothedPath} fill="none" stroke={accent} strokeWidth={2} />
+      <path d={geometry.smoothedPath} fill="none" stroke={line} strokeWidth={2} />
       {here && (
         <g>
           <line x1={geometry.x(here.distanceMeters)} x2={geometry.x(here.distanceMeters)} y1={PAD.top} y2={H - PAD.bottom} stroke={accent} strokeWidth={1} />
@@ -87,8 +107,8 @@ export function ElevationChart({ profile, progressMeters, dark, highlightIndex, 
       )}
       {hl && (
         <g>
-          <line x1={geometry.x(hl.distanceMeters)} x2={geometry.x(hl.distanceMeters)} y1={PAD.top} y2={H - PAD.bottom} stroke="#1c7ed6" strokeDasharray="4 3" />
-          <circle cx={geometry.x(hl.distanceMeters)} cy={geometry.y(hl.smoothedMeters)} r={4.5} fill="#fff" stroke="#1c7ed6" strokeWidth={2.5} />
+          <line x1={geometry.x(hl.distanceMeters)} x2={geometry.x(hl.distanceMeters)} y1={PAD.top} y2={H - PAD.bottom} stroke={line} strokeDasharray="4 3" />
+          <circle cx={geometry.x(hl.distanceMeters)} cy={geometry.y(hl.smoothedMeters)} r={4.5} fill="#fff" stroke={line} strokeWidth={2.5} />
           <text x={Math.min(geometry.x(hl.distanceMeters) + 8, W - 130)} y={PAD.top + 10} fill={label}>
             {formatKm(hl.distanceMeters)} · {formatMeters(hl.smoothedMeters)}
           </text>
