@@ -49,11 +49,15 @@ export async function clearAuth(): Promise<void> {
 }
 
 /**
- * Address of the API. A phone cannot reach "localhost": use the computer's address on the same Wi-Fi
- * (e.g. http://192.168.1.20:3001), or the public address once the API is hosted.
+ * The hosted API (Render). Sign-in and sign-up use it unless the Runner opens "Máy chủ khác"
+ * (e.g. http://192.168.1.20:3001 to test against a computer on the same Wi-Fi).
+ * EXPO_PUBLIC_API_URL overrides it at build time; dot access is required for Expo to inline it.
  */
+export const DEFAULT_SERVER_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://runcheer-api.onrender.com';
+
+/** The address saved at the last sign-in; runs and share links keep using it. */
 export async function readServerUrl(): Promise<string> {
-  return (await AsyncStorage.getItem(SERVER_KEY)) ?? process.env['EXPO_PUBLIC_API_URL'] ?? 'http://192.168.1.2:3001';
+  return (await AsyncStorage.getItem(SERVER_KEY)) ?? DEFAULT_SERVER_URL;
 }
 
 export async function saveServerUrl(url: string): Promise<void> {

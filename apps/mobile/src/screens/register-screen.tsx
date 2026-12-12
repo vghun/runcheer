@@ -1,24 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput } from 'react-native';
 import { login, register } from '../api';
-import { readServerUrl, saveAuth, saveServerUrl } from '../storage';
+import { ServerField } from '../server-field';
+import { DEFAULT_SERVER_URL, saveAuth, saveServerUrl } from '../storage';
 import { Brand } from '../brand';
 import { PHOTOS, PhotoBanner } from '../photos';
 import { colors, s } from '../theme';
 
 /** Sign-up is invite-only: the server accepts only emails the project owner listed, and says so in one fixed sentence. */
 export function RegisterScreen({ onDone, onBack }: { onDone: (displayName: string) => void; onBack: () => void }) {
-  const [server, setServer] = useState('');
+  const [server, setServer] = useState(DEFAULT_SERVER_URL);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-
-  useEffect(() => {
-    void readServerUrl().then(setServer);
-  }, []);
 
   const mismatch = again.length > 0 && again !== password;
 
@@ -48,8 +45,6 @@ export function RegisterScreen({ onDone, onBack }: { onDone: (displayName: strin
         <PhotoBanner photo={PHOTOS.trailSunset} height={170} />
         <Text style={s.h1}>Đăng ký</Text>
         <Text style={s.p}>Chỉ dành cho email được mời. Mật khẩu từ 8 ký tự.</Text>
-        <Text style={s.label}>Địa chỉ máy chủ</Text>
-        <TextInput style={s.input} value={server} onChangeText={setServer} autoCapitalize="none" autoCorrect={false} keyboardType="url" />
         <Text style={s.label}>Tên hiển thị (cổ động viên sẽ thấy)</Text>
         <TextInput style={s.input} value={name} onChangeText={setName} />
         <Text style={s.label}>Email</Text>
@@ -63,9 +58,11 @@ export function RegisterScreen({ onDone, onBack }: { onDone: (displayName: strin
         <Pressable style={[s.btn, busy && { opacity: 0.6 }]} disabled={busy || !name.trim() || !email || !password || !again || !server} onPress={() => void submit()}>
           {busy ? <ActivityIndicator color={colors.onInk} /> : <Text style={s.btnText}>Tạo tài khoản</Text>}
         </Pressable>
+        {busy ? <Text style={[s.p, { fontSize: 13, marginTop: 10, textAlign: 'center' }]}>Máy chủ miễn phí có thể đang ngủ: lần đầu chờ tới 1 phút.</Text> : null}
         <Pressable onPress={onBack} style={{ marginTop: 18, alignItems: 'center' }}>
           <Text style={s.link}>Đã có tài khoản? Đăng nhập</Text>
         </Pressable>
+        <ServerField value={server} onChange={setServer} />
       </ScrollView>
     </KeyboardAvoidingView>
   );

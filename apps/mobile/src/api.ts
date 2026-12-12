@@ -3,6 +3,8 @@ import type { RunInfo, StartOp, UploadOutcome, Uploader } from './engine/types';
 import { readServerUrl, readToken } from './storage';
 
 const TIMEOUT_MS = 15_000;
+/** Sign-in and sign-up wait longer: the free Render server sleeps and takes 30–50 s to wake up. */
+const WAKE_TIMEOUT_MS = 70_000;
 
 export class ApiError extends Error {
   constructor(
@@ -14,9 +16,9 @@ export class ApiError extends Error {
   }
 }
 
-async function request(url: string, init: { method: string; token?: string | undefined; json?: unknown }): Promise<Response> {
+async function request(url: string, init: { method: string; token?: string | undefined; json?: unknown; timeoutMs?: number }): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), init.timeoutMs ?? TIMEOUT_MS);
   try {
     return await fetch(url, {
       method: init.method,
@@ -42,7 +44,7 @@ async function errorOf(res: Response): Promise<ApiError> {
 }
 
 /** For screens: throws ApiError (server said no) or a plain Error (no connection). */
-async function call<T>(serverUrl: string, path: string, init: { method: string; token?: string; json?: unknown }): Promise<T> {
+async function call<T>(serverUrl: string, path: string, init: { method: string; token?: string; json?: unknown; timeoutMs?: number }): Promise<T> {
   let res: Response;
   try {
     res = await request(`${serverUrl}${path}`, init);
@@ -60,10 +62,10 @@ export interface LoginResult {
 }
 
 export const login = (serverUrl: string, email: string, password: string) =>
-  call<LoginResult>(serverUrl, '/auth/login', { method: 'POST', json: { email, password } });
+  call<LoginResult>(serverUrl, '/auth/login', { method: 'POST', json: { email, password }, timeoutMs: WAKE_TIMEOUT_MS });
 
 export const register = (serverUrl: string, body: { email: string; password: string; displayName: string }) =>
-  call<{ profile: { id: string; email: string; displayName: string } }>(serverUrl, '/auth/register', { method: 'POST', json: body });
+  call<{ profile: { id: string; email: string; displayName: string } }>(serverUrl, '/auth/register', { method: 'POST', json: body, timeoutMs: WAKE_TIMEOUT_MS });
 
 export type ShareScope = { kind: 'ALL_SESSIONS' } | { kind: 'SESSION'; sessionId: string } | { kind: 'RACE'; raceId: string };
 export interface ShareLink {
