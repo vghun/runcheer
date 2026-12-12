@@ -5,7 +5,8 @@
     "scheme": "runcheer",
     "version": "0.1.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "dark",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "com.ghun.runcheer.app",
       "infoPlist": {
@@ -50,7 +51,8 @@
         }
       ],
       "expo-status-bar",
-      "expo-font"
+      "expo-font",
+      "./plugins/without-push.js"
     ]
   }
 }

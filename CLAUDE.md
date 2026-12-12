@@ -125,7 +125,7 @@ Chỉ bật kích hoạt tự động theo checkpoint và địa hình khi route
     2. Race tự LIVE khi Runner đã ở vạch (≤ 60 m quanh điểm đầu, khớp ≤ 15 m dọc tuyến) từ giờ race − 10 phút trở đi, rồi đi ≥ 50 m dọc tuyến với độ tin cậy không thấp.
     3. `startedAt` là lần cuối Runner còn ở vạch (nhãn GPS). Các fix từ đó được phát lại vào tracker.
     4. "Bắt đầu ngay" (MANUAL) luôn dùng được.
-  - Thông báo cục bộ (`expo-notifications`, chỉ thông báo cục bộ: plugin bị bỏ khỏi app.json vì nó thêm entitlement push mà Apple ID miễn phí không ký được): nhắc 15 phút trước giờ race; báo khi đã tự bắt đầu; nhắc bấm tay sau 15 phút; thôi chờ sau 3 giờ.
+  - Thông báo cục bộ (`expo-notifications`, chỉ thông báo cục bộ: Apple ID miễn phí không ký được quyền push, nên plugin `apps/mobile/plugins/without-push.js` xoá `aps-environment` mỗi lần prebuild; bỏ plugin này khi có tài khoản Apple trả phí và làm push thật). Bản Release: `expo run:ios --device --configuration Release` (chạy không cần Metro, hết hạn sau 7 ngày). Icon app: `apps/mobile/assets/icon.png`: nhắc 15 phút trước giờ race; báo khi đã tự bắt đầu; nhắc bấm tay sau 15 phút; thôi chờ sau 3 giờ.
   - Đồng hồ không điều khiển được app (Apple Watch/Garmin không bật được app bên thứ ba); iOS không cho app tự mở đúng giờ.
   - Ngưỡng ở `RaceStartConfig` và giới hạn API (giờ race trong quá khứ ≤ 24 giờ, xa nhất 2 năm, `startedAt` chậm nhất 24 giờ) là **đề xuất, chưa duyệt**.
   - Chưa thử ngoài đời: tạo race giờ = hiện tại + 5 phút, bấm Sẵn sàng, đi bộ 50–100 m (checklist mục 6).
