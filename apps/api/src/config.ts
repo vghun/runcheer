@@ -19,6 +19,8 @@ export function loadEnvFiles(cwd: string = process.cwd()): string[] {
 export interface AppConfig {
   databaseUrl?: string;
   databaseSslCa?: string;
+  /** DATABASE_POOL_MAX: connections per process (default 5; 2 on Vercel). */
+  databasePoolMax?: number;
   supabaseUrl?: string;
   supabaseServiceRoleKey?: string;
   avatarBucket: string;
@@ -39,6 +41,8 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   };
   const databaseUrl = clean(env['DATABASE_URL']);
   if (databaseUrl) config.databaseUrl = databaseUrl;
+  const poolMax = Number(clean(env['DATABASE_POOL_MAX']));
+  if (Number.isInteger(poolMax) && poolMax > 0) config.databasePoolMax = poolMax;
   const ca = clean(env['DATABASE_SSL_CA']);
   if (ca) config.databaseSslCa = ca;
   const url = clean(env['SUPABASE_URL']);

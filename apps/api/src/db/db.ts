@@ -14,6 +14,8 @@ export interface PgOptions {
   connectionString: string;
   /** Path of a CA certificate (Supabase: Project settings > Database > SSL certificate). Enables full verification. */
   sslCaPath?: string | undefined;
+  /** Connections per process. Serverless (Vercel) runs many small instances: keep it at 1-2 there. */
+  poolMax?: number | undefined;
 }
 
 const isLocal = (url: string) => /@(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
@@ -31,7 +33,7 @@ export function createPgDatabase(options: PgOptions, warn: (message: string) => 
       warn('DATABASE_SSL_CA is not set: the database connection is encrypted but the server certificate is not verified.');
     }
   }
-  const pool = new pg.Pool({ connectionString: options.connectionString, max: 5, ...(ssl ? { ssl } : {}) });
+  const pool = new pg.Pool({ connectionString: options.connectionString, max: options.poolMax ?? 5, ...(ssl ? { ssl } : {}) });
   return {
     query: async <T>(text: string, params?: unknown[]) => ({ rows: (await pool.query(text, params)).rows as T[] }),
     close: () => pool.end(),

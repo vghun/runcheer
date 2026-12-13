@@ -56,7 +56,7 @@ export async function createPersistence(config: AppConfig, log: (line: string) =
     };
   }
 
-  const db = createPgDatabase({ connectionString: config.databaseUrl, sslCaPath: config.databaseSslCa });
+  const db = createPgDatabase({ connectionString: config.databaseUrl, sslCaPath: config.databaseSslCa, poolMax: config.databasePoolMax });
   try {
     await db.query('select 1 from accounts limit 1');
   } catch (error) {
