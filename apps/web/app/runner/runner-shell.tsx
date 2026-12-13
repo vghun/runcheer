@@ -109,6 +109,7 @@ export function RunnerShell({ children, active }: { children: ReactNode; active:
             <>
               <Link href="/runs" className={active === 'runs' ? 'on' : ''}>Race của bạn</Link>
               <Link href="/runs/new" className={active === 'new' ? 'on' : ''}>Tạo race</Link>
+              <Link href="/training" className={active === 'training' ? 'on' : ''}>Lịch tập</Link>
               <Link href="/history" className={active === 'history' ? 'on' : ''}>Lịch sử</Link>
               <Link href="/account" className={active === 'account' ? 'on' : ''}>Tài khoản</Link>
               <Link href="/">Xem tuyến</Link>

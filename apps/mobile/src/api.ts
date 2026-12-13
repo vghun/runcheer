@@ -1,3 +1,4 @@
+import type { Workout } from '@runcheer/geo-core';
 import type { Checkpoint, UpdatePayload } from '@runcheer/geo-core';
 import type { FetchOutcome, RemoteMessage, RunInfo, StartOp, UploadOutcome, Uploader } from './engine/types';
 import { readServerUrl, readToken } from './storage';
@@ -128,6 +129,12 @@ export const listSessions = () => authed<{ sessions: SessionSummary[] }>('/sessi
 /** One own run with its progress samples; pace per km is worked out on the phone by geo-core (ESTIMATED). */
 export const getRunResult = (id: string) =>
   authed<{ session: SessionSummary; routeName?: string; samples: Array<{ time: number; progressMeters: number }> }>(`/sessions/${encodeURIComponent(id)}/result`, { method: 'GET' });
+
+/** Training calendar: the Runner's own plan (days YYYY-MM-DD). */
+export const listWorkouts = (from: string, to: string) => authed<{ workouts: Workout[] }>(`/training?from=${from}&to=${to}`, { method: 'GET' });
+export const createWorkout = (body: Record<string, unknown>) => authed<{ workout: Workout }>('/training', { method: 'POST', json: body });
+export const updateWorkout = (id: string, body: Record<string, unknown>) => authed<{ workout: Workout }>(`/training/${encodeURIComponent(id)}`, { method: 'PATCH', json: body });
+export const deleteWorkout = (id: string) => authed<{ ok: true }>(`/training/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 /** Profile (own account only: the server reads who from the token). */
 export const getMe = () => authed<{ profile: Profile }>('/me', { method: 'GET' });

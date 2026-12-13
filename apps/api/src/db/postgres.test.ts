@@ -17,6 +17,8 @@ import { PgMessageRepository } from '../messages/pg-repository.js';
 import { RacesCleaner, RacesService } from '../races/index.js';
 import { PgRaceRepository } from '../races/pg-repository.js';
 import { SpectatorService } from '../spectator/spectator.service.js';
+import { TrainingCleaner, TrainingService } from '../training/index.js';
+import { PgTrainingRepository } from '../training/pg-repository.js';
 import type { Db } from './db.js';
 import { runMigrations } from './migrate.js';
 
@@ -55,7 +57,8 @@ function boot(avatars = new InMemoryAvatarStorage(), mailer = new OutboxMailer()
   const raceRepo = new PgRaceRepository(db);
   const links = new ShareLinksService(new PgShareLinkRepository(db), sessions, randomUUID, {}, { getRaceOwner: async (id) => (await raceRepo.findById(id))?.runnerId });
   const races = new RacesService(raceRepo, sessions, links, randomUUID);
-  const accounts = new AccountsService(new PgAccountRepository(db), hasher, avatars, mailer, [new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races)], randomUUID, 'test-secret');
+  const training = new TrainingService(new PgTrainingRepository(db), randomUUID);
+  const accounts = new AccountsService(new PgAccountRepository(db), hasher, avatars, mailer, [new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races), new TrainingCleaner(training)], randomUUID, 'test-secret');
   const spectator = new SpectatorService(
     links,
     sessions,
@@ -68,7 +71,7 @@ function boot(avatars = new InMemoryAvatarStorage(), mailer = new OutboxMailer()
   const messages = new MessagesService(new PgMessageRepository(db), (t, n) => spectator.resolveTarget(t, n), races, sessions, randomUUID, voices);
   races.onDelete((id, runner) => messages.deleteForRace(id, runner));
   sessions.onDelete((id, runner) => messages.deleteForSession(id, runner));
-  return { sessions, links, races, accounts, spectator, avatars, mailer, messages };
+  return { sessions, links, races, accounts, spectator, avatars, mailer, messages, training };
 }
 
 beforeEach(async () => {
@@ -92,7 +95,7 @@ const count = async (table: string) => Number((await db.query<{ n: string | numb
 describe('database: schema and migrations', () => {
   it('applies each migration once', async () => {
     expect(await runMigrations(db)).toEqual([]);
-    expect(await count('schema_migrations')).toBe(5);
+    expect(await count('schema_migrations')).toBe(6);
   });
 
   it('turns row level security on for every table, so the public Supabase key reads nothing', async () => {
@@ -100,7 +103,7 @@ describe('database: schema and migrations', () => {
       `select c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
        where n.nspname = 'public' and c.relkind = 'r' and c.relname <> 'schema_migrations'`,
     );
-    expect(rows.map((r) => r.relname).sort()).toEqual(['accounts', 'auth_attempts', 'auth_sessions', 'email_otps', 'messages', 'races', 'run_sessions', 'session_samples', 'share_links']);
+    expect(rows.map((r) => r.relname).sort()).toEqual(['accounts', 'auth_attempts', 'auth_sessions', 'email_otps', 'messages', 'races', 'run_sessions', 'session_samples', 'share_links', 'training_workouts']);
     expect(rows.every((r) => r.relrowsecurity)).toBe(true);
   });
 
@@ -347,5 +350,31 @@ describe('database: messages (FR-064/066, migration 003)', () => {
     await c.races.delete(id, raceId, gun + 2 * HOUR);
     expect(await count('messages')).toBe(0);
     expect(voices.files.size).toBe(0); // the row was gone by cascade, the file went by folder
+  });
+});
+
+describe('database: training calendar (migration 006)', () => {
+  it('stores, edits, lists by range, survives a restart; deleting the account deletes the plan', async () => {
+    const a = boot();
+    const reg = await activated(a);
+    const id = reg.profile.id;
+    const easy = await a.training.create(id, { date: '2026-12-15', type: 'EASY', distanceMeters: 8000, targetPaceSecondsPerKm: 390, notes: 'Công viên' }, T0);
+    const iv = await a.training.create(id, { date: '2026-12-17', type: 'INTERVAL', intervals: { reps: 6, repMeters: 800, repPaceSecondsPerKm: 240, restSeconds: 90 } }, T0 + 1);
+    if (!easy.ok || !iv.ok) throw new Error('create');
+    expect(await a.training.update(id, easy.workout.id, { status: 'DONE', notes: null }, T0 + 2)).toMatchObject({ ok: true });
+    expect(await a.training.update(id, 'not-a-uuid', { status: 'DONE' }, T0 + 2)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+
+    const b = boot(); // restart
+    const week = await b.training.list(id, '2026-12-14', '2026-12-20');
+    expect(week.ok && week.workouts).toEqual([
+      { id: easy.workout.id, date: '2026-12-15', type: 'EASY', distanceMeters: 8000, targetPaceSecondsPerKm: 390, status: 'DONE', createdAt: T0, updatedAt: T0 + 2 },
+      { id: iv.workout.id, date: '2026-12-17', type: 'INTERVAL', status: 'PLANNED', intervals: { reps: 6, repMeters: 800, repPaceSecondsPerKm: 240, restSeconds: 90 }, createdAt: T0 + 1, updatedAt: T0 + 1 },
+    ]);
+    const outside = await b.training.list(id, '2026-12-18', '2026-12-31');
+    expect(outside.ok && outside.workouts).toEqual([]);
+
+    const del = await b.accounts.deleteAccount(id, 'matkhau-dai', T0 + 3);
+    expect(del).toMatchObject({ ok: true });
+    expect(await count('training_workouts')).toBe(0);
   });
 });

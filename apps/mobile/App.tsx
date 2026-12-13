@@ -14,6 +14,7 @@ import { HomeScreen } from './src/screens/home-screen';
 import { RaceDetailScreen } from './src/screens/race-detail-screen';
 import { ForgotPasswordScreen } from './src/screens/forgot-password-screen';
 import { HistoryScreen } from './src/screens/history-screen';
+import { TrainingScreen } from './src/screens/training-screen';
 import { LoginScreen } from './src/screens/login-screen';
 import { ProfileScreen } from './src/screens/profile-screen';
 import { RegisterScreen } from './src/screens/register-screen';
@@ -29,6 +30,7 @@ type Screen =
   | { name: 'forgot'; serverUrl: string }
   | { name: 'profile'; displayName: string }
   | { name: 'history'; displayName: string }
+  | { name: 'training'; displayName: string }
   | { name: 'home'; displayName: string }
   | { name: 'run'; displayName: string }
   | { name: 'newRace'; displayName: string }
@@ -95,6 +97,7 @@ export default function App() {
         />
       ) : null}
       {fontsReady && screen.name === 'history' ? <HistoryScreen onBack={() => toHomeScreen(screen.displayName)} onSignedOut={signOut} /> : null}
+      {fontsReady && screen.name === 'training' ? <TrainingScreen onBack={() => toHomeScreen(screen.displayName)} onSignedOut={signOut} /> : null}
       {fontsReady && screen.name === 'profile' ? (
         <ProfileScreen
           onBack={() => toHomeScreen(screen.displayName)}
@@ -111,6 +114,7 @@ export default function App() {
           onShare={() => setScreen({ name: 'share', back: 'home', displayName: screen.displayName })}
           onProfile={() => setScreen({ name: 'profile', displayName: screen.displayName })}
           onHistory={() => setScreen({ name: 'history', displayName: screen.displayName })}
+          onTraining={() => setScreen({ name: 'training', displayName: screen.displayName })}
           onSignedOut={signOut}
         />
       ) : null}

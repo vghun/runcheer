@@ -3,6 +3,7 @@ import { InMemoryRaceRepository } from './races/in-memory.js';
 import { RacesService } from './races/races.service.js';
 import { InMemorySessionRepository, SessionsService } from './sessions/index.js';
 import { InMemoryShareLinkRepository, ShareLinksService } from './share-links/index.js';
+import { InMemoryTrainingRepository, TrainingService } from './training/index.js';
 
 /**
  * Each Runner sees and changes only their own data; the server checks it on every call (owner decision
@@ -17,6 +18,7 @@ const RUN_ID = '0b9f5f3c-1c1e-4f63-9a51-0f7a6d1c2b3e';
 let sessions: SessionsService;
 let links: ShareLinksService;
 let races: RacesService;
+let training: TrainingService;
 let seq = 0;
 
 beforeEach(() => {
@@ -27,6 +29,7 @@ beforeEach(() => {
     getRaceOwner: async (id) => (await raceRepo.findById(id))?.runnerId,
   });
   races = new RacesService(raceRepo, sessions, links, () => `r${++seq}`);
+  training = new TrainingService(new InMemoryTrainingRepository(), () => `w${++seq}`);
 });
 
 describe('authorization: Runner B cannot read, change or delete Runner A\'s data', () => {
@@ -65,5 +68,17 @@ describe('authorization: Runner B cannot read, change or delete Runner A\'s data
     expect(await links.regenerateLink('B', link.link.id, T0)).toMatchObject({ ok: false });
     expect(await links.deleteLink('B', link.link.id)).toMatchObject({ ok: false });
     expect(await links.listLinks('A')).toHaveLength(1);
+  });
+
+  it('training calendar', async () => {
+    const created = await training.create('A', { date: '2026-12-15', type: 'EASY', distanceMeters: 8000 }, T0);
+    if (!created.ok) throw new Error(created.message);
+    const id = created.workout.id;
+    expect(await training.list('B', '2026-12-01', '2026-12-31')).toEqual({ ok: true, workouts: [] });
+    expect(await training.update('B', id, { status: 'DONE' }, T0)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    expect(await training.delete('B', id)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    await training.deleteAllOf('B');
+    const mine = await training.list('A', '2026-12-01', '2026-12-31');
+    expect(mine.ok && mine.workouts).toMatchObject([{ id, status: 'PLANNED' }]);
   });
 });

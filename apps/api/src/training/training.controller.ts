@@ -1,0 +1,43 @@
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
+import { AccountsService } from '../accounts/accounts.service.js';
+import { requireAccountId } from '../accounts/http-auth.js';
+import { TrainingService, type TrainingError } from './training.service.js';
+
+const STATUS: Record<TrainingError, number> = { INVALID_INPUT: 400, NOT_FOUND: 404, LIMIT: 409 };
+
+/** The signed-in Runner's training calendar. */
+@Controller('training')
+export class TrainingController {
+  constructor(
+    @Inject(AccountsService) private readonly accounts: AccountsService,
+    @Inject(TrainingService) private readonly training: TrainingService,
+  ) {}
+
+  @Get()
+  async list(@Req() req: Request, @Query('from') from: unknown, @Query('to') to: unknown, @Res({ passthrough: true }) res: Response) {
+    return this.reply(res, await this.training.list(await requireAccountId(this.accounts, req), from, to));
+  }
+
+  @Post()
+  async create(@Req() req: Request, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+    return this.reply(res, await this.training.create(await requireAccountId(this.accounts, req), body, Date.now()));
+  }
+
+  @Patch(':id')
+  async update(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+    return this.reply(res, await this.training.update(await requireAccountId(this.accounts, req), id, body, Date.now()));
+  }
+
+  @Delete(':id')
+  @HttpCode(200)
+  async remove(@Req() req: Request, @Param('id') id: string, @Res({ passthrough: true }) res: Response) {
+    return this.reply(res, await this.training.delete(await requireAccountId(this.accounts, req), id));
+  }
+
+  private reply<T extends object>(res: Response, result: ({ ok: true } & T) | { ok: false; error: TrainingError; message: string }) {
+    if (result.ok) return result;
+    res.status(STATUS[result.error]);
+    return { error: result.error, message: result.message };
+  }
+}

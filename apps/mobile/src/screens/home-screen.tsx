@@ -246,7 +246,7 @@ function Tile({ title, sub, onPress }: { title: string; sub: string; onPress: ()
   );
 }
 
-export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, onShare, onProfile, onHistory, onSignedOut }: { displayName: string; onStarted: () => void; onCreateRace: () => void; onOpenRace: (raceId: string) => void; onShare: () => void; onProfile: () => void; onHistory: () => void; onSignedOut: () => void }) {
+export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, onShare, onProfile, onHistory, onTraining, onSignedOut }: { displayName: string; onStarted: () => void; onCreateRace: () => void; onOpenRace: (raceId: string) => void; onShare: () => void; onProfile: () => void; onHistory: () => void; onTraining: () => void; onSignedOut: () => void }) {
   const [picked, setPicked] = useState<Picked>({ kind: 'idle' });
   const [raceName, setRaceName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -334,6 +334,7 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
         </View>
 
         <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Tile title="Lịch tập" sub="Tuần, tháng, đánh dấu" onPress={onTraining} />
           <Tile title="Lịch sử race" sub="Kết quả, pace từng km" onPress={onHistory} />
         </View>
 

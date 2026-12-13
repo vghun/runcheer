@@ -16,6 +16,9 @@ import type { SessionRepository } from './sessions/types.js';
 import { InMemoryShareLinkRepository } from './share-links/in-memory-repository.js';
 import { PgShareLinkRepository } from './share-links/pg-repository.js';
 import type { ShareLinkRepository } from './share-links/types.js';
+import { InMemoryTrainingRepository } from './training/in-memory.js';
+import { PgTrainingRepository } from './training/pg-repository.js';
+import type { TrainingRepository } from './training/types.js';
 
 export interface Persistence {
   accounts: AccountRepository;
@@ -23,6 +26,7 @@ export interface Persistence {
   sessions: SessionRepository;
   races: RaceRepository;
   messages: MessageRepository;
+  training: TrainingRepository;
   avatars: AvatarStorage;
   /** Where data lives, for the start-up message. */
   description: string;
@@ -50,6 +54,7 @@ export async function createPersistence(config: AppConfig, log: (line: string) =
       sessions: new InMemorySessionRepository(),
       races: new InMemoryRaceRepository(),
       messages: new InMemoryMessageRepository(),
+      training: new InMemoryTrainingRepository(),
       avatars,
       description,
       onModuleDestroy: async () => undefined,
@@ -72,6 +77,7 @@ export async function createPersistence(config: AppConfig, log: (line: string) =
     sessions: new PgSessionRepository(db),
     races: new PgRaceRepository(db),
     messages: new PgMessageRepository(db),
+    training: new PgTrainingRepository(db),
     avatars,
     description,
     onModuleDestroy: () => db.close(),
