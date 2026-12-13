@@ -14,6 +14,8 @@ import { HomeScreen } from './src/screens/home-screen';
 import { RaceDetailScreen } from './src/screens/race-detail-screen';
 import { ForgotPasswordScreen } from './src/screens/forgot-password-screen';
 import { HistoryScreen } from './src/screens/history-screen';
+import { CoachGroupScreen, CoachListScreen } from './src/screens/coach-screen';
+import { TrainingTodayScreen } from './src/screens/training-today-screen';
 import { TrainingScreen } from './src/screens/training-screen';
 import { LoginScreen } from './src/screens/login-screen';
 import { ProfileScreen } from './src/screens/profile-screen';
@@ -30,7 +32,10 @@ type Screen =
   | { name: 'forgot'; serverUrl: string }
   | { name: 'profile'; displayName: string }
   | { name: 'history'; displayName: string }
+  | { name: 'today'; displayName: string }
   | { name: 'training'; displayName: string }
+  | { name: 'coach'; displayName: string }
+  | { name: 'coachGroup'; groupId: string; displayName: string }
   | { name: 'home'; displayName: string }
   | { name: 'run'; displayName: string }
   | { name: 'newRace'; displayName: string }
@@ -97,7 +102,21 @@ export default function App() {
         />
       ) : null}
       {fontsReady && screen.name === 'history' ? <HistoryScreen onBack={() => toHomeScreen(screen.displayName)} onSignedOut={signOut} /> : null}
-      {fontsReady && screen.name === 'training' ? <TrainingScreen onBack={() => toHomeScreen(screen.displayName)} onSignedOut={signOut} /> : null}
+      {fontsReady && screen.name === 'today' ? (
+        <TrainingTodayScreen
+          onBack={() => toHomeScreen(screen.displayName)}
+          onCalendar={() => setScreen({ name: 'training', displayName: screen.displayName })}
+          onCoach={() => setScreen({ name: 'coach', displayName: screen.displayName })}
+          onSignedOut={signOut}
+        />
+      ) : null}
+      {fontsReady && screen.name === 'training' ? <TrainingScreen onBack={() => setScreen({ name: 'today', displayName: screen.displayName })} onSignedOut={signOut} /> : null}
+      {fontsReady && screen.name === 'coach' ? (
+        <CoachListScreen onBack={() => setScreen({ name: 'today', displayName: screen.displayName })} onOpen={(groupId) => setScreen({ name: 'coachGroup', groupId, displayName: screen.displayName })} onSignedOut={signOut} />
+      ) : null}
+      {fontsReady && screen.name === 'coachGroup' ? (
+        <CoachGroupScreen groupId={screen.groupId} onBack={() => setScreen({ name: 'coach', displayName: screen.displayName })} onSignedOut={signOut} />
+      ) : null}
       {fontsReady && screen.name === 'profile' ? (
         <ProfileScreen
           onBack={() => toHomeScreen(screen.displayName)}
@@ -114,7 +133,7 @@ export default function App() {
           onShare={() => setScreen({ name: 'share', back: 'home', displayName: screen.displayName })}
           onProfile={() => setScreen({ name: 'profile', displayName: screen.displayName })}
           onHistory={() => setScreen({ name: 'history', displayName: screen.displayName })}
-          onTraining={() => setScreen({ name: 'training', displayName: screen.displayName })}
+          onTraining={() => setScreen({ name: 'today', displayName: screen.displayName })}
           onSignedOut={signOut}
         />
       ) : null}

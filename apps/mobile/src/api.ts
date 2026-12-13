@@ -1,4 +1,4 @@
-import type { Workout } from '@runcheer/geo-core';
+import type { AssignedWorkout, PlanDay, Workout, WorkoutStatus } from '@runcheer/geo-core';
 import type { Checkpoint, UpdatePayload } from '@runcheer/geo-core';
 import type { FetchOutcome, RemoteMessage, RunInfo, StartOp, UploadOutcome, Uploader } from './engine/types';
 import { currentServerUrl } from './server-url';
@@ -145,10 +145,49 @@ export const getRunResult = (id: string) =>
   }>(`/sessions/${encodeURIComponent(id)}/result`, { method: 'GET' });
 
 /** Training calendar: the Runner's own plan (days YYYY-MM-DD). */
-export const listWorkouts = (from: string, to: string) => authed<{ workouts: Workout[] }>(`/training?from=${from}&to=${to}`, { method: 'GET' });
+/** Own workouts, plus (API from 13/12/2026) workouts from coaches' groups with the Runner's own status. */
+export const listWorkouts = (from: string, to: string) => authed<{ workouts: Workout[]; assigned?: AssignedWorkout[] }>(`/training?from=${from}&to=${to}`, { method: 'GET' });
 export const createWorkout = (body: Record<string, unknown>) => authed<{ workout: Workout }>('/training', { method: 'POST', json: body });
 export const updateWorkout = (id: string, body: Record<string, unknown>) => authed<{ workout: Workout }>(`/training/${encodeURIComponent(id)}`, { method: 'PATCH', json: body });
 export const deleteWorkout = (id: string) => authed<{ ok: true }>(`/training/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+/** Coach groups. A member changes only the status and feedback of their own copy. */
+export interface JoinedGroup { id: string; name: string; coachName: string; joinedAt: number }
+export interface CoachGroup { id: string; name: string; inviteCode: string; memberCount: number; createdAt: number }
+export interface CoachMember { runnerId: string; displayName: string; joinedAt: number }
+export interface CoachAssignment {
+  id: string;
+  date: string;
+  title: string;
+  detail: string;
+  plannedKm?: number;
+  audience: 'GROUP' | 'SELECTED';
+  targets: Array<{ runnerId: string; status: WorkoutStatus; feedback?: string; statusAt?: number }>;
+  createdAt: number;
+  updatedAt: number;
+}
+const enc = encodeURIComponent;
+export const updateMyAssignment = (id: string, body: { status?: WorkoutStatus; feedback?: string | null }) =>
+  authed<{ status: WorkoutStatus; feedback?: string }>(`/assignments/${enc(id)}/me`, { method: 'PATCH', json: body });
+export const myGroups = () => authed<{ groups: JoinedGroup[] }>('/groups', { method: 'GET' });
+export const previewInvite = (code: string) =>
+  authed<{ group: { name: string; coachName: string; memberCount: number; joined: boolean; isCoach: boolean } }>(`/groups/join/${enc(code)}`, { method: 'GET' });
+export const joinGroup = (code: string) => authed<{ group: JoinedGroup }>('/groups/join', { method: 'POST', json: { code } });
+export const leaveGroup = (id: string) => authed<{ ok: true }>(`/groups/${enc(id)}/membership`, { method: 'DELETE' });
+export const coachGroups = () => authed<{ groups: CoachGroup[] }>('/coach/groups', { method: 'GET' });
+export const createCoachGroup = (name: string) => authed<{ group: CoachGroup }>('/coach/groups', { method: 'POST', json: { name } });
+export const renameCoachGroup = (id: string, name: string) => authed<{ group: CoachGroup }>(`/coach/groups/${enc(id)}`, { method: 'PATCH', json: { name } });
+export const deleteCoachGroup = (id: string) => authed<{ ok: true }>(`/coach/groups/${enc(id)}`, { method: 'DELETE' });
+export const renewInvite = (id: string) => authed<{ group: CoachGroup }>(`/coach/groups/${enc(id)}/code`, { method: 'POST' });
+export const coachGroupDetail = (id: string, from: string, to: string) =>
+  authed<{ group: CoachGroup; members: CoachMember[]; assignments: CoachAssignment[] }>(`/coach/groups/${enc(id)}?from=${from}&to=${to}`, { method: 'GET' });
+export const removeMember = (id: string, runnerId: string) => authed<{ ok: true }>(`/coach/groups/${enc(id)}/members/${enc(runnerId)}`, { method: 'DELETE' });
+export const assignPlan = (id: string, body: { days: PlanDay[]; runnerIds?: string[]; replace?: boolean }) =>
+  authed<{ assignments: CoachAssignment[] }>(`/coach/groups/${enc(id)}/plan`, { method: 'POST', json: body });
+export const copyWeek = (id: string, fromMonday: string, toMonday: string) =>
+  authed<{ assignments: CoachAssignment[] }>(`/coach/groups/${enc(id)}/copy-week`, { method: 'POST', json: { fromMonday, toMonday } });
+export const updateAssignment = (id: string, body: Record<string, unknown>) => authed<{ assignment: CoachAssignment }>(`/coach/assignments/${enc(id)}`, { method: 'PATCH', json: body });
+export const deleteAssignment = (id: string) => authed<{ ok: true }>(`/coach/assignments/${enc(id)}`, { method: 'DELETE' });
 
 /** Profile (own account only: the server reads who from the token). */
 export const getMe = () => authed<{ profile: Profile }>('/me', { method: 'GET' });

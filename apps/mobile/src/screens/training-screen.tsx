@@ -13,6 +13,8 @@ import {
   workoutTypeInfo,
   WORKOUT_STATUS_LABEL,
   WORKOUT_TYPES,
+  workoutSteps,
+  type AssignedWorkout,
   type IsoDate,
   type Workout,
   type WorkoutStatus,
@@ -21,6 +23,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { ApiError, createWorkout, deleteWorkout, listWorkouts, updateWorkout } from '../api';
+import { AssignedActions, kmText, MyGroups, StepsList, toneOf } from '../plan-ui';
 import { clearAuth } from '../storage';
 import { colors, fonts, s } from '../theme';
 import { BackButton, Button, Chevron, Field, RoundButton, Sheet } from '../ui';
@@ -40,6 +43,8 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
   const [anchor, setAnchor] = useState<IsoDate>(todayVN);
   const [selected, setSelected] = useState<IsoDate>(todayVN);
   const [workouts, setWorkouts] = useState<Workout[]>();
+  const [assigned, setAssigned] = useState<AssignedWorkout[]>([]);
+  const [openAssigned, setOpenAssigned] = useState<string>();
   const [error, setError] = useState<string>();
   const [editing, setEditing] = useState<{ workout?: Workout; date: IsoDate }>();
   const now = todayVN();
@@ -64,6 +69,7 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
     try {
       const r = await listWorkouts(from, to);
       setWorkouts(r.workouts);
+      setAssigned(r.assigned ?? []);
       setError(undefined);
     } catch (e) {
       await fail(e, 'Không tải được lịch tập.');
@@ -80,6 +86,12 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
     for (const w of workouts ?? []) map.set(w.date, [...(map.get(w.date) ?? []), w]);
     return map;
   }, [workouts]);
+  const assignedByDay = useMemo(() => {
+    const map = new Map<IsoDate, AssignedWorkout[]>();
+    for (const w of assigned) map.set(w.date, [...(map.get(w.date) ?? []), w]);
+    return map;
+  }, [assigned]);
+  const opened = assigned.find((w) => w.id === openAssigned);
 
   const move = (step: number) => {
     const next = view === 'week' ? addDays(anchor, 7 * step) : addMonths(anchor, step);
@@ -99,12 +111,20 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
   const grid = monthGrid(anchor);
   const week = weekDays(anchor);
   const label = view === 'week' ? `${shortDate(week[0]!)} – ${shortDate(week[6]!)}` : `${MONTHS[grid.month - 1]} ${grid.year}`;
-  const inPeriod = (workouts ?? []).filter((w) => view === 'week' || w.date.slice(0, 7) === anchor.slice(0, 7));
-  const plannedKm = inPeriod.reduce((sum, w) => sum + (w.distanceMeters ?? (w.intervals ? w.intervals.reps * w.intervals.repMeters : 0)), 0) / 1000;
-  const done = inPeriod.filter((w) => w.status === 'DONE').length;
+  const inView = (date: IsoDate) => view === 'week' || date.slice(0, 7) === anchor.slice(0, 7);
+  const inPeriod = (workouts ?? []).filter((w) => inView(w.date));
+  const assignedInPeriod = assigned.filter((w) => inView(w.date));
+  // Own workouts: the km entered; coach workouts: the km the coach wrote.
+  const plannedKm =
+    inPeriod.reduce((sum, w) => sum + (w.distanceMeters ?? (w.intervals ? w.intervals.reps * w.intervals.repMeters : 0)), 0) / 1000 +
+    assignedInPeriod.reduce((sum, w) => sum + (w.plannedKm ?? 0), 0);
+  const done = inPeriod.filter((w) => w.status === 'DONE').length + assignedInPeriod.filter((w) => w.status === 'DONE').length;
+  const count = inPeriod.length + assignedInPeriod.length;
 
   const dayBlock = (day: IsoDate, compact: boolean) => {
     const list = byDay.get(day) ?? [];
+    const fromCoach = assignedByDay.get(day) ?? [];
+    const empty = list.length + fromCoach.length === 0;
     return (
       <View key={day} style={{ padding: 12, gap: 8, borderRadius: 20, backgroundColor: colors.sf, borderWidth: day === now ? 2 : 1, borderColor: day === now ? colors.ink : colors.line }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -116,12 +136,15 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
             </View>
           ) : null}
           <View style={{ flex: 1 }} />
-          {compact && list.length === 0 ? <AddButton onPress={() => setEditing({ date: day })} /> : null}
+          {compact && empty ? <AddButton onPress={() => setEditing({ date: day })} /> : null}
         </View>
+        {fromCoach.map((w) => (
+          <AssignedCard key={w.id} workout={w} today={now} onOpen={() => setOpenAssigned(w.id)} />
+        ))}
         {list.map((w) => (
           <WorkoutCard key={w.id} workout={w} today={now} onOpen={() => setEditing({ workout: w, date: w.date })} onStatus={(st) => void setStatus(w, st)} />
         ))}
-        {!compact || list.length > 0 ? <AddButton onPress={() => setEditing({ date: day })} wide /> : null}
+        {!compact || !empty ? <AddButton onPress={() => setEditing({ date: day })} wide /> : null}
       </View>
     );
   };
@@ -168,7 +191,7 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
         {workouts ? (
           <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.mut }}>
             <Text style={{ fontFamily: fonts.semi, color: colors.ink }}>{plannedKm.toLocaleString('vi-VN', { maximumFractionDigits: 1 })}</Text> km theo kế hoạch ·{' '}
-            <Text style={{ fontFamily: fonts.semi, color: colors.ink }}>{done}</Text>/{inPeriod.length} buổi hoàn thành
+            <Text style={{ fontFamily: fonts.semi, color: colors.ink }}>{done}</Text>/{count} buổi hoàn thành
           </Text>
         ) : null}
         {error ? <Text style={s.err}>{error}</Text> : null}
@@ -187,19 +210,24 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
               <View key={row[0]} style={{ flexDirection: 'row', gap: 4 }}>
                 {row.map((day) => {
                   const list = byDay.get(day) ?? [];
+                  const fromCoach = assignedByDay.get(day) ?? [];
                   const outside = day.slice(0, 7) !== anchor.slice(0, 7);
                   return (
                     <Pressable
                       key={day}
                       onPress={() => setSelected(day)}
-                      accessibilityLabel={`${shortDate(day)}: ${list.length ? `${list.length} buổi tập` : 'chưa có buổi tập'}`}
+                      accessibilityLabel={`${shortDate(day)}: ${list.length + fromCoach.length ? `${list.length + fromCoach.length} buổi tập` : 'chưa có buổi tập'}`}
                       style={{ flex: 1, minHeight: 58, alignItems: 'center', gap: 4, paddingVertical: 6, borderRadius: 12, backgroundColor: outside ? 'transparent' : colors.sf, borderWidth: day === selected ? 2 : 1, borderColor: day === selected ? colors.ink : colors.line }}
                     >
                       <View style={{ minWidth: 22, height: 22, paddingHorizontal: 4, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: day === now ? colors.ac : 'transparent' }}>
                         <Text style={{ fontFamily: fonts.display, fontSize: 13, color: outside ? colors.mut : colors.ink }}>{Number(day.slice(8))}</Text>
                       </View>
                       <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 3 }}>
-                        {list.slice(0, 4).map((w) => {
+                        {fromCoach.slice(0, 4).map((w) => {
+                          const st = displayStatus(w, now);
+                          return <View key={w.id} style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: toneOf(w.title).color, borderWidth: 1, borderColor: 'rgba(18,19,20,0.25)', opacity: st === 'MISSED' || st === 'SKIPPED' ? 0.35 : 1 }} />;
+                        })}
+                        {list.slice(0, Math.max(0, 4 - fromCoach.length)).map((w) => {
                           const st = displayStatus(w, now);
                           return <View key={w.id} style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: workoutTypeInfo(w.type).color, borderWidth: 1, borderColor: 'rgba(18,19,20,0.25)', opacity: st === 'MISSED' || st === 'SKIPPED' ? 0.35 : 1 }} />;
                         })}
@@ -212,7 +240,23 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
             {dayBlock(selected, false)}
           </>
         )}
+
+        <MyGroups onFail={fail} onChanged={() => void load()} />
       </ScrollView>
+
+      <Sheet open={!!opened} onClose={() => setOpenAssigned(undefined)} {...(opened ? { title: opened.title } : {})}>
+        {opened ? (
+          <>
+            <Text style={{ fontFamily: fonts.body, fontSize: 13.5, color: colors.mut }}>
+              <Text style={{ fontFamily: fonts.semi, color: colors.ink }}>{weekdayShort(opened.date)} {shortDate(opened.date)}</Text>
+              {opened.plannedKm !== undefined ? ` · ${kmText(opened.plannedKm)} dự kiến` : ''} · HLV {opened.group.coachName}, nhóm {opened.group.name}
+            </Text>
+            <StepsList steps={workoutSteps(opened.detail)} />
+            <AssignedActions workout={opened} onFail={fail} onChange={(w) => setAssigned((list) => list.map((x) => (x.id === w.id ? w : x)))} />
+            <Text style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.mut }}>Bài do HLV giao: chỉ HLV sửa được nội dung. Bạn đánh dấu và gửi phản hồi.</Text>
+          </>
+        ) : null}
+      </Sheet>
 
       <WorkoutSheet
         key={editing ? `${editing.workout?.id ?? 'new'}-${editing.date}` : 'closed'}
@@ -239,6 +283,30 @@ function AddButton({ onPress, wide }: { onPress: () => void; wide?: boolean }) {
       style={({ pressed }) => ({ alignSelf: wide ? 'flex-start' : 'auto', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: pressed ? colors.ink : 'rgba(18,19,20,0.25)' })}
     >
       <Text style={{ fontFamily: fonts.semi, fontSize: 13.5, color: colors.mut }}>+ Thêm</Text>
+    </Pressable>
+  );
+}
+
+function AssignedCard({ workout, today, onOpen }: { workout: AssignedWorkout; today: IsoDate; onOpen: () => void }) {
+  const tone = toneOf(workout.title);
+  const shown = displayStatus(workout, today);
+  const bad = shown === 'MISSED' || shown === 'SKIPPED';
+  return (
+    <Pressable onPress={onOpen} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', borderRadius: 14, backgroundColor: colors.bg, overflow: 'hidden' }}>
+      <View style={{ width: 6, alignSelf: 'stretch', backgroundColor: tone.color }} />
+      <View style={{ flex: 1, paddingVertical: 10, paddingLeft: 12, gap: 3 }}>
+        <View style={{ alignSelf: 'flex-start', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 99, backgroundColor: colors.ink }}>
+          <Text style={{ fontFamily: fonts.semi, fontSize: 10.5, color: colors.bg }}>HLV · {workout.group.name}</Text>
+        </View>
+        <Text style={{ fontFamily: fonts.display, fontSize: 15.5, color: colors.ink, textDecorationLine: workout.status === 'DONE' ? 'line-through' : 'none' }}>
+          {workout.title}
+          {workout.plannedKm !== undefined && workout.plannedKm > 0 ? ` · ${kmText(workout.plannedKm)}` : ''}
+        </Text>
+        {workout.detail ? <Text numberOfLines={2} style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.mut }}>{workout.detail}</Text> : null}
+      </View>
+      <View style={{ marginHorizontal: 10, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99, backgroundColor: workout.status === 'DONE' ? colors.ok : bad ? colors.badbg : colors.sf2 }}>
+        <Text style={{ fontFamily: fonts.semi, fontSize: 11, color: workout.status === 'DONE' ? '#fff' : bad ? '#8a1418' : colors.mut }}>{WORKOUT_STATUS_LABEL[shown]}</Text>
+      </View>
     </Pressable>
   );
 }

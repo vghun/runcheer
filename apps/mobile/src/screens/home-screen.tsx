@@ -357,7 +357,7 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
         </View>
 
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Tile title="Lịch tập" sub="Tuần, tháng, đánh dấu" onPress={onTraining} />
+          <Tile title="Lịch tập" sub="Bài hôm nay, lịch, nhóm HLV" onPress={onTraining} />
           <Tile title="Lịch sử race" sub="Kết quả, pace từng km" onPress={onHistory} />
         </View>
 
