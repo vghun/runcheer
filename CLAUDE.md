@@ -33,7 +33,7 @@ TypeScript cho toàn bộ, một monorepo (pnpm workspaces).
 | Địa hình 3D (chỉ minh hoạ, không lấy số) | AWS Open Data Terrain Tiles (Terrarium, miễn phí, không cần tài khoản), ghi công theo https://github.com/tilezen/joerd/blob/master/docs/attribution.md |
 | Push | FCM hoặc Expo Push |
 | Giọng đọc nhắc nhở | TTS có sẵn trên máy (`expo-speech`), tiếng Việt |
-| Hosting | Web: Vercel (`apps/web/vercel.json`, https://runcheer.vercel.app). API: Vercel, project `runcheer-api` (https://runcheer-api.vercel.app, tạo 13/12/2026; Render Free chặn SMTP), root `apps/api`, `apps/api/vercel.json` (hàm `api/index.js` → `dist/serverless.js`, vùng `icn1` Seoul cùng chỗ với Supabase `ap-northeast-2`, body ≤ 4 MB), DB qua Supabase **Transaction pooler** (cổng 6543) với `DATABASE_POOL_MAX=2`; biến môi trường chỉ đặt cho Production. Web đã dùng API này (`NEXT_PUBLIC_API_URL` trên Vercel, 13/12/2026); app trỏ sang đây từ bản build sau 13/12/2026 (máy đã lưu địa chỉ Render tự chuyển, `apps/mobile/src/server-url.ts`). API cũ trên Render Free (`render.yaml`, https://runcheer-api.onrender.com) giữ tới khi app trên các máy đã build lại. Tự deploy khi push lên `main` của https://github.com/vghun/runcheer |
+| Hosting | Web: Vercel (`apps/web/vercel.json`, https://runcheer.vercel.app). API: Vercel, project `runcheer-api` (https://runcheer-api.vercel.app, tạo 13/12/2026; Render Free chặn SMTP), root `apps/api`, `apps/api/vercel.json` (hàm `api/index.js` → `dist/serverless.js`, vùng `icn1` Seoul cùng chỗ với Supabase `ap-northeast-2`, body ≤ 4 MB), DB qua Supabase **Transaction pooler** (cổng 6543) với `DATABASE_POOL_MAX=2`; biến môi trường chỉ đặt cho Production. Web đã dùng API này (`NEXT_PUBLIC_API_URL` trên Vercel, 13/12/2026); app trỏ sang đây từ bản build sau 13/12/2026 (máy đã lưu địa chỉ Render tự chuyển, `apps/mobile/src/server-url.ts`). API cũ trên Render đã bỏ (`render.yaml` xoá 13/12/2026); dịch vụ Render chủ dự án tự tắt khi không còn máy cài app bản cũ. Tự deploy khi push lên `main` của https://github.com/vghun/runcheer |
 
 ## Cấu trúc thư mục
 
@@ -177,7 +177,7 @@ Chưa làm hoặc còn dở:
 - **Hạn chế đã biết của lưu trữ:** chưa đặt `DATABASE_SSL_CA` nên kết nối được mã hoá nhưng chưa xác minh chứng chỉ máy chủ; phiên đăng nhập hết hạn chưa được dọn định kỳ khỏi bảng `auth_sessions`.
 - **Endpoint `/spectator/:token`:** chưa giới hạn tần suất, và mỗi lần hỏi (5 giây một lần) trả cả tuyến lẫn toàn bộ mẫu tiến độ; ổn với 3–4 người dùng thử, cần rút gọn khi mở rộng.
 - **Kiểm chứng dữ liệu thật:** chưa có track GPS thật để kiểm AC-010; các test khớp tuyến dùng track tổng hợp. Chưa bật kích hoạt tự động theo checkpoint/địa hình. Chưa có bản DEM Open-Meteo thật.
-- **Hosting:** xem bảng Stack. Khi API trên Vercel chạy ổn: đổi `NEXT_PUBLIC_API_URL` của web (redeploy) và `DEFAULT_SERVER_URL` trong `apps/mobile/src/storage.ts` (build lại app), rồi mới bỏ `render.yaml` và dịch vụ Render. `WEB_ORIGIN`/`WEB_BASE_URL` đặt ở project API.
+- **Hosting:** xem bảng Stack. `WEB_ORIGIN`/`WEB_BASE_URL` đặt ở project API.
 - **SRS thiếu FR-001 đến FR-039**, nên phần tài khoản dựa trên quyết định của chủ dự án (Gmail + mật khẩu + OTP, mở cho mọi Gmail, hồ sơ tên + avatar, xoá tài khoản, quên mật khẩu, phiên 24 giờ).
 - **Giá trị "đề xuất" chưa được chủ dự án duyệt:** mật khẩu ≥ 8 ký tự (chủ dự án đặt), giới hạn gửi OTP và khoá đăng nhập (xem mục tài khoản), avatar ≤ 2 MB, giới hạn kích thước tải lên (tuyến ≤ 50.000 điểm, ≤ 200 checkpoint, ≤ 20.000 mẫu), và các ngưỡng nhịp/hết hạn số liệu trong `geo-core`.
 
