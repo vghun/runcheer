@@ -131,6 +131,8 @@ export interface SessionSummary {
 }
 
 export const listSessions = () => authed<{ sessions: SessionSummary[] }>('/sessions', { method: 'GET' });
+/** A finished run and everything recorded in it; its links go too. */
+export const deleteSession = (id: string) => authed<{ ok: true }>(`/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
 /** One own run with its progress samples; pace per km is worked out on the phone by geo-core (ESTIMATED). */
 export const getRunResult = (id: string) =>
   authed<{ session: SessionSummary; routeName?: string; samples: Array<{ time: number; progressMeters: number }> }>(`/sessions/${encodeURIComponent(id)}/result`, { method: 'GET' });
@@ -176,6 +178,7 @@ export const listShareLinks = () => authed<{ links: ShareLink[] }>('/share-links
 /** `url` comes back only now: the server keeps just a hash, so it can never show it again. */
 export const createShareLink = (scope: ShareScope) => authed<{ link: ShareLink; url: string }>('/share-links', { method: 'POST', json: { scope } });
 export const revokeShareLink = (id: string) => authed<{ link: ShareLink }>(`/share-links/${id}/revoke`, { method: 'POST', json: {} });
+export const deleteShareLink = (id: string) => authed<{ ok: true }>(`/share-links/${encodeURIComponent(id)}`, { method: 'DELETE' });
 export const regenerateShareLink = (id: string) => authed<{ link: ShareLink; url: string }>(`/share-links/${id}/regenerate`, { method: 'POST', json: {} });
 
 /** FR-063. DRAFT/SHARED: not started yet. */
@@ -196,6 +199,8 @@ export interface RaceDetail extends RaceSummary {
 }
 
 export const listRaces = () => authed<{ races: RaceSummary[] }>('/races', { method: 'GET' });
+/** Deletes the race with its run (positions, pace), links and messages. Refused while the race is LIVE. */
+export const deleteRace = (id: string) => authed<{ ok: true }>(`/races/${encodeURIComponent(id)}`, { method: 'DELETE' });
 export const getRace = (id: string) => authed<{ race: RaceDetail }>(`/races/${encodeURIComponent(id)}`, { method: 'GET' });
 export const createRace = (body: { name: string; scheduledStartAt: number } & Record<string, unknown>) => authed<{ race: RaceDetail }>('/races', { method: 'POST', json: body });
 /** Until the race starts: name, start time, or the route (route and checkpoints together). */

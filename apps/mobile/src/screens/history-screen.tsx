@@ -1,10 +1,11 @@
-import { formatPace, runSummary, type KmSplit, type RunSummary } from '@runcheer/geo-core';
+import { DEFAULT_RACE_START_CONFIG, formatPace, runSummary, type KmSplit, type RunSummary } from '@runcheer/geo-core';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
-import { ApiError, getRunResult, listSessions, type SessionSummary } from '../api';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { ApiError, deleteRace, deleteSession, getRunResult, listRaces, listSessions, type RaceSummary, type SessionSummary } from '../api';
+import { loadRaces } from '../races';
 import { clearAuth } from '../storage';
 import { colors, fonts, s } from '../theme';
-import { BackButton, Card, Chevron, SourceTag } from '../ui';
+import { BackButton, Button, Card, Chevron, SourceTag } from '../ui';
 
 type Result = Awaited<ReturnType<typeof getRunResult>>;
 interface Row {
@@ -32,11 +33,20 @@ export function HistoryScreen({ onBack, onSignedOut }: { onBack: () => void; onS
   const [rows, setRows] = useState<Row[]>();
   const [error, setError] = useState<string>();
   const [open, setOpen] = useState<Row>();
+  /** Races whose day passed without a run (same rule as the web's "Đã qua"). */
+  const [missed, setMissed] = useState<RaceSummary[]>([]);
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     setError(undefined);
     try {
-      const { sessions } = await listSessions();
+      const [{ sessions }, { races }] = await Promise.all([listSessions(), listRaces()]);
+      const at = Date.now();
+      setMissed(
+        races
+          .filter((r) => (r.status === 'DRAFT' || r.status === 'SHARED') && at > r.scheduledStartAt + DEFAULT_RACE_START_CONFIG.autoStartGiveUpMs)
+          .sort((a, b) => b.scheduledStartAt - a.scheduledStartAt),
+      );
       const ended = sessions.filter((x: SessionSummary) => x.status === 'ENDED').sort((a, b) => b.startedAt - a.startedAt).slice(0, 50);
       const results = await Promise.all(ended.map((x) => getRunResult(x.id)));
       setRows(results.map((result) => ({ result, summary: runSummary(result.samples, result.session.startedAt) })));
@@ -53,7 +63,52 @@ export function HistoryScreen({ onBack, onSignedOut }: { onBack: () => void; onS
     void load();
   }, [load]);
 
-  if (open) return <RunResult row={open} onBack={() => setOpen(undefined)} />;
+  /**
+   * Same as the web: a race's run goes with its race (links, messages too); a free run is deleted on its own.
+   */
+  const remove = (what: { kind: 'run'; session: SessionSummary; title: string } | { kind: 'race'; race: RaceSummary }, after?: () => void) => {
+    const raceId = what.kind === 'race' ? what.race.id : what.session.raceId;
+    const title = what.kind === 'race' ? what.race.name : what.title;
+    const body = raceId
+      ? 'Race cùng buổi chạy (vị trí, pace), liên kết và lời nhắn của race sẽ bị xoá. Không khôi phục được.'
+      : 'Vị trí và pace đã ghi của buổi chạy này sẽ bị xoá, cùng liên kết riêng của nó. Không khôi phục được.';
+    Alert.alert(raceId ? `Xoá race "${title}"?` : `Xoá buổi chạy "${title}"?`, body, [
+      { text: 'Giữ lại', style: 'cancel' },
+      {
+        text: 'Xoá',
+        style: 'destructive',
+        onPress: async () => {
+          setBusy(true);
+          try {
+            if (raceId) {
+              await deleteRace(raceId);
+              await loadRaces().catch(() => undefined);
+            } else if (what.kind === 'run') await deleteSession(what.session.id);
+            after?.();
+            await load();
+          } catch (e) {
+            if (e instanceof ApiError && e.status === 401) {
+              await clearAuth();
+              return onSignedOut();
+            }
+            Alert.alert('Không xoá được', e instanceof Error ? e.message : 'Cần mạng để xoá.');
+          } finally {
+            setBusy(false);
+          }
+        },
+      },
+    ]);
+  };
+
+  if (open)
+    return (
+      <RunResult
+        row={open}
+        busy={busy}
+        onBack={() => setOpen(undefined)}
+        onDelete={() => remove({ kind: 'run', session: open.result.session, title: titleOf(open.result) }, () => setOpen(undefined))}
+      />
+    );
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 60, paddingBottom: 48, gap: 16 }}>
@@ -88,6 +143,23 @@ export function HistoryScreen({ onBack, onSignedOut }: { onBack: () => void; onS
       <Text style={{ fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.mut }}>
         Cự ly đo dọc tuyến GPX từ vị trí GPS đã khớp tuyến, không phải quãng GPS thô; có thể khác số trên đồng hồ.
       </Text>
+
+      {missed.length > 0 ? (
+        <View style={{ gap: 8, marginTop: 8 }}>
+          <Text style={{ fontFamily: fonts.display, fontSize: 21, letterSpacing: -0.5, color: colors.ink }}>Race đã qua, không chạy</Text>
+          {missed.map((r) => (
+            <Card key={r.id} style={{ paddingVertical: 12, paddingLeft: 16, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontFamily: fonts.semi, fontSize: 15, color: colors.ink }} numberOfLines={1}>{r.name}</Text>
+                <Text style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.mut }}>Dự kiến {day(r.scheduledStartAt)} · {hm(r.scheduledStartAt)}</Text>
+              </View>
+              <Pressable disabled={busy} onPress={() => remove({ kind: 'race', race: r })} accessibilityRole="button" accessibilityLabel={`Xoá race ${r.name}`} style={({ pressed }) => ({ height: 36, paddingHorizontal: 12, borderRadius: 18, justifyContent: 'center', backgroundColor: pressed ? colors.badbg : 'transparent' })}>
+                <Text style={{ fontFamily: fonts.semi, fontSize: 13, color: colors.bad }}>Xoá</Text>
+              </Pressable>
+            </Card>
+          ))}
+        </View>
+      ) : null}
     </ScrollView>
   );
 }
@@ -104,7 +176,7 @@ function Num({ value, unit }: { value: string; unit?: string }) {
 const markOf = (sp: KmSplit, sum: RunSummary) => (sp.index === sum.fastestIndex ? 'fast' : sp.index === sum.slowestIndex ? 'slow' : undefined);
 
 /** One run: totals, a column chart (taller = faster), and the table of each km. */
-function RunResult({ row, onBack }: { row: Row; onBack: () => void }) {
+function RunResult({ row, onBack, onDelete, busy }: { row: Row; onBack: () => void; onDelete: () => void; busy: boolean }) {
   const { result, summary } = row;
   const known = summary.splits.filter((x) => x.pace).map((x) => x.pace!.secondsPerKm);
   const fastest = known.length ? Math.min(...known) : 0;
@@ -211,6 +283,7 @@ function RunResult({ row, onBack }: { row: Row; onBack: () => void }) {
       <Text style={{ fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.mut }}>
         Tính dọc tuyến GPX từ tiến độ ước tính. Tổng thời gian tính tới lúc tới điểm xa nhất, không gồm lúc đứng chờ trước khi bấm Kết thúc. Đoạn cuối ngắn hơn 1 km tính pace theo đúng quãng thực.
       </Text>
+      <Button title={result.session.raceId ? 'Xoá race và buổi chạy' : 'Xoá buổi chạy'} tone="soft" busy={busy} onPress={onDelete} />
     </ScrollView>
   );
 }

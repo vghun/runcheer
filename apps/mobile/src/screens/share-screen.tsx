@@ -1,14 +1,15 @@
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Share, Text, View } from 'react-native';
-import { ApiError, createShareLink, listShareLinks, regenerateShareLink, revokeShareLink, type ShareLink, type ShareScope } from '../api';
+import { ApiError, createShareLink, deleteShareLink, listRaces, listShareLinks, regenerateShareLink, revokeShareLink, type ShareLink, type ShareScope } from '../api';
 import { runStore } from '../storage';
 import { PHOTOS, PhotoCredit, PhotoHeader } from '../photos';
 import { colors, fonts, s } from '../theme';
 import { BackButton, Button, Dot, SectionTitle } from '../ui';
 
 const when = (ms: number) => new Date(ms).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
-const scopeText = (scope: ShareScope | ShareLink['scope']) => (scope.kind === 'ALL_SESSIONS' ? 'Mọi buổi chạy của bạn' : scope.kind === 'SESSION' ? 'Một buổi chạy' : 'Một race');
+const scopeText = (scope: ShareScope | ShareLink['scope'], raceName?: (id: string) => string | undefined) =>
+  scope.kind === 'ALL_SESSIONS' ? 'Mọi buổi chạy của bạn' : scope.kind === 'SESSION' ? 'Một buổi chạy' : (raceName?.(scope.raceId) ? `Race: ${raceName(scope.raceId)}` : 'Một race');
 const HEADER = 250;
 
 /** "Make a link for …" button. */
@@ -42,6 +43,8 @@ export function ShareScreen({ onBack, onSignedOut, raceId: fromRace }: { onBack:
   const [fresh, setFresh] = useState<{ url: string; scope: ShareScope }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [raceNames, setRaceNames] = useState<Record<string, string>>({});
+  const raceName = (id: string) => raceNames[id];
 
   const run = useCallback(
     async <T,>(work: () => Promise<T>): Promise<T | undefined> => {
@@ -67,6 +70,9 @@ export function ShareScreen({ onBack, onSignedOut, raceId: fromRace }: { onBack:
 
   useEffect(() => {
     void reload();
+    void listRaces()
+      .then((r) => setRaceNames(Object.fromEntries(r.races.map((x) => [x.id, x.name]))))
+      .catch(() => undefined);
     void runStore.loadInfo().then((i) => {
       setSessionId(i?.sessionId);
       if (!fromRace && i?.race) setRaceId(i.race.id);
@@ -97,6 +103,13 @@ export function ShareScreen({ onBack, onSignedOut, raceId: fromRace }: { onBack:
         style: 'destructive',
         onPress: () => void run(() => revokeShareLink(l.id)).then(reload),
       },
+    ]);
+  }
+
+  function remove(l: ShareLink) {
+    Alert.alert('Xoá liên kết?', l.status === 'ACTIVE' ? 'Ai đang giữ liên kết này sẽ không xem được nữa. Liên kết biến khỏi danh sách.' : 'Liên kết đã thu hồi sẽ biến khỏi danh sách.', [
+      { text: 'Giữ lại', style: 'cancel' },
+      { text: 'Xoá', style: 'destructive', onPress: () => void run(() => deleteShareLink(l.id)).then(reload) },
     ]);
   }
 
@@ -131,7 +144,7 @@ export function ShareScreen({ onBack, onSignedOut, raceId: fromRace }: { onBack:
 
         {fresh ? (
           <View style={{ borderRadius: 24, padding: 18, gap: 12, backgroundColor: colors.ac }}>
-            <Text style={{ fontFamily: fonts.semi, fontSize: 10.5, letterSpacing: 1.4, color: colors.acInk, opacity: 0.75 }}>LIÊN KẾT MỚI · {scopeText(fresh.scope).toUpperCase()}</Text>
+            <Text style={{ fontFamily: fonts.semi, fontSize: 10.5, letterSpacing: 1.4, color: colors.acInk, opacity: 0.75 }}>LIÊN KẾT MỚI · {scopeText(fresh.scope, raceName).toUpperCase()}</Text>
             <Text selectable style={{ fontFamily: fonts.display, fontSize: 19, lineHeight: 23, letterSpacing: -0.4, color: colors.acInk }}>{fresh.url}</Text>
             <Button title="Gửi liên kết" tone="inkOnAccent" height={48} onPress={() => void send(fresh.url)} />
             <Text style={{ fontFamily: fonts.body, fontSize: 12, lineHeight: 17, color: colors.acInk, opacity: 0.8 }}>Chỉ hiện một lần. Mất thì bấm "Tạo lại" ở dưới. Giữ ngón tay lên địa chỉ để sao chép.</Text>
@@ -170,7 +183,7 @@ export function ShareScreen({ onBack, onSignedOut, raceId: fromRace }: { onBack:
             return (
               <View key={l.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingLeft: 16, paddingRight: 14, borderRadius: 20, backgroundColor: colors.sf, borderWidth: 1, borderColor: colors.line, opacity: active ? 1 : 0.6 }}>
                 <View style={{ flex: 1, gap: 4 }}>
-                  <Text style={{ fontFamily: fonts.semi, fontSize: 14.5, color: colors.ink }}>{scopeText(l.scope)}</Text>
+                  <Text style={{ fontFamily: fonts.semi, fontSize: 14.5, color: colors.ink }} numberOfLines={1}>{scopeText(l.scope, raceName)}</Text>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     <Dot color={active ? colors.ok : colors.mut} size={6} />
                     <Text style={{ flexShrink: 1, fontFamily: fonts.body, fontSize: 12, color: colors.mut }}>
@@ -187,7 +200,11 @@ export function ShareScreen({ onBack, onSignedOut, raceId: fromRace }: { onBack:
                       <Text style={{ fontFamily: fonts.semi, fontSize: 12.5, color: colors.bad }}>Thu hồi</Text>
                     </Pressable>
                   </View>
-                ) : null}
+                ) : (
+                  <Pressable disabled={busy} onPress={() => remove(l)} accessibilityLabel="Xoá liên kết" style={({ pressed }) => ({ height: 34, paddingHorizontal: 11, borderRadius: 17, justifyContent: 'center', backgroundColor: pressed ? colors.badbg : 'transparent' })}>
+                    <Text style={{ fontFamily: fonts.semi, fontSize: 12.5, color: colors.bad }}>Xoá</Text>
+                  </Pressable>
+                )}
               </View>
             );
           })}

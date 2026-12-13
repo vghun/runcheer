@@ -1,7 +1,8 @@
 import { CHECKPOINT_TYPE_LABELS, DEFAULT_RACE_START_CONFIG } from '@runcheer/geo-core';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
-import { ApiError, updateRace, type RaceDetail } from '../api';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { ApiError, deleteRace, updateRace, type RaceDetail } from '../api';
+import { cancelReadyReminder } from '../notifications';
 import { ElevationBars } from '../elevation-profile';
 import { PickedSummary, pickGpx, type Picked } from '../gpx-pick';
 import { formatDay, formatTime, pickFromMs, startAt, startProblem, type StartPick } from '../race-time';
@@ -121,6 +122,35 @@ export function RaceDetailScreen({ raceId, onBack, onShare, onSignedOut }: { rac
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Same as the web: the race goes with its run (positions, pace), its links and messages. Not while it is running. */
+  function remove() {
+    if (!race) return;
+    if (race.status === 'LIVE') return Alert.alert('Race đang chạy', 'Kết thúc buổi chạy trước rồi mới xoá được race.');
+    if (armedHere) return Alert.alert('Máy đang "Sẵn sàng" cho race này', 'Huỷ chờ ở trang chủ trước rồi mới xoá race.');
+    const extra = race.status === 'FINISHED' ? ' Buổi chạy của race (vị trí, pace) cũng bị xoá.' : '';
+    Alert.alert(`Xoá race "${race.name}"?`, `Liên kết và lời nhắn của race sẽ bị xoá.${extra} Không khôi phục được.`, [
+      { text: 'Giữ lại', style: 'cancel' },
+      {
+        text: 'Xoá race',
+        style: 'destructive',
+        onPress: async () => {
+          setBusy(true);
+          setError(undefined);
+          try {
+            await deleteRace(race.id);
+            await cancelReadyReminder(race.id).catch(() => undefined);
+            await loadRaces().catch(() => undefined);
+            onBack();
+          } catch (e) {
+            if (e instanceof ApiError && e.status === 401) return onSignedOut?.();
+            setError(e instanceof Error ? e.message : 'Không xoá được. Cần mạng để xoá race.');
+            setBusy(false);
+          }
+        },
+      },
+    ]);
   }
 
   async function chooseGpx() {
@@ -247,7 +277,7 @@ export function RaceDetailScreen({ raceId, onBack, onShare, onSignedOut }: { rac
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text style={{ fontFamily: fonts.semi, fontSize: 15, color: colors.ink }}>Cổ động viên</Text>
                     <Text style={{ fontFamily: fonts.body, fontSize: 12.5, lineHeight: 17, color: colors.mut }}>
-                      {race.status === 'DRAFT' ? 'Race chưa có liên kết riêng (tạo trên web). Gửi liên kết chung cho người thân.' : 'Race đã có liên kết. Quản lý liên kết của bạn.'}
+                      {race.status === 'DRAFT' ? 'Tạo liên kết riêng cho race này: người thân gửi được lời nhắn hẹn trước.' : 'Race đã có liên kết. Quản lý liên kết của bạn.'}
                     </Text>
                   </View>
                   <Chevron color={colors.mut} />
@@ -289,6 +319,10 @@ export function RaceDetailScreen({ raceId, onBack, onShare, onSignedOut }: { rac
                 ) : null}
                 {error && editing === 'none' ? <Text style={s.err}>{error}</Text> : null}
               </View>
+
+              {race.status !== 'LIVE' ? (
+                <Button title="Xoá race" tone="soft" busy={busy && editing === 'none'} onPress={remove} style={{ marginTop: 4 }} />
+              ) : null}
             </>
           ) : null}
         </View>
