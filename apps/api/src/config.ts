@@ -35,13 +35,26 @@ export interface AppConfig {
   gmailAppPassword?: string;
 }
 
-const clean = (v: string | undefined) => (v && v.trim() ? v.trim() : undefined);
+/** Trimmed, without one pair of surrounding quotes (pasted from a .env file into a host's settings). */
+const clean = (v: string | undefined) => {
+  const t = v?.trim().replace(/^(["'])(.*)\1$/, '$2').trim();
+  return t ? t : undefined;
+};
+
+/** WEB_ORIGIN: comma-separated web addresses allowed to call the API (CORS). Quotes, spaces and a trailing "/" are dropped. */
+export function parseOrigins(raw: string | undefined): string[] {
+  const list = (clean(raw) ?? 'http://localhost:3000')
+    .split(',')
+    .map((o) => clean(o)?.replace(/\/+$/, ''))
+    .filter((o): o is string => !!o);
+  return list.length ? list : ['http://localhost:3000'];
+}
 
 export function readConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const config: AppConfig = {
     avatarBucket: clean(env['SUPABASE_AVATAR_BUCKET']) ?? 'avatars',
     voiceBucket: clean(env['SUPABASE_VOICE_BUCKET']) ?? 'voices',
-    webBaseUrl: clean(env['WEB_BASE_URL']) ?? 'http://localhost:3000',
+    webBaseUrl: clean(env['WEB_BASE_URL'])?.replace(/\/+$/, '') ?? 'http://localhost:3000',
   };
   const databaseUrl = clean(env['DATABASE_URL']);
   if (databaseUrl) config.databaseUrl = databaseUrl;

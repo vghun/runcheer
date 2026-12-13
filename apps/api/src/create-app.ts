@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module.js';
+import { parseOrigins } from './config.js';
 
 /**
  * Builds the Nest app with the settings both hosts share: a local/long-running server (`main.ts`) and the
@@ -16,6 +17,8 @@ export async function createApp(): Promise<NestExpressApplication> {
   app.useBodyParser('json', { limit: '4mb' });
   // Avatar upload sends raw bytes; a little above the 2 MB rule so the service gives the Vietnamese message.
   app.useBodyParser('raw', { type: 'application/octet-stream', limit: '3mb' });
-  app.enableCors({ origin: (process.env.WEB_ORIGIN ?? 'http://localhost:3000').split(','), methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'] });
+  const origins = parseOrigins(process.env.WEB_ORIGIN);
+  console.log(`[CORS] web được gọi API: ${origins.join(', ')}`);
+  app.enableCors({ origin: origins, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'] });
   return app;
 }
