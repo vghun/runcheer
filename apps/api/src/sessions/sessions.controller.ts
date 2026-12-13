@@ -21,6 +21,15 @@ export class SessionsController {
     return { sessions: await this.sessions.listForRunner(await requireAccountId(this.accounts, req)) };
   }
 
+  /** Own run only (another Runner's looks like a missing one): summary and progress samples. */
+  @Get(':id/result')
+  async result(@Req() req: Request, @Param('id') id: string, @Res({ passthrough: true }) res: Response) {
+    const result = await this.sessions.getResult(await requireAccountId(this.accounts, req), id);
+    if (!result.ok) return this.fail(res, result);
+    const { ok: _ok, ...rest } = result;
+    return rest;
+  }
+
   @Post()
   async start(@Req() req: Request, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
     return this.reply(res, await this.sessions.start(await requireAccountId(this.accounts, req), body, Date.now()));

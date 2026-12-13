@@ -114,6 +114,21 @@ async function authed<T>(path: string, init: { method: string; json?: unknown })
   return call<T>(await readServerUrl(), path, { ...init, token });
 }
 
+/** A run as the server lists it. */
+export interface SessionSummary {
+  id: string;
+  raceName?: string;
+  raceId?: string;
+  startedAt: number;
+  endedAt?: number;
+  status: 'LIVE' | 'ENDED';
+}
+
+export const listSessions = () => authed<{ sessions: SessionSummary[] }>('/sessions', { method: 'GET' });
+/** One own run with its progress samples; pace per km is worked out on the phone by geo-core (ESTIMATED). */
+export const getRunResult = (id: string) =>
+  authed<{ session: SessionSummary; routeName?: string; samples: Array<{ time: number; progressMeters: number }> }>(`/sessions/${encodeURIComponent(id)}/result`, { method: 'GET' });
+
 /** Profile (own account only: the server reads who from the token). */
 export const getMe = () => authed<{ profile: Profile }>('/me', { method: 'GET' });
 export const renameMe = (displayName: string) => authed<{ profile: Profile }>('/me', { method: 'PATCH', json: { displayName } });

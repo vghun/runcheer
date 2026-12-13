@@ -233,7 +233,20 @@ function Races({ onArmed, onCreate, onOpen, onSignedOut, onFree }: { onArmed: ()
   );
 }
 
-export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, onShare, onProfile, onSignedOut }: { displayName: string; onStarted: () => void; onCreateRace: () => void; onOpenRace: (raceId: string) => void; onShare: () => void; onProfile: () => void; onSignedOut: () => void }) {
+/** A shortcut on the home screen (history, training plan). */
+function Tile({ title, sub, onPress }: { title: string; sub: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ flex: 1, padding: 14, gap: 4, borderRadius: 20, backgroundColor: pressed ? colors.sf2 : colors.sf, borderWidth: 1, borderColor: colors.line })}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Text style={{ fontFamily: fonts.semi, fontSize: 15, color: colors.ink }}>{title}</Text>
+        <Chevron />
+      </View>
+      <Text style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.mut }}>{sub}</Text>
+    </Pressable>
+  );
+}
+
+export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, onShare, onProfile, onHistory, onSignedOut }: { displayName: string; onStarted: () => void; onCreateRace: () => void; onOpenRace: (raceId: string) => void; onShare: () => void; onProfile: () => void; onHistory: () => void; onSignedOut: () => void }) {
   const [picked, setPicked] = useState<Picked>({ kind: 'idle' });
   const [raceName, setRaceName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -318,6 +331,10 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
               <Dot color={colors.ink} size={4} />
             </View>
           </RoundButton>
+        </View>
+
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Tile title="Lịch sử race" sub="Kết quả, pace từng km" onPress={onHistory} />
         </View>
 
         <Races onArmed={onStarted} onCreate={onCreateRace} onOpen={onOpenRace} onSignedOut={onSignedOut} onFree={() => setSheet('free')} />

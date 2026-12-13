@@ -27,7 +27,7 @@ export function useRunner(): RunnerContext {
 }
 
 /** Page frame for signed-in screens. Without a valid sign-in it goes to /login. */
-export function RunnerShell({ children, active }: { children: ReactNode; active: 'runs' | 'new' | 'account' }) {
+export function RunnerShell({ children, active }: { children: ReactNode; active: 'runs' | 'new' | 'history' | 'training' | 'account' }) {
   const router = useRouter();
   const [token, setToken] = useState<string>();
   const [profile, setProfile] = useState<Profile>();
@@ -109,6 +109,7 @@ export function RunnerShell({ children, active }: { children: ReactNode; active:
             <>
               <Link href="/runs" className={active === 'runs' ? 'on' : ''}>Race của bạn</Link>
               <Link href="/runs/new" className={active === 'new' ? 'on' : ''}>Tạo race</Link>
+              <Link href="/history" className={active === 'history' ? 'on' : ''}>Lịch sử</Link>
               <Link href="/account" className={active === 'account' ? 'on' : ''}>Tài khoản</Link>
               <Link href="/">Xem tuyến</Link>
             </>

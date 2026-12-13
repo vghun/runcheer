@@ -272,3 +272,53 @@ a.rl-past-name:hover { color: var(--acTx); }
 .rd-msgs li.hidden p { text-decoration: line-through; }
 .rd-msg-note { margin: 12px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--mut); max-width: 70ch; }
 .rd-msgs audio { height: 36px; max-width: 100%; margin-top: 2px; }
+
+/* Race history (/history) and one run's result (/history/[id]). Figures are ESTIMATED (route matching). */
+.hs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.hs-row { display: grid; grid-template-columns: 120px 1fr auto; align-items: center; gap: 16px; padding: 16px 20px; border-radius: 22px; background: var(--sf); border: 1px solid var(--line); color: var(--ink); text-decoration: none; transition: transform .2s var(--ease), box-shadow .2s; }
+.hs-row:hover { transform: translateY(-2px); box-shadow: 0 14px 30px -22px rgba(0,0,0,.35); color: var(--ink); text-decoration: none; }
+.hs-row:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.hs-when { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.hs-when small { color: var(--mut); }
+.hs-name { font: 600 18px/1.2 var(--f-display); letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-nums { display: flex; gap: 18px; font-size: 13px; color: var(--mut); font-variant-numeric: tabular-nums; }
+.hs-nums b { font: 600 17px var(--f-display); color: var(--ink); }
+@media (max-width: 640px) {
+  .hs-row { grid-template-columns: 1fr; gap: 6px; padding: 14px 16px; }
+  .hs-when { flex-direction: row; gap: 8px; }
+  .hs-nums { gap: 14px; }
+}
+.hs-back { display: inline-block; margin-bottom: 14px; font-size: 14px; font-weight: 600; color: var(--acTx); text-decoration: none; }
+.hs-title { margin: 0; font: 600 clamp(32px, 6vw, 52px)/1 var(--f-display); letter-spacing: -.04em; }
+.hs-sub { margin: 10px 0 0; color: var(--mut); font-size: 14px; }
+.hs-stats { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 10px; margin-top: 22px; }
+.hs-stat { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; padding: 18px 20px; border-radius: 24px; background: var(--sf); border: 1px solid var(--line); }
+.hs-stat small { flex-basis: 100%; font-size: 12.5px; color: var(--mut); }
+.hs-stat b { font: 600 clamp(26px, 4vw, 36px)/1 var(--f-display); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.hs-stat em { font-style: normal; font-size: 13px; color: var(--mut); }
+.hs-stat-main { background: var(--blk); color: var(--onblk); border-color: var(--blk); }
+.hs-stat-main small, .hs-stat-main em { color: var(--blkmut); }
+@media (max-width: 640px) { .hs-stats { grid-template-columns: 1fr 1fr; } .hs-stat-main { grid-column: 1 / -1; } }
+.hs-chart { overflow-x: auto; padding: 18px 0 4px; -webkit-overflow-scrolling: touch; }
+.hs-chart svg { display: block; max-width: none; }
+.hs-bar { fill: var(--ink); }
+.hs-bar.fast { fill: var(--ac); stroke: var(--ink); stroke-width: 1.5; }
+.hs-bar.slow { fill: var(--bad); }
+.hs-bar.partial { opacity: .45; }
+.hs-chart-v { font: 600 11px var(--f-body); fill: var(--ink); font-variant-numeric: tabular-nums; }
+.hs-chart-x { font: 500 11px var(--f-body); fill: var(--mut); }
+.hs-key { display: inline-block; width: 10px; height: 10px; margin: 0 4px 0 8px; border-radius: 3px; vertical-align: -1px; }
+.hs-key:first-child { margin-left: 0; }
+.hs-key.fast { background: var(--ac); outline: 1.5px solid var(--ink); }
+.hs-key.slow { background: var(--bad); }
+.hs-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.hs-table th { padding: 10px 8px; text-align: left; font-size: 12px; font-weight: 500; color: var(--mut); border-bottom: 1px solid var(--line-strong); }
+.hs-table td { padding: 12px 8px; border-bottom: 1px solid var(--line); }
+.hs-table td b { font: 600 16px var(--f-display); }
+.hs-table tr.fast td:first-child { box-shadow: inset 4px 0 0 var(--ac); }
+.hs-table tr.slow td:first-child { box-shadow: inset 4px 0 0 var(--bad); }
+.hs-none { color: var(--mut); font-size: 13px; }
+.hs-badge { display: inline-block; margin-left: 8px; padding: 3px 8px; border-radius: 999px; background: var(--sf2); font-size: 11px; font-weight: 600; color: var(--mut); white-space: nowrap; }
+.hs-badge.fast { background: var(--ac); color: var(--acInk); }
+.hs-badge.slow { background: var(--badbg); color: var(--bad); }
+@media (max-width: 480px) { .hs-table th:nth-child(2), .hs-table td:nth-child(2) { display: none; } .hs-badge { margin: 4px 0 0; display: block; width: max-content; } }

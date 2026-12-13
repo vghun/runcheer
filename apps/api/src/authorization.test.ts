@@ -51,6 +51,8 @@ describe('authorization: Runner B cannot read, change or delete Runner A\'s data
     expect(await sessions.confirmCheckpoint('B', id, 'c1', {}, T0 + 2)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
     expect(await sessions.end('B', id, T0 + 3)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
     await sessions.end('A', id, T0 + 3);
+    expect(await sessions.getResult('B', id)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    expect(await sessions.getResult('A', id)).toMatchObject({ ok: true, session: { id, status: 'ENDED' }, samples: [] });
     expect(await sessions.deleteSession('B', id)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
     expect(await sessions.listForRunner('A')).toHaveLength(1);
   });

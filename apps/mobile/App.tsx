@@ -13,6 +13,7 @@ import { CreateRaceScreen } from './src/screens/create-race-screen';
 import { HomeScreen } from './src/screens/home-screen';
 import { RaceDetailScreen } from './src/screens/race-detail-screen';
 import { ForgotPasswordScreen } from './src/screens/forgot-password-screen';
+import { HistoryScreen } from './src/screens/history-screen';
 import { LoginScreen } from './src/screens/login-screen';
 import { ProfileScreen } from './src/screens/profile-screen';
 import { RegisterScreen } from './src/screens/register-screen';
@@ -27,6 +28,7 @@ type Screen =
   | { name: 'register'; verifyEmail?: string; serverUrl?: string }
   | { name: 'forgot'; serverUrl: string }
   | { name: 'profile'; displayName: string }
+  | { name: 'history'; displayName: string }
   | { name: 'home'; displayName: string }
   | { name: 'run'; displayName: string }
   | { name: 'newRace'; displayName: string }
@@ -92,6 +94,7 @@ export default function App() {
           onDone={() => setScreen({ name: 'login', notice: 'Đã đổi mật khẩu. Hãy đăng nhập bằng mật khẩu mới.' })}
         />
       ) : null}
+      {fontsReady && screen.name === 'history' ? <HistoryScreen onBack={() => toHomeScreen(screen.displayName)} onSignedOut={signOut} /> : null}
       {fontsReady && screen.name === 'profile' ? (
         <ProfileScreen
           onBack={() => toHomeScreen(screen.displayName)}
@@ -107,6 +110,7 @@ export default function App() {
           onOpenRace={(raceId) => setScreen({ name: 'race', raceId, displayName: screen.displayName })}
           onShare={() => setScreen({ name: 'share', back: 'home', displayName: screen.displayName })}
           onProfile={() => setScreen({ name: 'profile', displayName: screen.displayName })}
+          onHistory={() => setScreen({ name: 'history', displayName: screen.displayName })}
           onSignedOut={signOut}
         />
       ) : null}

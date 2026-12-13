@@ -3,7 +3,7 @@
 import { formatPace, type KmSplit } from '@runcheer/geo-core';
 
 /** 312 s -> "5:12". */
-function clock(seconds: number): string {
+export function clock(seconds: number): string {
   const total = Math.round(seconds);
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
