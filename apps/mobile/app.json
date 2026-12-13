@@ -11,7 +11,8 @@
       "bundleIdentifier": "com.ghun.runcheer.app",
       "infoPlist": {
         "UIBackgroundModes": [
-          "location"
+          "location",
+          "audio"
         ],
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
