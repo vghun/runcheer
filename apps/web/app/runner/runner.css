@@ -248,3 +248,14 @@ a.rl-past-name:hover { color: var(--acTx); }
 .au-panel .rn-err, .au-panel .rn-ok { margin: 0; border-left: 0; border-radius: 14px; font-size: 13.5px; }
 /* Phones: the photo is a band on top, the form under it. */
 @media (max-width: 919px) { .au-photo { min-height: 300px; } .au-claim { font-size: clamp(40px, 12vw, 56px); } }
+
+/* Race page: scheduled messages (FR-064) */
+.rd-msgs { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.rd-msgs li { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border-radius: 18px; background: var(--sf); box-shadow: 0 0 0 1px var(--line) inset; }
+.rd-msgs li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.rd-msgs p { margin: 0; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.rd-msgs small { font-size: 13px; color: var(--mut); }
+.rd-msgs small.bad { color: var(--bad); font-weight: 500; }
+.rd-msgs li.hidden { opacity: .55; }
+.rd-msgs li.hidden p { text-decoration: line-through; }
+.rd-msg-note { margin: 12px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--mut); max-width: 70ch; }

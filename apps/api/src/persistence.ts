@@ -4,6 +4,9 @@ import { SupabaseAvatarStorage } from './accounts/supabase-storage.js';
 import type { AccountRepository, AvatarStorage } from './accounts/types.js';
 import type { AppConfig } from './config.js';
 import { createPgDatabase } from './db/db.js';
+import { InMemoryMessageRepository } from './messages/in-memory.js';
+import { PgMessageRepository } from './messages/pg-repository.js';
+import type { MessageRepository } from './messages/types.js';
 import { InMemoryRaceRepository } from './races/in-memory.js';
 import { PgRaceRepository } from './races/pg-repository.js';
 import type { RaceRepository } from './races/types.js';
@@ -19,6 +22,7 @@ export interface Persistence {
   links: ShareLinkRepository;
   sessions: SessionRepository;
   races: RaceRepository;
+  messages: MessageRepository;
   avatars: AvatarStorage;
   /** Where data lives, for the start-up message. */
   description: string;
@@ -45,6 +49,7 @@ export async function createPersistence(config: AppConfig, log: (line: string) =
       links: new InMemoryShareLinkRepository(),
       sessions: new InMemorySessionRepository(),
       races: new InMemoryRaceRepository(),
+      messages: new InMemoryMessageRepository(),
       avatars,
       description,
       onModuleDestroy: async () => undefined,
@@ -66,6 +71,7 @@ export async function createPersistence(config: AppConfig, log: (line: string) =
     links: new PgShareLinkRepository(db),
     sessions: new PgSessionRepository(db),
     races: new PgRaceRepository(db),
+    messages: new PgMessageRepository(db),
     avatars,
     description,
     onModuleDestroy: () => db.close(),

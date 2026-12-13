@@ -2,6 +2,8 @@ import type { ShareLinksService } from '../share-links/index.js';
 import type { RaceRecord } from '../races/types.js';
 import { buildSnapshot, type SessionRecord, type SessionsService, type SpectatorSnapshotData } from '../sessions/index.js';
 
+export type SpectatorTarget = { ok: true; runnerId: string; race?: RaceRecord; session?: SessionRecord } | { ok: false; message: string };
+
 export type SpectatorResult = { ok: true; snapshot: SpectatorSnapshotData } | { ok: false; message: string };
 
 const NOT_ACCESSIBLE = 'Liên kết không còn hiệu lực hoặc không hợp lệ.';
@@ -22,22 +24,22 @@ export class SpectatorService {
     private readonly races?: { getRecord(raceId: string): Promise<RaceRecord | undefined> },
   ) {}
 
-  async snapshotForToken(token: string, now: number): Promise<SpectatorResult> {
-    const fail: SpectatorResult = { ok: false, message: NOT_ACCESSIBLE };
+  /**
+   * What a link opens: its Runner, the race (RACE links) and the run, checked with the share-link rules.
+   * A RACE link before the start has a race and no run. Used by the snapshot and by messages.
+   */
+  async resolveTarget(token: string, now: number): Promise<SpectatorTarget> {
+    const fail: SpectatorTarget = { ok: false, message: NOT_ACCESSIBLE };
     const resolved = await this.links.resolveToken(token, now);
     if (!resolved.ok) return fail;
 
-    // A race link: before the start, the race itself (route and scheduled time, no progress); after, its run.
     let race: RaceRecord | undefined;
     let session: SessionRecord | undefined;
     if (resolved.link.scope.kind === 'RACE') {
       race = await this.races?.getRecord(resolved.link.scope.raceId);
       if (!race || race.runnerId !== resolved.runnerId) return fail;
       session = await this.sessions.findByRace(race.runnerId, race.id);
-      if (!session) {
-        const name = await this.runnerName(race.runnerId);
-        return name ? { ok: true, snapshot: scheduledSnapshot(race, name, now) } : fail;
-      }
+      if (!session) return { ok: true, runnerId: race.runnerId, race };
     } else {
       session =
         resolved.link.scope.kind === 'SESSION'
@@ -49,10 +51,18 @@ export class SpectatorService {
     // Ownership and the 24 h expiry after the session ended are checked by the share-link rules.
     const access = await this.links.resolveForSession(token, session.id, now);
     if (!access.ok) return fail;
+    return { ok: true, runnerId: session.runnerId, session, ...(race ? { race } : {}) };
+  }
 
-    const name = await this.runnerName(session.runnerId);
+  async snapshotForToken(token: string, now: number): Promise<SpectatorResult> {
+    const fail: SpectatorResult = { ok: false, message: NOT_ACCESSIBLE };
+    const target = await this.resolveTarget(token, now);
+    if (!target.ok) return fail;
+    const name = await this.runnerName(target.runnerId);
     if (!name) return fail;
-    return { ok: true, snapshot: buildSnapshot(session, name, race?.scheduledStartAt) };
+    // A race link before the start: the race itself (route and scheduled time, no progress).
+    if (!target.session) return target.race ? { ok: true, snapshot: scheduledSnapshot(target.race, name, now) } : fail;
+    return { ok: true, snapshot: buildSnapshot(target.session, name, target.race?.scheduledStartAt) };
   }
 }
 

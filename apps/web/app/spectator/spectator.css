@@ -133,6 +133,35 @@
 .sp-cheer p { margin: 10px 0 0; font-size: 14.5px; line-height: 1.55; color: var(--mut); text-wrap: pretty; }
 .sp-saved { margin: 10px 0 0; font-size: 13px; color: var(--ok); }
 
+/* Messages (FR-064/066): form on the right, the spectator's own messages under both columns. */
+.sp-cheer-msg { align-items: start; }
+.sp-msg-form { display: grid; gap: 4px; }
+.sp-msg-form label { margin-top: 12px; }
+.sp-msg-form label:first-child { margin-top: 0; }
+.sp-textarea { min-height: 96px; padding: 14px 16px; resize: vertical; line-height: 1.5; }
+.sp-count { justify-self: end; font-size: 12px; color: var(--mut); font-variant-numeric: tabular-nums; }
+.sp-msg-form select.sp-input { appearance: none; -webkit-appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--ink) 50%), linear-gradient(135deg, var(--ink) 50%, transparent 50%); background-position: calc(100% - 20px) 50%, calc(100% - 15px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 36px; }
+.sp-seg { display: flex; flex-wrap: wrap; gap: 6px; padding: 5px; border-radius: 18px; background: var(--sf2); margin-bottom: 8px; }
+.sp-seg button { flex: 1 1 auto; min-height: 42px; padding: 0 14px; border: 0; border-radius: 13px; background: transparent; color: var(--ink); font: 500 14px/1.2 var(--f-body); cursor: pointer; }
+.sp-seg button.on { background: var(--ink); color: var(--bg); }
+.sp-seg button:disabled { opacity: .4; cursor: default; }
+.sp-seg button:focus-visible, .sp-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.sp-unit { font-size: 14px; color: var(--mut); }
+.sp-err { margin: 10px 0 0; font-size: 13.5px; color: var(--bad); }
+.sp-cheer p.sp-err { color: var(--bad); }
+.sp-cheer p.sp-saved { color: var(--ok); }
+.sp-form .sp-btn.ghost { background: var(--sf2); color: var(--ink); }
+.sp-mine { grid-column: 1 / -1; padding-top: 22px; border-top: 1px solid var(--line); }
+.sp-mine h3 { margin: 0 0 12px; font: 600 18px/1.2 var(--f-display); letter-spacing: -.02em; }
+.sp-mine ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.sp-mine li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; padding: 14px 16px; border-radius: 18px; background: var(--bg); box-shadow: 0 0 0 1px var(--line) inset; }
+.sp-mine li.editing { box-shadow: 0 0 0 2px var(--ink) inset; }
+.sp-cheer .sp-mine-text { margin: 0; color: var(--ink); font-size: 15px; overflow-wrap: anywhere; }
+.sp-mine small { grid-column: 1; font-size: 12.5px; color: var(--mut); }
+.sp-mine-act { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 6px; }
+.sp-link { min-height: 36px; padding: 0 12px; border: 0; border-radius: 11px; background: var(--sf2); color: var(--ink); font: 500 13.5px/1 var(--f-body); cursor: pointer; }
+.sp-link.bad { color: var(--bad); }
+
 /* ---- Forms and buttons ---- */
 .sp-form label { display: block; margin: 0 0 7px; font-size: 13px; font-weight: 500; color: var(--mut); }
 .sp-inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

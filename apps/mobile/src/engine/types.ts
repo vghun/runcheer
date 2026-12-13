@@ -1,4 +1,4 @@
-import type { Checkpoint, StartWatchDetail, StartWatchState, StartWatchStatus, TrackerState, UpdatePayload } from '@runcheer/geo-core';
+import type { Checkpoint, Delivery, DeliveryOutcome, MessageTrigger, ScheduledMessage, StartWatchDetail, StartWatchState, StartWatchStatus, TrackerState, UpdatePayload } from '@runcheer/geo-core';
 
 /** What never changes during a run. Saved once when the run starts. */
 export interface RunInfo {
@@ -44,6 +44,53 @@ export interface StartOp {
   startedBy: StartedBy;
 }
 
+/** A spectator's message as the server sends it to the Runner (GET /races/:id/messages, /sessions/:id/messages). */
+export interface RemoteMessage {
+  id: string;
+  kind: 'SCHEDULED' | 'INSTANT';
+  text: string;
+  authorName?: string;
+  trigger?: MessageTrigger;
+  hidden: boolean;
+  createdAt: number;
+}
+
+/** A message that was shown (or put in the inbox) during this run: what the run screen lists. */
+export interface FeedItem {
+  id: string;
+  kind: 'SCHEDULED' | 'INSTANT';
+  text: string;
+  authorName?: string;
+  outcome: DeliveryOutcome;
+  /** Epoch ms it was shown or put in the inbox. */
+  at: number;
+  /** Scheduled messages: the mark in words ("Tại km 7"). */
+  mark?: string;
+}
+
+/**
+ * Spectators' messages for this run (FR-064 to FR-066), text only: shown on screen and as a local notification,
+ * never read aloud. Scheduled ones are downloaded before the start, so they show without a network.
+ */
+export interface RunMessages {
+  /** Downloaded scheduled messages, hidden ones left out. */
+  scheduled: ScheduledMessage[];
+  /** When the scheduled list was last downloaded (epoch ms). Undefined: never downloaded on this phone. */
+  syncedAt?: number;
+  /** Why the last download failed. Cleared by the next success. */
+  syncProblem?: string;
+  /** Decided this run, by message id: never shown twice (CLAUDE.md rule 5). */
+  delivered: Record<string, Delivery>;
+  /** Shown or inboxed, oldest first. */
+  feed: FeedItem[];
+  /** createdAt of the newest instant message fetched: the next fetch asks only for newer ones. */
+  instantAfter?: number;
+  /** Last time instant messages were asked for. */
+  instantCheckedAt?: number;
+  /** "Tắt thông báo lời nhắn": still listed on screen, no notification. */
+  muted?: boolean;
+}
+
 /** What changes during a run: plain data, saved after every batch of fixes so nothing is lost if the app is killed. */
 export interface RunState {
   /**
@@ -71,6 +118,7 @@ export interface RunState {
   confirmed?: Record<string, number>;
   /** Confirmations and undos not yet accepted by the server, oldest first. Sent before progress samples. */
   checkpointOps?: CheckpointOp[];
+  messages?: RunMessages;
   /** The Runner pressed "kết thúc": no more fixes are processed. */
   stoppedAt?: number;
   /** The server confirmed the end of the session. */
@@ -106,12 +154,20 @@ export interface Uploader {
   endSession(info: Pick<RunInfo, 'sessionId' | 'serverUrl'>): Promise<UploadOutcome>;
   /** FR-063: the race becomes this run (`info.sessionId`). Sending it again is safe. */
   startRace(info: Pick<RunInfo, 'sessionId' | 'serverUrl'> & { raceId: string }, op: StartOp): Promise<UploadOutcome>;
+  /** Every scheduled message of the race (hidden ones flagged). */
+  fetchRaceMessages(info: Pick<RunInfo, 'serverUrl'> & { raceId: string }): Promise<FetchOutcome>;
+  /** Instant messages of the run newer than `after` (hidden ones left out by the server). */
+  fetchInstantMessages(info: Pick<RunInfo, 'sessionId' | 'serverUrl'>, after: number | undefined): Promise<FetchOutcome>;
 }
+
+export type FetchOutcome = { kind: 'OK'; messages: RemoteMessage[] } | Exclude<UploadOutcome, { kind: 'OK' }>;
 
 /** Local notifications (shown on an Apple Watch too while the iPhone is locked). */
 export interface Notifier {
   raceStarted(startedAt: number, raceName: string | undefined): Promise<void>;
   manualStartReminder(raceName: string | undefined): Promise<void>;
+  /** A spectator's message, as text (never read aloud). */
+  message(item: FeedItem): Promise<void>;
 }
 
 export interface EngineDeps {

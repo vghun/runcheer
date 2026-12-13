@@ -1,13 +1,41 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { analyzeStoredRoute, canArm, type AnalyzedRoute, type RouteStats } from '@runcheer/geo-core';
-import { getRace, listRaces, type RaceDetail, type RaceSummary } from './api';
+import { getRace, listRaceMessages, listRaces, type RaceDetail, type RaceSummary } from './api';
+import { toScheduled } from './engine/messages';
 import { armedRunState } from './engine/run-engine';
-import type { RunInfo } from './engine/types';
+import type { RemoteMessage, RunInfo } from './engine/types';
 import { scheduleReadyReminder } from './notifications';
 import { readServerUrl, saveNewRun } from './storage';
 
 const CACHE_PREFIX = 'runcheer.race.';
 const LIST_KEY = 'runcheer.races';
+const MESSAGES_PREFIX = 'runcheer.raceMessages.';
+
+/** The race's scheduled messages as last downloaded, hidden ones included (the Runner reviews them). */
+export interface RaceMessages {
+  messages: RemoteMessage[];
+  /** Epoch ms of the download. */
+  at: number;
+}
+
+/** Downloads the race's messages and keeps a copy on the phone. Falls back to the copy when offline. */
+export async function raceMessages(raceId: string): Promise<RaceMessages & { offline: boolean }> {
+  try {
+    const { messages } = await listRaceMessages(raceId);
+    const saved: RaceMessages = { messages, at: Date.now() };
+    await AsyncStorage.setItem(MESSAGES_PREFIX + raceId, JSON.stringify(saved));
+    return { ...saved, offline: false };
+  } catch (e) {
+    const raw = await AsyncStorage.getItem(MESSAGES_PREFIX + raceId);
+    if (raw) return { ...(JSON.parse(raw) as RaceMessages), offline: true };
+    throw e;
+  }
+}
+
+async function cachedRaceMessages(raceId: string): Promise<RaceMessages | undefined> {
+  const raw = await AsyncStorage.getItem(MESSAGES_PREFIX + raceId);
+  return raw ? (JSON.parse(raw) as RaceMessages) : undefined;
+}
 
 export interface RaceList {
   races: RaceSummary[];
@@ -28,6 +56,7 @@ export async function loadRaces(): Promise<RaceList> {
         const { race } = await getRace(r.id);
         await AsyncStorage.setItem(CACHE_PREFIX + r.id, JSON.stringify(race));
         await scheduleReadyReminder(race).catch(() => undefined);
+        await raceMessages(r.id).catch(() => undefined); // so "Sẵn sàng" has them even with no network
       } catch {
         /* keep the earlier copy */
       }
@@ -74,8 +103,12 @@ export function analyzeRaceRoute(race: RaceDetail): { analyzed: AnalyzedRoute; s
   return { analyzed: route, stats };
 }
 
-/** "Sẵn sàng": save the race as an armed run on the phone. The caller then starts GPS. */
+/**
+ * "Sẵn sàng": save the race as an armed run on the phone, with the spectators' messages (FR-064: downloaded before
+ * the start; the copy from the last download if there is no network). The caller then starts GPS.
+ */
 export async function armRace(race: RaceDetail, now = Date.now()): Promise<RunInfo> {
+  const downloaded = await raceMessages(race.id).catch(() => cachedRaceMessages(race.id));
   const { analyzed } = analyzeRaceRoute(race);
   const info: RunInfo = {
     sessionId: newRunId(),
@@ -90,6 +123,14 @@ export async function armRace(race: RaceDetail, now = Date.now()): Promise<RunIn
     },
     checkpoints: race.checkpoints,
   };
-  await saveNewRun(info, armedRunState());
+  await saveNewRun(
+    info,
+    armedRunState({
+      scheduled: downloaded ? toScheduled(downloaded.messages) : [],
+      ...(downloaded ? { syncedAt: downloaded.at } : { syncProblem: 'Chưa tải được lời nhắn. Cần mạng trước giờ xuất phát.' }),
+      delivered: {},
+      feed: [],
+    }),
+  );
   return info;
 }

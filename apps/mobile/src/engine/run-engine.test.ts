@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { analyzeRoute, parseGpx, pointAtDistance, type GpsFix, type UpdatePayload } from '@runcheer/geo-core';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { armedRunState, finishRun, flush, newRunState, processFixes, setCheckpointConfirmed, startNow } from './run-engine';
-import type { EngineDeps, Notifier, RunInfo, RunState, RunStore, StartOp, UploadOutcome, Uploader } from './types';
+import { armedRunState, finishRun, flush, newRunState, processFixes, setCheckpointConfirmed, setMessagesMuted, startNow } from './run-engine';
+import type { EngineDeps, FeedItem, FetchOutcome, Notifier, RemoteMessage, RunInfo, RunState, RunStore, StartOp, UploadOutcome, Uploader } from './types';
 
 const parsed = parseGpx(new Uint8Array(readFileSync(resolve(process.cwd(), '../../packages/geo-core/fixtures/hbs_suoi_da_nam_ho_la_ban.gpx'))));
 if (!parsed.ok) throw new Error('fixture rejected');
@@ -77,6 +77,19 @@ class FakeServer implements Uploader {
     if (step === 'rejected') return { kind: 'REJECTED', message: 'Race đã bắt đầu trên một thiết bị khác.' };
     this.starts.push(op);
     return { kind: 'OK' };
+  }
+  /** Spectators' messages held by the fake server. `messagesOffline`: the next message fetches fail. */
+  raceMessages: RemoteMessage[] = [];
+  instant: RemoteMessage[] = [];
+  messagesOffline = false;
+  instantAsks: Array<number | undefined> = [];
+  async fetchRaceMessages(): Promise<FetchOutcome> {
+    return this.messagesOffline ? { kind: 'OFFLINE' } : { kind: 'OK', messages: structuredClone(this.raceMessages) };
+  }
+  async fetchInstantMessages(_i: unknown, after: number | undefined): Promise<FetchOutcome> {
+    this.instantAsks.push(after);
+    if (this.messagesOffline) return { kind: 'OFFLINE' };
+    return { kind: 'OK', messages: this.instant.filter((m) => !m.hidden && (after === undefined || m.createdAt > after)) };
   }
   async endSession(): Promise<UploadOutcome> {
     this.ends++;
@@ -222,6 +235,8 @@ describe('phone run engine', () => {
       confirmCheckpoint: async () => ({ kind: 'OK' }),
       endSession: async () => ({ kind: 'OK' }),
       startRace: async () => ({ kind: 'OK' }),
+      fetchRaceMessages: async () => ({ kind: 'OK', messages: [] }),
+      fetchInstantMessages: async () => ({ kind: 'OK', messages: [] }),
     };
     await expect(processFixes({ store, uploader: crashing }, fixes(0, 30), T0 + 31_000)).rejects.toThrow('app killed');
     expect(store.state!.tracker.pending).toHaveLength(7);
@@ -316,6 +331,7 @@ describe('FR-063 race on the phone: "Sẵn sàng" and auto start', () => {
     reminders = 0;
     async raceStarted(at: number) { this.started.push(at); }
     async manualStartReminder() { this.reminders++; }
+    async message() {}
   }
   let notes: Notes;
 
@@ -403,3 +419,86 @@ describe('FR-063 race on the phone: "Sẵn sàng" and auto start', () => {
   });
 });
 
+
+describe('FR-064 to FR-066 spectators\' messages on the phone (text, no voice)', () => {
+  const GUN = T0;
+  const scheduled = (id: string, trigger: RemoteMessage['trigger'], extra: Partial<RemoteMessage> = {}): RemoteMessage => ({ id, kind: 'SCHEDULED', text: `lời ${id}`, trigger, hidden: false, createdAt: T0 - 86_400_000, ...extra });
+  class Notes implements Notifier {
+    shown: FeedItem[] = [];
+    async raceStarted() {}
+    async manualStartReminder() {}
+    async message(item: FeedItem) { this.shown.push(item); }
+  }
+  let notes: Notes;
+
+  beforeEach(() => {
+    notes = new Notes();
+    store.info = { ...info, race: { id: 'race1', scheduledStartAt: GUN } };
+    store.state = armedRunState();
+    deps = { store, uploader: server, notifier: notes };
+    server.raceMessages = [
+      scheduled('km0.1', { kind: 'KM', meters: 100 }),
+      scheduled('cp1', { kind: 'CHECKPOINT', checkpointId: 'c1' }),
+      scheduled('hid', { kind: 'KM', meters: 50 }, { hidden: true }),
+      scheduled('t1', { kind: 'ELAPSED', ms: 60_000 }),
+    ];
+  });
+
+  it('downloads scheduled messages while "Sẵn sàng" (hidden ones left out), then shows them offline at the marks, once', async () => {
+    const armed = (await flush(deps, GUN - 60_000))!;
+    expect(armed.messages?.scheduled.map((m) => m.id)).toEqual(['km0.1', 'cp1', 't1']);
+    expect(armed.messages?.syncedAt).toBe(GUN - 60_000);
+    await startNow(deps, GUN);
+
+    server.messagesOffline = true; // no network from here on: the marks still work
+    const s1 = (await processFixes(deps, fixes(0, 40), GUN + 41_000))!; // ~120 m
+    expect(notes.shown.map((x) => [x.id, x.outcome, x.mark])).toEqual([['km0.1', 'SHOW', 'Tại km 0,1']]);
+    const s2 = (await processFixes(deps, fixes(41, 80), GUN + 81_000))!; // ~240 m, 81 s
+    expect(notes.shown.map((x) => x.id)).toEqual(['km0.1', 't1']);
+    expect(s2.messages?.feed.map((x) => x.id)).toEqual(['km0.1', 't1']);
+    expect(s1.messages?.syncProblem).toBeUndefined();
+    const s3 = (await flush(deps, GUN + 6 * 60_000))!;
+    expect(s3.messages?.syncProblem).toBeDefined(); // the 5-minute refresh failed: noted, the downloaded list stays
+    expect(s3.messages?.scheduled).toHaveLength(3);
+    expect(notes.shown).toHaveLength(2); // never twice
+  });
+
+  it('a jump past a mark by more than 2 km goes to the inbox, not on screen', async () => {
+    await flush(deps, GUN - 60_000);
+    await startNow(deps, GUN);
+    server.raceMessages = [];
+    const st = (await processFixes(deps, fixes(0, 400, 7), GUN + 401_000))!; // one batch ending ~2.8 km: c1 at 1 km is 1.8 km late
+    const byId = Object.fromEntries((st.messages?.feed ?? []).map((x) => [x.id, x.outcome]));
+    expect(byId['cp1']).toBe('SHOW_LATE');
+    expect(byId['km0.1']).toBe('INBOX');
+    expect(notes.shown.map((x) => x.id)).not.toContain('km0.1');
+  });
+
+  it('instant messages: fetched after the start is accepted, newest 3 shown, old ones to the inbox, cursor moves on', async () => {
+    store.state = newRunState();
+    store.info = info; // a free run
+    server.instant = [1, 2, 3, 4].map((i) => ({ id: `i${i}`, kind: 'INSTANT', text: `cố lên ${i}`, hidden: false, createdAt: T0 + i * 1000 }));
+    server.instant.push({ id: 'old', kind: 'INSTANT', text: 'cũ', hidden: false, createdAt: T0 - 10 * 60_000 });
+    const st = (await flush(deps, T0 + 10_000))!;
+    expect(notes.shown.map((x) => x.id)).toEqual(['i2', 'i3', 'i4']);
+    expect(Object.fromEntries(st.messages!.feed.map((x) => [x.id, x.outcome]))).toMatchObject({ i1: 'INBOX', old: 'INBOX' });
+    expect(st.messages?.instantAfter).toBe(T0 + 4000);
+
+    await flush(deps, T0 + 15_000); // under 10 s: not asked again
+    expect(server.instantAsks).toEqual([undefined]);
+    server.instant.push({ id: 'i5', kind: 'INSTANT', text: 'nữa', hidden: false, createdAt: T0 + 18_000 });
+    await setMessagesMuted(deps, true);
+    const later = (await flush(deps, T0 + 21_000))!;
+    expect(server.instantAsks).toEqual([undefined, T0 + 4000]);
+    expect(later.messages?.feed.at(-1)).toMatchObject({ id: 'i5', outcome: 'SHOW' });
+    expect(notes.shown).toHaveLength(3); // muted: listed, no notification
+  });
+
+  it('no instant fetch before the race start reaches the server', async () => {
+    await flush(deps, GUN - 60_000);
+    server.startScript = ['offline', 'offline'];
+    await startNow(deps, GUN);
+    await flush(deps, GUN + 20_000);
+    expect(server.instantAsks).toEqual([]);
+  });
+});

@@ -1,5 +1,6 @@
 import { buildUpdate, createStartWatch, createTracker, markSent, needsManualStartReminder, trackFix, watchFix, type GpsFix } from '@runcheer/geo-core';
-import type { CheckpointOp, EngineDeps, RunInfo, RunState, StartedBy, UploadOutcome, UploadProblem } from './types';
+import { decideScheduled, emptyMessages, notifyMessages, syncMessages } from './messages';
+import type { CheckpointOp, EngineDeps, FeedItem, RunInfo, RunMessages, RunState, StartedBy, UploadOutcome, UploadProblem } from './types';
 import { initialRunState } from './types';
 
 export { initialRunState };
@@ -26,8 +27,8 @@ export function newRunState(): RunState {
 }
 
 /** Fresh state for a race after "Sẵn sàng": GPS on, waiting for the start (FR-063). */
-export function armedRunState(): RunState {
-  return { ...initialRunState(createTracker()), phase: 'ARMED', startWatch: createStartWatch() };
+export function armedRunState(messages?: RunMessages): RunState {
+  return { ...initialRunState(createTracker()), phase: 'ARMED', startWatch: createStartWatch(), ...(messages ? { messages } : {}) };
 }
 
 /** The race goes live: from now on fixes feed the tracker and the start is queued for the server. */
@@ -149,11 +150,13 @@ export function processFixes(deps: EngineDeps, fixes: readonly GpsFix[], now: nu
     let tracker = state.tracker;
     for (const fix of sorted) tracker = trackFix(info.route.points, tracker, fix).state;
     state = await remindIfNeeded(deps, info, { ...state, tracker }, now);
+    const due = decideScheduled(info, state, now);
+    state = due.state;
     await deps.store.saveState(state); // before the network: a crash during upload loses nothing
     if (justStarted !== undefined) await deps.notifier?.raceStarted(justStarted, info.raceName).catch(() => undefined);
+    await notifyMessages(deps, state, due.show);
     state = await upload(deps, info, state, now);
-    await deps.store.saveState(state);
-    return state;
+    return afterUpload(deps, info, state, now);
   });
 }
 
@@ -163,11 +166,34 @@ export function flush(deps: EngineDeps, now: number): Promise<RunState | undefin
     const info = await deps.store.loadInfo();
     const saved = await deps.store.loadState();
     if (!info || !saved) return undefined;
-    const state = await upload(deps, info, await remindIfNeeded(deps, info, saved, now), now);
+    const due = decideScheduled(info, await remindIfNeeded(deps, info, saved, now), now);
+    await deps.store.saveState(due.state);
+    await notifyMessages(deps, due.state, due.show);
+    const state = await upload(deps, info, due.state, now);
+    return afterUpload(deps, info, state, now);
+  });
+}
+
+/** After the uploads: messages from the server, then save, then notify. */
+async function afterUpload(deps: EngineDeps, info: RunInfo, uploaded: RunState, now: number): Promise<RunState> {
+  const synced = await syncMessages(deps, info, uploaded, now);
+  await deps.store.saveState(synced.state);
+  await notifyMessages(deps, synced.state, synced.show);
+  return synced.state;
+}
+
+/** "Tắt / bật thông báo lời nhắn": messages still show on the run screen, without a notification. */
+export function setMessagesMuted(deps: EngineDeps, muted: boolean): Promise<RunState | undefined> {
+  return serialize(async () => {
+    const saved = await deps.store.loadState();
+    if (!saved) return undefined;
+    const state: RunState = { ...saved, messages: { ...(saved.messages ?? emptyMessages()), muted } };
     await deps.store.saveState(state);
     return state;
   });
 }
+
+export type { FeedItem };
 
 /** The Runner taps "Bắt đầu ngay" while "Sẵn sàng": the race starts now (MANUAL). Nothing happens if already live. */
 export function startNow(deps: EngineDeps, now: number): Promise<RunState | undefined> {

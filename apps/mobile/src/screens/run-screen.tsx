@@ -3,7 +3,8 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Animated, Easing, Pressable, ScrollView, Text, View } from 'react-native';
 import { httpUploader } from '../api';
-import { finishRun, flush, setCheckpointConfirmed, startNow } from '../engine/run-engine';
+import { finishRun, flush, setCheckpointConfirmed, setMessagesMuted, startNow } from '../engine/run-engine';
+import { downloadedText, MessagesPanel } from '../messages-panel';
 import { localNotifier } from '../notifications';
 import type { RunInfo, RunState } from '../engine/types';
 import { isTracking, stopTracking } from '../location';
@@ -243,6 +244,7 @@ export function RunScreen({ onClosed, onShare, onSignedOut }: { onClosed: () => 
             <CheckRow first done={watch?.lastAtLineTime !== undefined} label="Ở vạch xuất phát" value={watch?.lastAtLineTime !== undefined ? `lúc ${hhmm(watch.lastAtLineTime)}` : 'chưa thấy'} />
             <CheckRow done={now >= autoFrom} label="Tới giờ tự bắt đầu" value={`từ ${hhmm(autoFrom)}`} />
             <CheckRow done={tracking} bad={!tracking} label="Ghi vị trí ở nền" value={tracking ? 'đang bật' : 'không ghi!'} />
+            <CheckRow done={downloadedText(state.messages).done} bad={!downloadedText(state.messages).done} label="Lời nhắn đã tải" value={downloadedText(state.messages).value} />
             {check ? (
               <Pressable onPress={() => setSheet('why')} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 13, paddingHorizontal: 16, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)', backgroundColor: pressed ? 'rgba(255,255,255,0.05)' : 'transparent' })}>
                 <Text style={{ fontFamily: fonts.semi, fontSize: 13.5, color: colors.ac }}>Vì sao chưa bắt đầu?</Text>
@@ -260,6 +262,7 @@ export function RunScreen({ onClosed, onShare, onSignedOut }: { onClosed: () => 
             </Text>
           </View>
           {message ? <Text style={[s.warn, { marginTop: 0 }]}>{message}</Text> : null}
+          {state.messages?.syncProblem ? <Text style={{ fontFamily: fonts.body, fontSize: 12.5, lineHeight: 19, color: colors.blkmut, paddingHorizontal: 4 }}>{state.messages.syncProblem}</Text> : null}
 
           <View style={{ gap: 8, marginTop: 4 }}>
             <Button title="Bắt đầu ngay" disabled={busy} onPress={confirmStartNow} />
@@ -379,6 +382,11 @@ export function RunScreen({ onClosed, onShare, onSignedOut }: { onClosed: () => 
             </View>
           ))}
         </Pressable>
+
+        <MessagesPanel
+          messages={state.messages}
+          onToggleMute={(muted) => void (async () => { await setMessagesMuted(deps, muted); await reload(); })()}
+        />
 
         {views.length > 0 ? (
           <View style={{ gap: 8, marginTop: 6 }}>

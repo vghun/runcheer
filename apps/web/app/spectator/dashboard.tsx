@@ -2,7 +2,7 @@
 
 import './spectator.css';
 import { CHECKPOINT_TYPE_LABELS, formatPace, type SpectatorView } from '@runcheer/geo-core';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { SectionHead, SiteFooter, SiteNav } from '../chrome';
 import { formatKm, formatMeters } from '../format';
 import { MapSwitch, type MapMode } from '../map-switch';
@@ -81,7 +81,8 @@ function Figure({ label, value, unit, source }: { label: string; value?: string;
   );
 }
 
-export function SpectatorDashboard({ view, embedded = false }: { view: SpectatorView; embedded?: boolean }) {
+/** `cheer`: the message box of a real share link; without it (replay tool) only the name form shows. */
+export function SpectatorDashboard({ view, embedded = false, cheer }: { view: SpectatorView; embedded?: boolean; cheer?: ReactNode }) {
   const [hover, setHover] = useState<number | null>(null);
   const [mapMode, setMapMode] = useState<MapMode>('2d');
   const [profileOpen, setProfileOpen] = useState(true);
@@ -268,14 +269,16 @@ export function SpectatorDashboard({ view, embedded = false }: { view: Spectator
       </section>
 
       <section className="sp-wrap sp-section">
-        <div className="sp-cheer">
-          <div>
-            <span className="eyebrow">Gửi tới Runner</span>
-            <h2 className="sp-h2" style={{ marginTop: 10 }}>Cổ vũ</h2>
-            <p>Tên này giúp Runner biết ai gửi lời cổ vũ. Gửi lời cổ vũ và nhắc nhở sẽ có ở bản sau.</p>
+        {cheer ?? (
+          <div className="sp-cheer">
+            <div>
+              <span className="eyebrow">Gửi tới Runner</span>
+              <h2 className="sp-h2" style={{ marginTop: 10 }}>Cổ vũ</h2>
+              <p>Tên này giúp Runner biết ai gửi lời nhắn. Gửi lời nhắn được từ liên kết Runner chia sẻ.</p>
+            </div>
+            <DisplayNameForm />
           </div>
-          <DisplayNameForm />
-        </div>
+        )}
       </section>
 
       {embedded ? null : <SiteFooter map note={'"Đã qua" chỉ hiện khi Runner xác nhận; còn lại là "ước tính đã qua".'} />}

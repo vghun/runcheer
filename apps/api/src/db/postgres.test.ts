@@ -11,6 +11,8 @@ import { SessionsCleaner, SessionsService } from '../sessions/index.js';
 import { PgSessionRepository } from '../sessions/pg-repository.js';
 import { ShareLinksService } from '../share-links/index.js';
 import { PgShareLinkRepository } from '../share-links/pg-repository.js';
+import { MessagesService } from '../messages/messages.service.js';
+import { PgMessageRepository } from '../messages/pg-repository.js';
 import { RacesCleaner, RacesService } from '../races/index.js';
 import { PgRaceRepository } from '../races/pg-repository.js';
 import { SpectatorService } from '../spectator/spectator.service.js';
@@ -62,7 +64,8 @@ function boot(avatars = new InMemoryAvatarStorage(), mailer = new OutboxMailer()
     },
     races,
   );
-  return { sessions, links, races, accounts, spectator, avatars, mailer };
+  const messages = new MessagesService(new PgMessageRepository(db), (t, n) => spectator.resolveTarget(t, n), races, sessions, randomUUID);
+  return { sessions, links, races, accounts, spectator, avatars, mailer, messages };
 }
 
 beforeEach(async () => {
@@ -76,7 +79,7 @@ const count = async (table: string) => Number((await db.query<{ n: string | numb
 describe('database: schema and migrations', () => {
   it('applies each migration once', async () => {
     expect(await runMigrations(db)).toEqual([]);
-    expect(await count('schema_migrations')).toBe(2);
+    expect(await count('schema_migrations')).toBe(3);
   });
 
   it('turns row level security on for every table, so the public Supabase key reads nothing', async () => {
@@ -84,7 +87,7 @@ describe('database: schema and migrations', () => {
       `select c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
        where n.nspname = 'public' and c.relkind = 'r' and c.relname <> 'schema_migrations'`,
     );
-    expect(rows.map((r) => r.relname).sort()).toEqual(['accounts', 'auth_sessions', 'password_resets', 'races', 'run_sessions', 'session_samples', 'share_links']);
+    expect(rows.map((r) => r.relname).sort()).toEqual(['accounts', 'auth_sessions', 'messages', 'password_resets', 'races', 'run_sessions', 'session_samples', 'share_links']);
     expect(rows.every((r) => r.relrowsecurity)).toBe(true);
   });
 
@@ -279,5 +282,41 @@ describe('database: deleting an account (CLAUDE.md rule 8)', () => {
     expect(await count('accounts')).toBe(1);
     expect(mine.avatars.files.size).toBe(0);
     expect(await other.getProfile(o.profile.id)).toMatchObject({ ok: true });
+  });
+});
+
+describe('database: messages (FR-064/066, migration 003)', () => {
+  it('scheduled and instant messages survive a restart; the race and account deletes cascade', async () => {
+    const a = boot();
+    const reg = await a.accounts.register({ email: 'runner@example.com', password: 'matkhau-dai', displayName: 'Hùng' }, T0);
+    if (!reg.ok) throw new Error('register');
+    const id = reg.profile.id;
+    const gun = T0 + 48 * HOUR;
+    const created = await a.races.create(id, { name: 'Giải thử', scheduledStartAt: gun, route: startBody.route, checkpoints: startBody.checkpoints }, T0);
+    if (!created.ok) throw new Error(created.message);
+    const raceId = created.race.id;
+    const link = await a.links.createLink(id, { kind: 'RACE', raceId }, T0);
+    if (!link.ok) throw new Error(link.message);
+    const key = 'k'.repeat(40);
+    const posted = await a.messages.postFromSpectator(link.token, key, { text: 'Cố lên', authorName: 'Mẹ', trigger: { kind: 'CHECKPOINT', checkpointId: 'c1' } }, T0 + 1);
+    expect(posted).toMatchObject({ ok: true });
+    if (!posted.ok) return;
+    expect(await a.messages.setHidden(id, 'not-a-uuid', { hidden: true }, T0 + 2)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+
+    const b = boot();
+    expect(await b.messages.listForRace(id, raceId)).toMatchObject({ ok: true, messages: [{ text: 'Cố lên', authorName: 'Mẹ', trigger: { kind: 'CHECKPOINT', checkpointId: 'c1' }, hidden: false }] });
+    expect(await b.messages.editFromSpectator(link.token, key, posted.message.id, { text: 'Sửa', authorName: '' }, T0 + 3)).toMatchObject({ ok: true, message: { text: 'Sửa' } });
+    const runId = randomUUID();
+    await b.races.start(id, raceId, { sessionId: runId, startedAt: gun, startedBy: 'MANUAL' }, gun);
+    await b.messages.postFromSpectator(link.token, key, { text: 'Tức thời' }, gun + 1000);
+
+    const c = boot();
+    const instant = await c.messages.instantForSession(id, runId, String(gun));
+    expect(instant).toMatchObject({ ok: true, messages: [{ text: 'Tức thời', createdAt: gun + 1000 }] });
+    const view = await c.messages.viewForSpectator(link.token, key, gun + 2000);
+    expect(view.ok && view.view.mine.map((m) => m.text)).toEqual(['Tức thời', 'Sửa']);
+    await c.sessions.end(id, runId, gun + HOUR);
+    await c.races.delete(id, raceId, gun + 2 * HOUR);
+    expect(await count('messages')).toBe(0);
   });
 });

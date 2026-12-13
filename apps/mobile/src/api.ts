@@ -1,5 +1,5 @@
 import type { Checkpoint, UpdatePayload } from '@runcheer/geo-core';
-import type { RunInfo, StartOp, UploadOutcome, Uploader } from './engine/types';
+import type { FetchOutcome, RemoteMessage, RunInfo, StartOp, UploadOutcome, Uploader } from './engine/types';
 import { readServerUrl, readToken } from './storage';
 
 const TIMEOUT_MS = 15_000;
@@ -113,6 +113,11 @@ export const createRace = (body: { name: string; scheduledStartAt: number } & Re
 export const updateRace = (id: string, body: { name?: string; scheduledStartAt?: number } & Record<string, unknown>) =>
   authed<{ race: RaceDetail }>(`/races/${encodeURIComponent(id)}`, { method: 'PATCH', json: body });
 
+/** FR-064: every scheduled message of a race, hidden ones flagged, for the Runner to review before the start. */
+export const listRaceMessages = (raceId: string) => authed<{ messages: RemoteMessage[] }>(`/races/${encodeURIComponent(raceId)}/messages`, { method: 'GET' });
+/** Hide (or show again) a message: a hidden message never shows on the phone. */
+export const setMessageHidden = (id: string, hidden: boolean) => authed<{ message: RemoteMessage }>(`/messages/${encodeURIComponent(id)}`, { method: 'PATCH', json: { hidden } });
+
 export const startSession = (serverUrl: string, token: string, body: unknown) =>
   call<{ session: { id: string } }>(serverUrl, '/sessions', { method: 'POST', token, json: body });
 
@@ -134,7 +139,33 @@ export const httpUploader: Uploader = {
     // 404 (race deleted) and 409 (started on another phone, or another run is live) will never change: say why.
     return post(url, { sessionId: info.sessionId, startedAt: op.startedAt, startedBy: op.startedBy }, 'POST', true, true);
   },
+  async fetchRaceMessages(info: Pick<RunInfo, 'serverUrl'> & { raceId: string }): Promise<FetchOutcome> {
+    return getMessages(`${info.serverUrl}/races/${encodeURIComponent(info.raceId)}/messages`);
+  },
+  async fetchInstantMessages(info: Pick<RunInfo, 'sessionId' | 'serverUrl'>, after: number | undefined): Promise<FetchOutcome> {
+    return getMessages(`${info.serverUrl}/sessions/${info.sessionId}/messages${after !== undefined ? `?after=${Math.floor(after)}` : ''}`);
+  },
 };
+
+async function getMessages(url: string): Promise<FetchOutcome> {
+  const token = await readToken();
+  if (!token) return { kind: 'UNAUTHORIZED' };
+  let res: Response;
+  try {
+    res = await request(url, { method: 'GET', token });
+  } catch {
+    return { kind: 'OFFLINE' };
+  }
+  if (res.status === 401) return { kind: 'UNAUTHORIZED' };
+  if (res.status === 404) return { kind: 'SESSION_CLOSED' };
+  if (!res.ok) return { kind: 'OFFLINE' };
+  try {
+    const body = (await res.json()) as { messages?: unknown };
+    return { kind: 'OK', messages: Array.isArray(body.messages) ? (body.messages as RemoteMessage[]) : [] };
+  } catch {
+    return { kind: 'OFFLINE' };
+  }
+}
 
 async function post(url: string, json: unknown, method = 'POST', notFoundIsRejected = false, conflictIsRejected = false): Promise<UploadOutcome> {
   const token = await readToken();

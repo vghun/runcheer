@@ -13,3 +13,4 @@ export * from './session-route';
 export * from './race-start';
 export { haversineMeters } from './shared/haversine';
 export type { LatLon } from './shared/haversine';
+export * from './messages';

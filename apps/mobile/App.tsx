@@ -89,6 +89,7 @@ export default function App() {
       ) : null}
       {fontsReady && screen.name === 'share' ? (
         <ShareScreen
+          {...(typeof screen.back === 'object' ? { raceId: screen.back.raceId } : {})}
           onBack={() =>
             setScreen(
               typeof screen.back === 'object'

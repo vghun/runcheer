@@ -4,6 +4,7 @@ import '../../spectator/spectator.css';
 import { buildSpectatorView, type SpectatorSnapshot, type SpectatorView } from '@runcheer/geo-core';
 import { useEffect, useState } from 'react';
 import { SiteNav } from '../../chrome';
+import { CheerBox } from '../../spectator/cheer-box';
 import { SpectatorDashboard } from '../../spectator/dashboard';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
@@ -69,5 +70,5 @@ export function SpectatorLive({ token }: { token: string }) {
   if (state.kind === 'loading') return <Message title="Đang tải" body="Đang mở buổi chạy…" />;
   if (state.kind === 'invalid') return <Message title="Không xem được" body="Liên kết không còn hiệu lực hoặc không hợp lệ." />;
   if (state.kind === 'offline') return <Message title="Chưa kết nối được" body="Không kết nối được máy chủ. Trang sẽ tự thử lại." />;
-  return <SpectatorDashboard view={state.view} />;
+  return <SpectatorDashboard view={state.view} cheer={<CheerBox token={token} view={state.view} />} />;
 }

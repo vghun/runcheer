@@ -34,9 +34,11 @@ function Option({ icon, title, sub, onPress, disabled }: { icon: ReactNode; titl
  * FR-051 on the phone: make a link for the family, send it, revoke it. The server shows a link's address
  * only once (it keeps just a hash), so the new address is shown here right away with a "Gửi" button.
  */
-export function ShareScreen({ onBack, onSignedOut }: { onBack: () => void; onSignedOut: () => void }) {
+/** `raceId`: opened from a race, so a link for that race is offered (spectators write scheduled messages through it). */
+export function ShareScreen({ onBack, onSignedOut, raceId: fromRace }: { onBack: () => void; onSignedOut: () => void; raceId?: string }) {
   const [links, setLinks] = useState<ShareLink[]>();
   const [sessionId, setSessionId] = useState<string>();
+  const [raceId, setRaceId] = useState<string | undefined>(fromRace);
   const [fresh, setFresh] = useState<{ url: string; scope: ShareScope }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -65,7 +67,10 @@ export function ShareScreen({ onBack, onSignedOut }: { onBack: () => void; onSig
 
   useEffect(() => {
     void reload();
-    void runStore.loadInfo().then((i) => setSessionId(i?.sessionId));
+    void runStore.loadInfo().then((i) => {
+      setSessionId(i?.sessionId);
+      if (!fromRace && i?.race) setRaceId(i.race.id);
+    });
   }, [reload]);
 
   async function create(scope: ShareScope) {
@@ -141,6 +146,15 @@ export function ShareScreen({ onBack, onSignedOut }: { onBack: () => void; onSig
             disabled={busy}
             onPress={() => void create({ kind: 'ALL_SESSIONS' })}
           />
+          {raceId ? (
+            <Option
+              icon={<Text style={{ fontFamily: fonts.displayBold, fontSize: 15, color: colors.ink }}>R</Text>}
+              title="Chỉ race này"
+              sub="Người thân gửi được lời nhắn hẹn trước theo km, checkpoint hoặc thời gian chạy"
+              disabled={busy}
+              onPress={() => void create({ kind: 'RACE', raceId })}
+            />
+          ) : null}
           {sessionId ? (
             <Option icon={<Dot color={colors.bad} size={9} />} title="Chỉ buổi đang chạy" sub="Hết hạn 24 giờ sau khi kết thúc" disabled={busy} onPress={() => void create({ kind: 'SESSION', sessionId })} />
           ) : null}

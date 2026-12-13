@@ -28,6 +28,7 @@ const invalid = (message: string) => ({ ok: false, error: 'INVALID_INPUT', messa
  * offline can be sent later, and sending it twice is safe. The server does no route math (CLAUDE.md rule 6).
  */
 export class RacesService implements RaceDirectory {
+  private readonly deleteListeners: Array<(id: string) => Promise<void>> = [];
   private readonly config: RacesConfig;
   private readonly limits: SessionsConfig;
 
@@ -122,6 +123,7 @@ export class RacesService implements RaceDirectory {
       await this.sessions.deleteSession(runnerId, run.id);
     }
     await this.repo.delete(raceId);
+    for (const listener of this.deleteListeners) await listener(raceId);
     return { ok: true };
   }
 
@@ -164,6 +166,11 @@ export class RacesService implements RaceDirectory {
   /** For share links: who owns a race. */
   async getRaceOwner(raceId: string): Promise<string | undefined> {
     return (await this.repo.findById(raceId))?.runnerId;
+  }
+
+  /** Other modules (messages) clean up after a delete here; Postgres also cascades, memory does not. */
+  onDelete(listener: (id: string) => Promise<void>): void {
+    this.deleteListeners.push(listener);
   }
 
   async getRecord(raceId: string): Promise<RaceRecord | undefined> {

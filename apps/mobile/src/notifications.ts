@@ -49,4 +49,10 @@ export const localNotifier: Notifier = {
   async manualStartReminder(raceName) {
     await showNow(`${raceName ?? 'Race'} chưa bắt đầu`, 'Đã quá giờ xuất phát mà chưa thấy bạn rời vạch. Nếu đã chạy, mở RunCheer và bấm "Bắt đầu ngay".');
   },
+  // Text only: shown on the lock screen and the watch, never read aloud (the owner's decision, 13/12/2026).
+  async message(item) {
+    const from = item.authorName ? `Lời nhắn từ ${item.authorName}` : 'Lời nhắn cổ vũ';
+    const late = item.outcome === 'SHOW_LATE' ? ' (trễ)' : '';
+    await showNow(`${from}${late}`, item.mark ? `${item.text}\n${item.mark}` : item.text);
+  },
 };

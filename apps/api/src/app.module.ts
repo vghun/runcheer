@@ -7,6 +7,8 @@ import { ScryptPasswordHasher } from './accounts/password.js';
 import { ShareLinksCleaner } from './accounts/share-links-cleaner.js';
 import { readConfig } from './config.js';
 import { createPersistence, type Persistence } from './persistence.js';
+import { MessagesCleaner, MessagesService } from './messages/index.js';
+import { RunnerMessagesController, SpectatorMessagesController } from './messages/messages.controller.js';
 import { RacesCleaner, RacesService } from './races/index.js';
 import { RacesController } from './races/races.controller.js';
 import { SessionsCleaner, SessionsService } from './sessions/index.js';
@@ -25,7 +27,7 @@ const PERSISTENCE = Symbol('PERSISTENCE');
  * The mailer only prints the reset token to this server's console: no real email is sent yet.
  */
 @Module({
-  controllers: [AccountsController, SessionsController, RacesController, ShareLinksController, SpectatorController],
+  controllers: [AccountsController, SessionsController, RacesController, ShareLinksController, SpectatorController, SpectatorMessagesController, RunnerMessagesController],
   providers: [
     { provide: WEB_BASE_URL, useFactory: () => readConfig().webBaseUrl },
     { provide: PERSISTENCE, useFactory: () => createPersistence(readConfig()) },
@@ -43,15 +45,27 @@ const PERSISTENCE = Symbol('PERSISTENCE');
       useFactory: (p: Persistence, sessions: SessionsService, links: ShareLinksService) => new RacesService(p.races, sessions, links, randomUUID),
     },
     {
-      provide: AccountsService,
+      provide: MessagesService,
       inject: [PERSISTENCE, ShareLinksService, SessionsService, RacesService],
-      useFactory: (p: Persistence, links: ShareLinksService, sessions: SessionsService, races: RacesService) =>
+      // Built here, not from SpectatorService (which needs AccountsService, which needs this for its cleaner).
+      useFactory: (p: Persistence, links: ShareLinksService, sessions: SessionsService, races: RacesService) => {
+        const resolver = new SpectatorService(links, sessions, async () => undefined, races);
+        const messages = new MessagesService(p.messages, (token, now) => resolver.resolveTarget(token, now), races, sessions, randomUUID);
+        races.onDelete((id) => messages.deleteForRace(id));
+        sessions.onDelete((id) => messages.deleteForSession(id));
+        return messages;
+      },
+    },
+    {
+      provide: AccountsService,
+      inject: [PERSISTENCE, ShareLinksService, SessionsService, RacesService, MessagesService],
+      useFactory: (p: Persistence, links: ShareLinksService, sessions: SessionsService, races: RacesService, messages: MessagesService) =>
         new AccountsService(
           p.accounts,
           new ScryptPasswordHasher(),
           p.avatars,
           new OutboxMailer((line) => console.log(line)),
-          [new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races)],
+          [new MessagesCleaner(messages), new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races)],
           randomUUID,
           { invitedEmails: readConfig().invitedEmails },
         ),

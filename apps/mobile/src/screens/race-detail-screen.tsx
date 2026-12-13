@@ -6,6 +6,7 @@ import { ElevationBars } from '../elevation-profile';
 import { PickedSummary, pickGpx, type Picked } from '../gpx-pick';
 import { formatDay, formatTime, pickFromMs, startAt, startProblem, type StartPick } from '../race-time';
 import { analyzeRaceRoute, loadRaces, raceDetail } from '../races';
+import { RaceMessages } from '../race-messages';
 import { Route3DView } from '../route-3d-view';
 import { StartTimePicker } from '../start-picker';
 import { runStore } from '../storage';
@@ -252,6 +253,8 @@ export function RaceDetailScreen({ raceId, onBack, onShare, onSignedOut }: { rac
                   <Chevron color={colors.mut} />
                 </Pressable>
               ) : null}
+
+              <RaceMessages raceId={race.id} checkpoints={race.checkpoints} totalMeters={route.stats.totalDistanceMeters} {...(onSignedOut ? { onSignedOut } : {})} />
 
               <View>
                 <SectionTitle count={race.checkpoints.length}>Checkpoint</SectionTitle>

@@ -5,6 +5,9 @@ import {
   CHECKPOINT_TYPE_LABELS,
   classifyCheckpoints,
   DEFAULT_RACE_START_CONFIG,
+  describeTrigger,
+  reviewReason,
+  type MessageTrigger,
   prepareSessionRoute,
   type PreparedRoute,
 } from '@runcheer/geo-core';
@@ -46,6 +49,86 @@ function Stat({ label, value, tag }: { label: string; value: string; tag?: strin
 }
 
 /** FR-063: one race before race day: what is set, the route in 2D/3D with its profile, and changes until it starts. */
+interface RunnerMessage {
+  id: string;
+  kind: 'SCHEDULED' | 'INSTANT';
+  text: string;
+  authorName?: string;
+  trigger?: MessageTrigger;
+  hidden: boolean;
+  createdAt: number;
+}
+
+const REVIEW_TEXT = { BEYOND_ROUTE: 'Cần xem lại: mốc km vượt quá tuyến hiện tại, sẽ không hiện.', CHECKPOINT_GONE: 'Cần xem lại: checkpoint không còn trên tuyến, sẽ không hiện.' } as const;
+
+/** FR-064: every scheduled message, read before the run; a hidden one never shows on the phone. */
+function RaceMessages({ race, totalMeters }: { race: RaceDetail; totalMeters: number }) {
+  const { call } = useRunner();
+  const [messages, setMessages] = useState<RunnerMessage[]>();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState<string>();
+
+  const load = useCallback(async () => {
+    try {
+      const r = await call<{ messages: RunnerMessage[] }>(`/races/${encodeURIComponent(race.id)}/messages`);
+      setMessages(r.messages.filter((m) => m.kind === 'SCHEDULED' && m.trigger));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không tải được lời nhắn.');
+    }
+  }, [call, race.id]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function toggle(m: RunnerMessage) {
+    setBusy(m.id);
+    setError(undefined);
+    try {
+      await call(`/messages/${encodeURIComponent(m.id)}`, { method: 'PATCH', json: { hidden: !m.hidden } });
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không đổi được.');
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  return (
+    <section>
+      <h2 className="rn-h3">Lời nhắn hẹn trước{messages && messages.length > 0 ? ` · ${messages.length}` : ''}</h2>
+      {messages === undefined && !error ? <p className="rn-empty">Đang tải…</p> : null}
+      {messages && messages.length === 0 ? (
+        <p className="rd-msg-note">Chưa có lời nhắn. Người thân mở liên kết của race để hẹn lời nhắn tại một km, một checkpoint hoặc sau một khoảng thời gian chạy.</p>
+      ) : null}
+      {messages && messages.length > 0 ? (
+        <ul className="rd-msgs">
+          {messages.map((m) => {
+            const review = reviewReason(m.trigger!, totalMeters, race.checkpoints);
+            return (
+              <li key={m.id} className={m.hidden ? 'hidden' : ''}>
+                <div>
+                  <p>{m.text}</p>
+                  <small>
+                    {describeTrigger(m.trigger!, race.checkpoints)} · {m.authorName ?? 'Cổ động viên'}
+                    {m.hidden ? ' · đã ẩn' : ''}
+                  </small>
+                  {review ? <small className="bad">{REVIEW_TEXT[review]}</small> : null}
+                </div>
+                <button type="button" className="sp-btn ghost" disabled={busy !== undefined} onClick={() => void toggle(m)}>
+                  {busy === m.id ? '…' : m.hidden ? 'Hiện lại' : 'Ẩn'}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      {error ? <p className="rn-err" role="alert">{error}</p> : null}
+      {messages && messages.length > 0 ? <p className="rd-msg-note">Lời nhắn đã ẩn không bao giờ hiện. Trong lúc chạy, lời nhắn hiện dạng chữ trên màn hình và thông báo của điện thoại, không đọc thành tiếng.</p> : null}
+    </section>
+  );
+}
+
 function Race({ raceId }: { raceId: string }) {
   const router = useRouter();
   const { call } = useRunner();
@@ -258,6 +341,8 @@ function Race({ raceId }: { raceId: string }) {
           </ol>
         </section>
       )}
+
+      {analyzed ? <RaceMessages race={race} totalMeters={analyzed.route.totalDistanceMeters} /> : null}
 
       {saved && <p className="rn-ok" role="status">{saved}</p>}
       {error && <p className="rn-err" role="alert">{error}</p>}
