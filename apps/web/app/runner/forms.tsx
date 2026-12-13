@@ -25,6 +25,16 @@ function useSubmit() {
   return { busy, error, setError, run };
 }
 
+/** The form's main button: full width, accent colour, a spinner while the request runs. */
+function SubmitButton({ busy, busyLabel, children }: { busy: boolean; busyLabel: string; children: string }) {
+  return (
+    <button className="au-submit" type="submit" disabled={busy} aria-busy={busy}>
+      {busy ? <span className="au-spin" aria-hidden /> : null}
+      {busy ? busyLabel : children}
+    </button>
+  );
+}
+
 async function signIn(email: string, password: string): Promise<void> {
   const r = await api<{ token: string; expiresAt: number; profile: Profile }>('/auth/login', { method: 'POST', json: { email, password } });
   storeAuth({ token: r.token, expiresAt: r.expiresAt });
@@ -46,7 +56,7 @@ export function LoginForm() {
   }
 
   return (
-    <AuthFrame title="Đăng nhập">
+    <AuthFrame title="Đăng nhập" lead="Tài khoản Runner. Cổ động viên không cần đăng nhập.">
       {params.get('expired') && !readStoredToken() && <p className="rn-ok">Phiên đăng nhập đã hết hạn hoặc bạn đã đăng xuất. Hãy đăng nhập lại.</p>}
       {params.get('reset') && <p className="rn-ok">Đã đổi mật khẩu. Hãy đăng nhập bằng mật khẩu mới.</p>}
       <form className="rn-form" onSubmit={submit}>
@@ -55,16 +65,18 @@ export function LoginForm() {
           <input id="email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
         <div>
-          <label htmlFor="password">Mật khẩu</label>
+          <div className="au-label-row">
+            <label htmlFor="password">Mật khẩu</label>
+            <Link href="/forgot-password" className="au-text-link">Quên mật khẩu?</Link>
+          </div>
           <input id="password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         </div>
         {error && <p className="rn-err" role="alert">{error}</p>}
-        <div className="rn-actions">
-          <button className="sp-btn" type="submit" disabled={busy}>{busy ? 'Đang đăng nhập…' : 'Đăng nhập'}</button>
-          <Link href="/forgot-password" className="rn-link">Quên mật khẩu?</Link>
-        </div>
+        <SubmitButton busy={busy} busyLabel="Đang đăng nhập…">Đăng nhập</SubmitButton>
       </form>
-      <p className="rn-sub">Chưa có tài khoản? <Link href="/register">Đăng ký</Link> (chỉ dành cho email được mời)</p>
+      <Link href="/register" className="au-switch">
+        Chưa có tài khoản? <b>Đăng ký</b> <span>· chỉ email được mời</span>
+      </Link>
     </AuthFrame>
   );
 }
@@ -88,9 +100,8 @@ export function RegisterForm() {
   }
 
   return (
-    <AuthFrame title="Đăng ký">
-      <p className="rn-hint">Chỉ email do chủ dự án mời mới đăng ký được.</p>
-      <form className="rn-form" onSubmit={submit} style={{ marginTop: 18 }}>
+    <AuthFrame title="Đăng ký" lead="Chỉ dành cho email do chủ dự án mời. Mật khẩu từ 8 ký tự.">
+      <form className="rn-form" onSubmit={submit}>
         <div>
           <label htmlFor="name">Tên hiển thị</label>
           <input id="name" type="text" maxLength={40} required value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
@@ -110,11 +121,11 @@ export function RegisterForm() {
           <input id="again" type="password" autoComplete="new-password" required value={again} onChange={(e) => setAgain(e.target.value)} />
         </div>
         {error && <p className="rn-err" role="alert">{error}</p>}
-        <div className="rn-actions">
-          <button className="sp-btn" type="submit" disabled={busy}>{busy ? 'Đang tạo…' : 'Tạo tài khoản'}</button>
-        </div>
+        <SubmitButton busy={busy} busyLabel="Đang tạo…">Tạo tài khoản</SubmitButton>
       </form>
-      <p className="rn-sub">Đã có tài khoản? <Link href="/login">Đăng nhập</Link></p>
+      <Link href="/login" className="au-switch">
+        Đã có tài khoản? <b>Đăng nhập</b>
+      </Link>
     </AuthFrame>
   );
 }
@@ -133,7 +144,7 @@ export function ForgotPasswordForm() {
   }
 
   return (
-    <AuthFrame title="Quên mật khẩu">
+    <AuthFrame title="Quên mật khẩu" lead="Nhập email tài khoản. Liên kết đặt lại dùng được một lần, trong 30 phút.">
       <form className="rn-form" onSubmit={submit}>
         <div>
           <label htmlFor="email">Email</label>
@@ -141,11 +152,11 @@ export function ForgotPasswordForm() {
         </div>
         {error && <p className="rn-err" role="alert">{error}</p>}
         {sent && <p className="rn-ok">{sent}</p>}
-        <div className="rn-actions">
-          <button className="sp-btn" type="submit" disabled={busy}>{busy ? 'Đang gửi…' : 'Gửi liên kết đặt lại'}</button>
-        </div>
+        <SubmitButton busy={busy} busyLabel="Đang gửi…">Gửi liên kết đặt lại</SubmitButton>
       </form>
-      <p className="rn-sub"><Link href="/login">Quay lại đăng nhập</Link></p>
+      <Link href="/login" className="au-switch">
+        ← Quay lại đăng nhập
+      </Link>
     </AuthFrame>
   );
 }
@@ -167,7 +178,7 @@ export function ResetPasswordForm() {
   }
 
   return (
-    <AuthFrame title="Đặt lại mật khẩu">
+    <AuthFrame title="Đặt lại mật khẩu" lead="Đổi xong, mọi thiết bị đang đăng nhập sẽ bị đăng xuất.">
       {!token ? (
         <p className="rn-err">Liên kết đặt lại mật khẩu không hợp lệ. Hãy <Link href="/forgot-password">yêu cầu liên kết mới</Link>.</p>
       ) : (
@@ -175,16 +186,14 @@ export function ResetPasswordForm() {
           <div>
             <label htmlFor="password">Mật khẩu mới</label>
             <input id="password" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} />
-            <p className="hint">Ít nhất 8 ký tự. Đổi xong, mọi thiết bị đang đăng nhập sẽ bị đăng xuất.</p>
+            <p className="hint">Ít nhất 8 ký tự.</p>
           </div>
           <div>
             <label htmlFor="again">Nhập lại mật khẩu mới</label>
             <input id="again" type="password" autoComplete="new-password" required value={again} onChange={(e) => setAgain(e.target.value)} />
           </div>
           {error && <p className="rn-err" role="alert">{error}</p>}
-          <div className="rn-actions">
-            <button className="sp-btn" type="submit" disabled={busy}>{busy ? 'Đang lưu…' : 'Đổi mật khẩu'}</button>
-          </div>
+          <SubmitButton busy={busy} busyLabel="Đang lưu…">Đổi mật khẩu</SubmitButton>
         </form>
       )}
     </AuthFrame>

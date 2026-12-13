@@ -1,7 +1,7 @@
 'use client';
 
 import { indexAtDistance, type ElevationProfilePoint } from '@runcheer/geo-core';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { formatKm, formatMeters } from './format';
 
 /** Drawn at the real width of its box (1 unit = 1 px), so labels stay readable on a phone. */
@@ -25,6 +25,7 @@ interface Props {
 export function ElevationChart({ profile, progressMeters, dark, compact, highlightIndex, onHoverIndex }: Props) {
   const { height: H, pad: PAD } = compact ? COMPACT : FULL;
   const svgRef = useRef<SVGSVGElement>(null);
+  const clipId = `done-${useId().replace(/:/g, '')}`;
   const [W, setW] = useState(DEFAULT_W);
 
   useEffect(() => {
@@ -73,12 +74,13 @@ export function ElevationChart({ profile, progressMeters, dark, compact, highlig
 
   const hl = highlightIndex === null ? undefined : profile[highlightIndex];
   const here = progressMeters === undefined ? undefined : profile[indexAtDistance(profile, progressMeters)];
-  const axis = dark ? '#3a3a38' : '#dcdcd8';
-  const label = dark ? '#9a9a96' : '#6e6e6a';
-  const rawLine = dark ? '#4a4a46' : '#cfcfca';
-  const line = dark ? '#ffffff' : '#0d0d0d';
-  const accent = '#e3261c';
+  const axis = dark ? '#3a3a38' : '#dcdad3';
+  const label = dark ? '#a3a29c' : '#6a6964';
+  const rawLine = dark ? '#4a4a46' : '#cfcdc6';
+  const line = dark ? '#ffffff' : '#121314';
+  const accent = '#cdf23f';
   const baseline = H - PAD.bottom;
+  const area = `${geometry.smoothedPath} L${geometry.x(geometry.total)} ${baseline} L${geometry.x(0)} ${baseline} Z`;
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((r) => r * geometry.total);
 
   return (
@@ -101,13 +103,22 @@ export function ElevationChart({ profile, progressMeters, dark, compact, highlig
         <text key={d} x={geometry.x(d)} y={H - (compact ? 4 : 8)} textAnchor={i === all.length - 1 ? 'end' : 'middle'} fill={label}>{formatKm(d)}</text>
       ))}
       {/* Race-profile look: the smoothed line over a light fill down to the baseline. */}
-      <path d={`${geometry.smoothedPath} L${geometry.x(geometry.total)} ${baseline} L${geometry.x(0)} ${baseline} Z`} fill={dark ? 'rgba(255,255,255,.06)' : 'rgba(13,13,13,.06)'} stroke="none" />
+      <path d={area} fill={dark ? 'rgba(255,255,255,.06)' : 'rgba(18,19,20,.07)'} stroke="none" />
+      {/* The part already run (estimated), filled with the accent. */}
+      {here && (
+        <>
+          <clipPath id={clipId}>
+            <rect x={0} y={0} width={geometry.x(here.distanceMeters)} height={H} />
+          </clipPath>
+          <path d={area} fill={accent} clipPath={`url(#${clipId})`} stroke="none" />
+        </>
+      )}
       <path d={geometry.rawPath} fill="none" stroke={rawLine} strokeWidth={1} />
       <path d={geometry.smoothedPath} fill="none" stroke={line} strokeWidth={2} />
       {here && (
         <g>
-          <line x1={geometry.x(here.distanceMeters)} x2={geometry.x(here.distanceMeters)} y1={PAD.top} y2={H - PAD.bottom} stroke={accent} strokeWidth={1} />
-          <circle cx={geometry.x(here.distanceMeters)} cy={geometry.y(here.smoothedMeters)} r={5} fill={accent} stroke="#fff" strokeWidth={2} />
+          <line x1={geometry.x(here.distanceMeters)} x2={geometry.x(here.distanceMeters)} y1={PAD.top} y2={H - PAD.bottom} stroke={line} strokeWidth={1} />
+          <circle cx={geometry.x(here.distanceMeters)} cy={geometry.y(here.smoothedMeters)} r={5.5} fill={accent} stroke={line} strokeWidth={2} />
         </g>
       )}
       {hl && (

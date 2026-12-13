@@ -109,12 +109,12 @@ export function RouteMap3D({ points, checkpoints = [], runner, fullScreen, overl
         map.addSource('dem', { type: 'raster-dem', tiles: [DEM_TILES], encoding: 'terrarium', tileSize: 256, maxzoom: 15, attribution: DEM_ATTRIBUTION });
         map.addSource('dem-shade', { type: 'raster-dem', tiles: [DEM_TILES], encoding: 'terrarium', tileSize: 256, maxzoom: 15 });
         map.setTerrain({ source: 'dem', exaggeration: TERRAIN_EXAGGERATION });
-        map.setSky({ 'sky-color': '#dfe7ee', 'horizon-color': '#f4f4f2', 'fog-color': '#f4f4f2', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.4 });
+        map.setSky({ 'sky-color': '#dfe7ee', 'horizon-color': '#f2f1ec', 'fog-color': '#f2f1ec', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.4 });
         const firstSymbol = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
         map.addLayer({ id: 'shade', type: 'hillshade', source: 'dem-shade', paint: { 'hillshade-shadow-color': '#0d0d0d', 'hillshade-highlight-color': '#ffffff', 'hillshade-exaggeration': 0.45 } }, firstSymbol);
         map.addSource('route', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: points.map((p) => [p.lon, p.lat]) } } });
         map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5, 16, 11] } });
-        map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#e3261c', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 16, 6] } });
+        map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#121314', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 16, 6] } });
 
         const first = points[0]!;
         const last = points[points.length - 1]!;

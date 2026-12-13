@@ -1,6 +1,5 @@
 'use client';
 
-import { SectionHead } from '../chrome';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { clearAuth, type Profile } from './api';
@@ -61,33 +60,34 @@ function Profiles() {
 
   return (
     <>
-      <SectionHead eyebrow="Cổ động viên thấy thông tin này" title="Hồ sơ" />
-      <div className="rn-two">
-        <div className="rn-form">
-          <div style={{ display: 'flex', gap: 18, alignItems: 'center' }}>
-            <Avatar size={72} version={avatarVersion} />
-            <div>
-              <label className="sp-btn rn-file" style={{ marginTop: 0 }}>
-                Chọn ảnh
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  disabled={busy}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = '';
-                    if (file) void uploadAvatar(file);
-                  }}
-                />
-              </label>
-              {profile.hasAvatar && (
-                <button type="button" className="rn-link" style={{ marginLeft: 14 }} disabled={busy} onClick={() => void removeAvatar()}>Xoá ảnh</button>
-              )}
-              <p className="hint">PNG, JPEG hoặc WebP, tối đa 2 MB. Ảnh được lưu riêng tư.</p>
-            </div>
+      <div className="rn-intro">
+        <span className="eyebrow">Cổ động viên thấy thông tin này</span>
+        <h1 className="rn-h1">Hồ sơ</h1>
+      </div>
+      <div className="ac-grid">
+        <div className="rn-box ac-photo">
+          <Avatar size={112} version={avatarVersion} />
+          <div className="rn-actions">
+            <label className="sp-btn rn-file">
+              Chọn ảnh
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                disabled={busy}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) void uploadAvatar(file);
+                }}
+              />
+            </label>
+            {profile.hasAvatar && (
+              <button type="button" className="rn-quiet bad" disabled={busy} onClick={() => void removeAvatar()}>Xoá ảnh</button>
+            )}
           </div>
+          <p className="rn-hint">PNG, JPEG hoặc WebP, tối đa 2 MB.<br />Ảnh được lưu riêng tư.</p>
         </div>
-        <form className="rn-form" onSubmit={(e) => void saveName(e)}>
+        <form className="rn-box rn-form" onSubmit={(e) => void saveName(e)}>
           <div>
             <label htmlFor="email">Email</label>
             <input id="email" type="email" value={profile.email} disabled readOnly />
@@ -98,11 +98,11 @@ function Profiles() {
             <p className="hint">Cổ động viên thấy tên này trên trang theo dõi.</p>
           </div>
           <div className="rn-actions">
-            <button className="sp-btn" type="submit" disabled={busy || name.trim() === profile.displayName}>Lưu tên</button>
+            <button className="sp-btn primary" type="submit" disabled={busy || name.trim() === profile.displayName}>Lưu tên</button>
           </div>
+          {message && <p className={message.tone === 'ok' ? 'rn-ok' : 'rn-err'} role="status">{message.text}</p>}
         </form>
       </div>
-      {message && <p className={message.tone === 'ok' ? 'rn-ok' : 'rn-err'} role="status" style={{ marginTop: 16 }}>{message.text}</p>}
     </>
   );
 }
@@ -130,15 +130,18 @@ function DeleteAccount() {
   }
 
   return (
-    <>
-      <SectionHead eyebrow="Không thể hoàn tác" title="Xoá tài khoản" />
-      <p className="rn-hint" style={{ maxWidth: 560 }}>
+    <section className="rn-box ac-danger">
+      <div>
+        <span className="eyebrow">Không thể hoàn tác</span>
+        <h2 className="rn-h3">Xoá tài khoản</h2>
+      </div>
+      <p className="rn-hint">
         Xoá tài khoản sẽ xoá vĩnh viễn ảnh đại diện, mọi buổi chạy và vị trí đã gửi, và thu hồi mọi liên kết chia sẻ. Không khôi phục được.
       </p>
       {!open ? (
         <button type="button" className="sp-btn rn-danger" onClick={() => setOpen(true)}>Xoá tài khoản…</button>
       ) : (
-        <form className="rn-form" style={{ maxWidth: 360, marginTop: 14 }} onSubmit={(e) => void remove(e)}>
+        <form className="rn-form" style={{ maxWidth: 380 }} onSubmit={(e) => void remove(e)}>
           <div>
             <label htmlFor="delpw">Nhập mật khẩu để xác nhận</label>
             <input id="delpw" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
@@ -146,18 +149,18 @@ function DeleteAccount() {
           {error && <p className="rn-err" role="alert">{error}</p>}
           <div className="rn-actions">
             <button type="submit" className="sp-btn rn-danger" disabled={busy}>{busy ? 'Đang xoá…' : 'Xoá vĩnh viễn'}</button>
-            <button type="button" className="rn-link" onClick={() => { setOpen(false); setPassword(''); setError(undefined); }}>Huỷ</button>
+            <button type="button" className="rn-quiet" onClick={() => { setOpen(false); setPassword(''); setError(undefined); }}>Huỷ</button>
           </div>
         </form>
       )}
-    </>
+    </section>
   );
 }
 
 export function AccountPage() {
   return (
     <RunnerShell active="account">
-      <div className="rn-page">
+      <div className="rn-page ac-page">
         <Profiles />
         <DeleteAccount />
       </div>

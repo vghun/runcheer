@@ -1,7 +1,7 @@
 'use client';
 
-import { SiteFooter, SiteNav } from '../chrome';
-import { PHOTOS, PhotoCard } from '../photos';
+import { BrandMark, SiteFooter, SiteNav } from '../chrome';
+import { PHOTOS } from '../photos';
 import './runner.css';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -107,7 +107,7 @@ export function RunnerShell({ children, active }: { children: ReactNode; active:
         <SiteNav
           links={
             <>
-              <Link href="/runs" className={active === 'runs' ? 'on' : ''}>Race & buổi chạy</Link>
+              <Link href="/runs" className={active === 'runs' ? 'on' : ''}>Race của bạn</Link>
               <Link href="/runs/new" className={active === 'new' ? 'on' : ''}>Tạo race</Link>
               <Link href="/account" className={active === 'account' ? 'on' : ''}>Tài khoản</Link>
               <Link href="/">Xem tuyến</Link>
@@ -115,9 +115,10 @@ export function RunnerShell({ children, active }: { children: ReactNode; active:
           }
         >
           <span className="rn-user">
-            <Avatar />
-            <span className="rn-user-name">{value.profile.displayName}</span>
-            <button type="button" className="rn-link" onClick={() => void value.signOut()}>Đăng xuất</button>
+            <Link href="/account" className="rn-user-link" title={value.profile.displayName} aria-label={`Tài khoản: ${value.profile.displayName}`}>
+              <Avatar size={34} />
+            </Link>
+            <button type="button" className="rn-signout" onClick={() => void value.signOut()}>Đăng xuất</button>
           </span>
         </SiteNav>
         <main className="sp-wrap rn-main">{children}</main>
@@ -127,20 +128,36 @@ export function RunnerShell({ children, active }: { children: ReactNode; active:
   );
 }
 
-/** Frame for sign-in, sign-up and password screens (no account yet). */
-export function AuthFrame({ title, children }: { title: string; children: ReactNode }) {
+/** Frame for sign-in, sign-up and password screens (no account yet): photo panel on one side, the form on the other. */
+export function AuthFrame({ title, lead, children }: { title: string; lead?: ReactNode; children: ReactNode }) {
+  const photo = PHOTOS.trailSunset;
   return (
-    <div className="sp-root">
-      <SiteNav />
-      <main className="sp-wrap rn-auth-split">
-        <div>
-          <span className="eyebrow">Dành cho Runner</span>
-          <h1 className="rn-title">{title}</h1>
-          <div className="rn-card">{children}</div>
+    <div className="au-root">
+      <div className="au-photo">
+        <img src={photo.src} width={photo.width} height={photo.height} alt={photo.alt} decoding="async" />
+        <Link href="/" className="au-brand" aria-label="RunCheer, trang đầu">
+          RunCheer<BrandMark />
+        </Link>
+        <a className="au-credit" href={photo.page} target="_blank" rel="noopener noreferrer">
+          Ảnh: {photo.by} / Unsplash
+        </a>
+        <p className="au-claim">
+          Chạy.
+          <br />
+          Người thân
+          <br />
+          <em>dõi theo.</em>
+        </p>
+      </div>
+      <main className="au-side">
+        <div className="au-panel">
+          <div className="au-head">
+            <h1>{title}</h1>
+            {lead ? <p>{lead}</p> : null}
+          </div>
+          {children}
         </div>
-        <PhotoCard photo={PHOTOS.cityRunner} caption="Người thân xem bạn chạy" className="rn-auth-photo" eager />
       </main>
-      <SiteFooter />
     </div>
   );
 }

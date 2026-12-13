@@ -11,7 +11,6 @@ import {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { SectionHead } from '../chrome';
 import { formatKm, formatMeters } from '../format';
 import { MapSwitch, type MapMode } from '../map-switch';
 import { newId } from '../new-id';
@@ -38,7 +37,8 @@ function Stat({ label, value, tag }: { label: string; value: string; tag?: strin
   return (
     <div className="sp-stat">
       <small>
-        {label} {tag ? <span className="sp-tag route">{tag}</span> : null}
+        {label}
+        {tag ? <span className="sp-tag">{tag}</span> : null}
       </small>
       <b>{value}</b>
     </div>
@@ -142,54 +142,108 @@ function Race({ raceId }: { raceId: string }) {
   const nameChanged = name.trim() !== race.name;
   const startChanged = Number.isFinite(newStart) && newStart !== race.scheduledStartAt;
 
+  const deleteRace = () => {
+    if (!confirm(`Xoá race "${race.name}"? Liên kết của race ngừng hoạt động ngay; buổi chạy đã ghi (nếu có) cũng bị xoá. Không khôi phục được.`)) return;
+    void call(`/races/${encodeURIComponent(raceId)}`, { method: 'DELETE' })
+      .then(() => router.push('/runs'))
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Không xoá được.'));
+  };
+  // Race day, from the start time and the auto-start settings (FR-063). Nothing here is measured.
+  const timeline = [
+    { at: race.scheduledStartAt - cfg.armWindowBeforeMs, title: 'Mở nút "Sẵn sàng"', sub: `Bấm trong app ở khu xuất phát, từ ${cfg.armWindowBeforeMs / 3_600_000} giờ trước giờ xuất phát.` },
+    { at: race.scheduledStartAt - cfg.earlyStartToleranceMs, title: 'Sớm nhất tự bắt đầu', sub: `Khi bạn đã ở vạch (cách điểm đầu tuyến ≤ ${cfg.startZoneMeters} m) rồi chạy được ${cfg.departureMeters} m dọc tuyến.` },
+    { at: race.scheduledStartAt, title: 'Giờ xuất phát', sub: 'Race tự chuyển sang "Đang chạy" khi bạn rời vạch. Nút "Bắt đầu ngay" trong app luôn dùng được.' },
+  ];
+
   return (
-    <div className="rn-page">
-      <Link href="/runs" className="rn-link">← Danh sách race</Link>
-      <SectionHead eyebrow={`Race · ${RACE_STATUS[race.status]}`} title={race.name} />
-      <p className="rn-hint" style={{ marginTop: 0 }}>
-        Xuất phát dự kiến <b>{when(race.scheduledStartAt)}</b>
-        {race.startedAt !== undefined && ` · bắt đầu thật lúc ${clock(race.startedAt)} ${race.startedBy === 'AUTO_GPS' ? '(tự động theo GPS)' : '(bấm tay)'}`}
-      </p>
-
-      <SectionHead eyebrow="Đã đặt trước race" title="Thông tin" />
-      <div className="rn-summary">
-        <Stat label="Cự ly" tag="ROUTE" value={formatKm(stats.totalDistanceMeters)} />
-        {elevation.status === 'AVAILABLE' ? (
-          <>
-            <Stat label="D+" tag="ROUTE" value={formatMeters(elevation.gainMeters)} />
-            <Stat label="D-" tag="ROUTE" value={formatMeters(elevation.lossMeters)} />
-            <Stat label="Cao nhất" tag="ROUTE" value={formatMeters(elevation.highestMeters)} />
-            <Stat label="Thấp nhất" tag="ROUTE" value={formatMeters(elevation.lowestMeters)} />
-          </>
-        ) : null}
-        <Stat label="Checkpoint" value={String(race.checkpoints.length)} />
+    <div className="rn-page rd-page">
+      <Link href="/runs" className="rn-back">← Danh sách race</Link>
+      <div className="rn-top">
+        <div className="rd-title">
+          <span className={`rd-status s-${race.status.toLowerCase()}`}>Race · {RACE_STATUS[race.status]}</span>
+          <h1 className="rn-h1">{race.name}</h1>
+          <span className="rd-when">
+            Xuất phát dự kiến <b>{when(race.scheduledStartAt)}</b>
+            {race.startedAt !== undefined && ` · bắt đầu thật lúc ${clock(race.startedAt)} ${race.startedBy === 'AUTO_GPS' ? '(tự động theo GPS)' : '(bấm tay)'}`}
+          </span>
+        </div>
+        {!fresh && race.status !== 'FINISHED' && (
+          <button type="button" className="sp-btn primary rn-big" disabled={busy} onClick={() => void createLink()}>Tạo liên kết cổ động viên</button>
+        )}
       </div>
-      {elevation.status === 'UNAVAILABLE' && <p className="sp-note">{elevation.message}</p>}
-      {elevation.status === 'UNRELIABLE' && <p className="sp-note">Độ cao trong file không đáng tin, không hiển thị D+/D-. {elevation.reasons.map((r) => r.message).join(' ')}</p>}
-      {editable && (
-        <ul className="rn-facts">
-          <li>Nút <b>Sẵn sàng</b> trong app mở từ <b>{clock(race.scheduledStartAt - cfg.armWindowBeforeMs)}</b> (trước giờ xuất phát {cfg.armWindowBeforeMs / 3_600_000} giờ).</li>
-          <li>Race tự bắt đầu sớm nhất lúc <b>{clock(race.scheduledStartAt - cfg.earlyStartToleranceMs)}</b>, khi bạn đã đứng ở vạch (cách điểm đầu tuyến ≤ {cfg.startZoneMeters} m) rồi chạy được {cfg.departureMeters} m dọc tuyến.</li>
-          <li>Cổ động viên: {race.status === 'SHARED' ? 'đã có liên kết đang hiệu lực.' : 'chưa có liên kết nào. Tạo liên kết bên dưới để gửi.'}</li>
-        </ul>
+
+      {fresh && (
+        <div className="rn-fresh" role="status">
+          <div className="rn-fresh-text">
+            <span className="rn-fresh-for">Liên kết của race</span>
+            <code>{fresh}</code>
+            <span className="rn-fresh-hint">Liên kết chỉ hiện một lần này. Mất thì tạo lại ở trang danh sách.</span>
+          </div>
+          <div className="rn-fresh-actions">
+            <button type="button" className="rn-fresh-copy" onClick={() => void navigator.clipboard?.writeText(fresh)}>Sao chép</button>
+            <button type="button" className="rn-fresh-close" onClick={() => setFresh(undefined)}>Đóng</button>
+          </div>
+        </div>
       )}
 
-      <SectionHead eyebrow="Xem trước tuyến" title="Bản đồ" />
-      <MapSwitch mode={mapMode} onChange={setMapMode} />
-      {mapMode === '3d' ? (
-        <RouteMap3D
-          points={route.points}
-          checkpoints={checkpoints.map((v) => ({ name: v.checkpoint.name, lat: v.checkpoint.lat, lon: v.checkpoint.lon, type: v.checkpoint.type }))}
-          overlay={overlay}
-          bottomInset={inset}
-        />
-      ) : (
-        <RouteMap points={route.points} checkpoints={checkpoints} highlightIndex={hover} onHoverIndex={setHover} overlay={overlay} bottomInset={inset} />
-      )}
+      <div className="rd-grid">
+        <div className="rd-map">
+          <div className="rd-map-head">
+            <h2 className="rn-h3">Xem trước tuyến</h2>
+            <MapSwitch mode={mapMode} onChange={setMapMode} />
+          </div>
+          {mapMode === '3d' ? (
+            <RouteMap3D
+              points={route.points}
+              checkpoints={checkpoints.map((v) => ({ name: v.checkpoint.name, lat: v.checkpoint.lat, lon: v.checkpoint.lon, type: v.checkpoint.type }))}
+              overlay={overlay}
+              bottomInset={inset}
+            />
+          ) : (
+            <RouteMap points={route.points} checkpoints={checkpoints} highlightIndex={hover} onHoverIndex={setHover} overlay={overlay} bottomInset={inset} />
+          )}
+        </div>
+
+        <div className="rd-side">
+          <div className="rn-summary">
+            <Stat label="Cự ly" tag="ROUTE" value={formatKm(stats.totalDistanceMeters)} />
+            {elevation.status === 'AVAILABLE' ? (
+              <>
+                <Stat label="D+" tag="ROUTE" value={formatMeters(elevation.gainMeters)} />
+                <Stat label="D-" tag="ROUTE" value={formatMeters(elevation.lossMeters)} />
+                <Stat label="Cao nhất" tag="ROUTE" value={formatMeters(elevation.highestMeters)} />
+                <Stat label="Thấp nhất" tag="ROUTE" value={formatMeters(elevation.lowestMeters)} />
+              </>
+            ) : null}
+            <Stat label="Checkpoint" value={String(race.checkpoints.length)} />
+          </div>
+          {elevation.status === 'UNAVAILABLE' && <p className="sp-note warn">{elevation.message}</p>}
+          {elevation.status === 'UNRELIABLE' && <p className="sp-note warn">Độ cao trong file không đáng tin, không hiển thị D+/D-. {elevation.reasons.map((r) => r.message).join(' ')}</p>}
+
+          {editable && (
+            <div>
+              <h2 className="rn-h3">Ngày race</h2>
+              <ol className="rd-timeline">
+                {timeline.map((t, i) => (
+                  <li key={t.title} className={i === timeline.length - 1 ? 'last' : ''}>
+                    <span className="rd-at">{clock(t.at)}</span>
+                    <i aria-hidden />
+                    <div>
+                      <b>{t.title}</b>
+                      <small>{t.sub}</small>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              <p className="rn-hint">Cổ động viên: {race.status === 'SHARED' ? 'đã có liên kết đang hiệu lực.' : 'chưa có liên kết nào. Bấm "Tạo liên kết cổ động viên" để gửi.'}</p>
+            </div>
+          )}
+        </div>
+      </div>
 
       {race.checkpoints.length > 0 && (
-        <>
-          <SectionHead eyebrow="Theo thứ tự trên tuyến" title="Checkpoint" />
+        <section>
+          <h2 className="rn-h3">Checkpoint</h2>
           <ol className="sp-cps">
             {race.checkpoints.map((c, i) => (
               <li key={c.id} className="sp-cp">
@@ -202,105 +256,90 @@ function Race({ raceId }: { raceId: string }) {
               </li>
             ))}
           </ol>
-        </>
+        </section>
       )}
 
-      <SectionHead eyebrow="Cho cổ động viên" title="Liên kết" />
-      {fresh ? (
-        <div className="rn-fresh" role="status">
-          <b>Liên kết của race</b>
-          <code>{fresh}</code>
-          <button type="button" className="sp-btn" style={{ marginTop: 4 }} onClick={() => void navigator.clipboard?.writeText(fresh)}>Sao chép</button>
-          <p className="rn-hint">Liên kết chỉ hiện một lần này. Mất thì tạo lại ở trang danh sách.</p>
-        </div>
-      ) : (
-        <div className="rn-actions">
-          <button type="button" className="sp-btn" disabled={busy} onClick={() => void createLink()}>Tạo liên kết</button>
-        </div>
-      )}
-
-      <SectionHead eyebrow={editable ? 'Sửa được tới khi race bắt đầu' : 'Race đã bắt đầu'} title="Điều chỉnh" />
-      {!editable ? (
-        <p className="rn-hint">Race đã bắt đầu nên không đổi được giờ hay tuyến nữa.</p>
-      ) : (
-        <>
-          <p className="rn-hint" style={{ maxWidth: 620 }}>
-            Nếu đã bấm "Sẵn sàng" trên điện thoại, sau khi sửa hãy huỷ chờ rồi bấm lại để app dùng giờ và tuyến mới. App tự tải bản mới khi mở trang chủ có mạng.
-          </p>
-          <form
-            className="rn-form"
-            style={{ maxWidth: 420, marginTop: 14 }}
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!name.trim()) return setError('Hãy đặt tên cho race.');
-              if (!Number.isFinite(newStart)) return setError('Hãy chọn ngày giờ xuất phát.');
-              void save({ ...(nameChanged ? { name: name.trim() } : {}), ...(startChanged ? { scheduledStartAt: newStart } : {}) }, 'Đã lưu tên và giờ xuất phát.');
-            }}
-          >
-            <div>
-              <label htmlFor="race-name">Tên race</label>
-              <input id="race-name" type="text" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
-            </div>
-            <div>
-              <label htmlFor="race-start">Giờ xuất phát</label>
-              <input id="race-start" type="datetime-local" value={startLocal} onChange={(e) => setStartLocal(e.target.value)} />
-              <p className="hint">Theo giờ của máy bạn.</p>
-            </div>
-            <div className="rn-actions">
-              <button className="sp-btn" type="submit" disabled={busy || (!nameChanged && !startChanged)}>Lưu thay đổi</button>
-            </div>
-          </form>
-
-          <div style={{ marginTop: 28 }}>
-            <label className="sp-btn rn-file" style={{ marginTop: 0 }}>
-              Đổi file GPX
-              <input type="file" accept=".gpx,application/gpx+xml,text/xml" onChange={(e) => e.target.files?.[0] && void onFile(e.target.files[0])} />
-            </label>
-            {gpx.kind === 'rejected' && (
-              <div className="rn-err" role="alert">
-                <b>File bị từ chối</b>
-                <ul>{gpx.errors.map((x, i) => <li key={i}>{x.message}</li>)}</ul>
-              </div>
-            )}
-            {gpx.kind === 'ready' && (
-              <div className="rn-fresh" style={{ marginTop: 14 }}>
-                <b>Tuyến mới: {gpx.fileName}</b>
-                <p className="rn-hint" style={{ marginTop: 4 }}>
-                  {formatKm(gpx.stats.totalDistanceMeters)} (cũ {formatKm(stats.totalDistanceMeters)})
-                  {gpx.stats.elevation.status === 'AVAILABLE' ? ` · D+ ${formatMeters(gpx.stats.elevation.gainMeters)} · D- ${formatMeters(gpx.stats.elevation.lossMeters)}` : ' · không có D+/D-'}
-                  {` · ${gpx.checkpoints.length} checkpoint`} <span className="sp-tag route">ROUTE</span>
-                </p>
-                {gpx.warnings.map((w, i) => <p className="sp-note" key={i}>{w.message}</p>)}
-                <p className="rn-hint">Checkpoint của race sẽ thay bằng checkpoint trong file mới.</p>
-                <div className="rn-actions">
-                  <button type="button" className="sp-btn" disabled={busy} onClick={() => void save({ ...gpx.payload }, 'Đã đổi tuyến.')}>Dùng tuyến này</button>
-                  <button type="button" className="rn-link" onClick={() => setGpx({ kind: 'idle' })}>Bỏ</button>
-                </div>
-              </div>
-            )}
-          </div>
-        </>
-      )}
       {saved && <p className="rn-ok" role="status">{saved}</p>}
       {error && <p className="rn-err" role="alert">{error}</p>}
 
-      {race.status !== 'LIVE' && (
-        <div className="rn-actions" style={{ marginTop: 36 }}>
-          <button
-            type="button"
-            className="sp-btn rn-danger"
-            disabled={busy}
-            onClick={() => {
-              if (!confirm(`Xoá race "${race.name}"? Liên kết của race ngừng hoạt động ngay; buổi chạy đã ghi (nếu có) cũng bị xoá. Không khôi phục được.`)) return;
-              void call(`/races/${encodeURIComponent(raceId)}`, { method: 'DELETE' })
-                .then(() => router.push('/runs'))
-                .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Không xoá được.'));
-            }}
-          >
-            Xoá race
-          </button>
+      <section className="rd-cards">
+        <div className="rn-box">
+          <div className="rn-box-head">
+            <h2 className="rn-h3">Điều chỉnh</h2>
+            <span>{editable ? 'Sửa được tới khi race bắt đầu.' : 'Race đã bắt đầu nên không đổi được giờ hay tuyến nữa.'}</span>
+          </div>
+          {editable && (
+            <>
+              <p className="rn-warn">
+                Nếu đã bấm "Sẵn sàng" trên điện thoại, sau khi sửa hãy huỷ chờ rồi bấm lại để app dùng giờ và tuyến mới. App tự tải bản mới khi mở trang chủ có mạng.
+              </p>
+              <form
+                className="rn-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!name.trim()) return setError('Hãy đặt tên cho race.');
+                  if (!Number.isFinite(newStart)) return setError('Hãy chọn ngày giờ xuất phát.');
+                  void save({ ...(nameChanged ? { name: name.trim() } : {}), ...(startChanged ? { scheduledStartAt: newStart } : {}) }, 'Đã lưu tên và giờ xuất phát.');
+                }}
+              >
+                <div>
+                  <label htmlFor="race-name">Tên race</label>
+                  <input id="race-name" type="text" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
+                </div>
+                <div>
+                  <label htmlFor="race-start">Giờ xuất phát <span className="rn-label-note">· theo giờ của máy bạn</span></label>
+                  <input id="race-start" type="datetime-local" value={startLocal} onChange={(e) => setStartLocal(e.target.value)} />
+                </div>
+                <div className="rn-actions">
+                  <button className="sp-btn" type="submit" disabled={busy || (!nameChanged && !startChanged)}>Lưu thay đổi</button>
+                </div>
+              </form>
+            </>
+          )}
         </div>
-      )}
+
+        <div className="rn-box">
+          <div className="rn-box-head">
+            <h2 className="rn-h3">Tuyến GPX</h2>
+            <span>{formatKm(stats.totalDistanceMeters)} · {race.checkpoints.length} checkpoint</span>
+          </div>
+          {editable && gpx.kind !== 'ready' && (
+            <label className="rn-drop small">
+              <b>Đổi file GPX</b>
+              <span>Checkpoint sẽ thay bằng checkpoint trong file mới</span>
+              <input type="file" accept=".gpx,application/gpx+xml,text/xml" onChange={(e) => e.target.files?.[0] && void onFile(e.target.files[0])} />
+            </label>
+          )}
+          {gpx.kind === 'rejected' && (
+            <div className="rn-err" role="alert">
+              <b>File bị từ chối · {gpx.fileName}</b>
+              <ul>{gpx.errors.map((x, i) => <li key={i}>{x.message}</li>)}</ul>
+            </div>
+          )}
+          {gpx.kind === 'ready' && (
+            <div className="rn-newroute">
+              <b>Tuyến mới: {gpx.fileName}</b>
+              <span>
+                {formatKm(gpx.stats.totalDistanceMeters)} (cũ {formatKm(stats.totalDistanceMeters)})
+                {gpx.stats.elevation.status === 'AVAILABLE' ? ` · D+ ${formatMeters(gpx.stats.elevation.gainMeters)} · D- ${formatMeters(gpx.stats.elevation.lossMeters)}` : ' · không có D+/D-'}
+                {` · ${gpx.checkpoints.length} checkpoint`} <span className="sp-tag">ROUTE</span>
+              </span>
+              {gpx.warnings.map((w, i) => <p className="sp-note warn" key={i}>{w.message}</p>)}
+              <span>Checkpoint của race sẽ thay bằng checkpoint trong file mới.</span>
+              <div className="rn-actions">
+                <button type="button" className="sp-btn primary" disabled={busy} onClick={() => void save({ ...gpx.payload }, 'Đã đổi tuyến.')}>Dùng tuyến này</button>
+                <button type="button" className="rn-quiet" onClick={() => setGpx({ kind: 'idle' })}>Bỏ</button>
+              </div>
+            </div>
+          )}
+          {race.status !== 'LIVE' && (
+            <div className="rn-danger-row">
+              <span>Xoá race là xoá luôn buổi chạy đã ghi và liên kết. Không khôi phục được.</span>
+              <button type="button" className="sp-btn rn-danger" disabled={busy} onClick={deleteRace}>Xoá race</button>
+            </div>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

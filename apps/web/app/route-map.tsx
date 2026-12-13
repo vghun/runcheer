@@ -30,10 +30,10 @@ function checkpointElement(view: CheckpointView): HTMLElement {
   el.title = `${view.checkpoint.name} · ${view.label}`;
   el.style.cssText = [
     'width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;cursor:default',
-    `background:${confirmed ? '#0d0d0d' : '#fff'}`,
-    `color:${confirmed ? '#fff' : '#0d0d0d'}`,
-    // Next: red ring. Estimated passed: dashed (an estimate). Confirmed: filled black. Same code as the source tags.
-    `border:${view.isNext ? '3px solid #e3261c' : estimated ? '2px dashed #6e6e6a' : '2px solid #0d0d0d'}`,
+    `background:${confirmed ? '#121314' : view.isNext ? '#cdf23f' : '#fff'}`,
+    `color:${confirmed ? '#fff' : '#121314'}`,
+    // Next: accent fill. Estimated passed: dashed (an estimate). Confirmed: filled black. Same code as the source tags.
+    `border:${view.isNext ? '2px solid #121314' : estimated ? '2px dashed #6a6964' : '2px solid #121314'}`,
     `opacity:${estimated ? 0.7 : 1}`,
     'box-shadow:0 1px 4px rgba(0,0,0,.25)',
   ].join(';');
@@ -97,7 +97,7 @@ export function RouteMap({ points, checkpoints, dark, runner, highlightIndex, on
         type: 'line',
         source: SOURCE_ID,
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#e3261c', 'line-width': 4 },
+        paint: { 'line-color': '#121314', 'line-width': 4 },
       });
     }
 
@@ -187,13 +187,13 @@ export function RouteMap({ points, checkpoints, dark, runner, highlightIndex, on
       place('matched', runner?.matched, () => {
         const el = document.createElement('div');
         el.title = 'Vị trí đã khớp tuyến (ước tính)';
-        el.style.cssText = 'width:20px;height:20px;border-radius:50%;background:#e3261c;border:3px solid #fff;box-shadow:0 0 0 5px rgba(227,38,28,.28)';
+        el.style.cssText = 'width:20px;height:20px;border-radius:50%;background:#cdf23f;border:3px solid #121314;box-shadow:0 0 0 4px rgba(205,242,63,.45),0 2px 8px rgba(0,0,0,.3)';
         return el;
       });
       place('raw', runner?.raw, () => {
         const el = document.createElement('div');
         el.title = 'Vị trí GPS thô';
-        el.style.cssText = 'width:12px;height:12px;transform:rotate(45deg);background:rgba(255,255,255,.6);border:2px solid #0d0d0d';
+        el.style.cssText = 'width:12px;height:12px;transform:rotate(45deg);background:rgba(255,255,255,.6);border:2px solid #121314';
         return el;
       });
     })();

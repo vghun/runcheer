@@ -1,6 +1,5 @@
 'use client';
 
-import { SectionHead } from '../chrome';
 import { classifyCheckpoints, prepareSessionRoute, type PreparedRoute } from '@runcheer/geo-core';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -56,78 +55,115 @@ function NewRun() {
 
   const elevation = picked.kind === 'ready' ? picked.stats.elevation : undefined;
 
+  const fileInput = (
+    <input type="file" accept=".gpx,application/gpx+xml,text/xml" onChange={(e) => e.target.files?.[0] && void onFile(e.target.files[0])} />
+  );
+
   return (
-    <div className="rn-page">
-      <SectionHead eyebrow="Chuẩn bị trước ngày chạy" title="Race mới" />
-      <p className="rn-hint" style={{ maxWidth: 620 }}>
-        Chọn file GPX của tuyến và đặt giờ xuất phát. Số liệu cự ly, D+/D- tính ngay trên máy bạn từ file này (nhãn ROUTE). Ngày race, mở app điện thoại ở vạch xuất phát, bấm "Sẵn sàng": race tự bắt đầu khi bạn rời vạch sau giờ xuất phát.
-      </p>
-      <div className="rn-actions" style={{ margin: '14px 0' }}>
-        <label className="sp-btn rn-file" style={{ marginTop: 0 }}>
-          Chọn file GPX
-          <input type="file" accept=".gpx,application/gpx+xml,text/xml" onChange={(e) => e.target.files?.[0] && void onFile(e.target.files[0])} />
-        </label>
-        {picked.kind !== 'idle' && <span className="rn-hint">{picked.fileName}</span>}
-        <Link href="/runs" className="rn-link">Quay lại</Link>
+    <div className="rn-page nr-page">
+      <div className="rn-intro">
+        <span className="eyebrow">Chuẩn bị trước ngày chạy</span>
+        <h1 className="rn-h1">Race mới</h1>
+        <p>
+          Chọn file GPX của tuyến và đặt giờ xuất phát. Cự ly, D+/D- tính ngay trên máy bạn từ file này (nhãn ROUTE). Ngày race, mở app điện thoại ở vạch xuất phát, bấm "Sẵn sàng": race tự bắt đầu khi bạn rời vạch sau giờ xuất phát.
+        </p>
       </div>
 
+      {picked.kind === 'idle' && (
+        <label
+          className="rn-drop"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            const file = e.dataTransfer.files?.[0];
+            if (file) void onFile(file);
+          }}
+        >
+          <span className="rn-drop-plus" aria-hidden>+</span>
+          <b>Chọn file GPX</b>
+          <span>hoặc kéo thả vào đây · .gpx</span>
+          {fileInput}
+        </label>
+      )}
+
       {picked.kind === 'rejected' && (
-        <div className="rn-err" role="alert">
-          <b>File bị từ chối</b>
+        <div className="rn-reject" role="alert">
+          <b>File bị từ chối · {picked.fileName}</b>
           <ul>{picked.errors.map((e, i) => <li key={i}>{e.message}</li>)}</ul>
+          <label className="sp-btn rn-file">
+            Chọn file khác
+            {fileInput}
+          </label>
         </div>
       )}
 
       {picked.kind === 'ready' && (
-        <>
-          <div className="rn-summary">
-            <div className="sp-stat">
-              <small>Cự ly <span className="sp-tag route">ROUTE</span></small>
-              <b>{formatKm(picked.stats.totalDistanceMeters)}</b>
+        <div className="nr-grid">
+          <div className="nr-left">
+            <div className="rn-filebar">
+              <i aria-hidden />
+              <span>{picked.fileName}</span>
+              <label className="rn-filebar-change">
+                Đổi file
+                {fileInput}
+              </label>
             </div>
-            {elevation?.status === 'AVAILABLE' && (
-              <>
-                <div className="sp-stat"><small>D+ <span className="sp-tag route">ROUTE</span></small><b>{formatMeters(elevation.gainMeters)}</b></div>
-                <div className="sp-stat"><small>D- <span className="sp-tag route">ROUTE</span></small><b>{formatMeters(elevation.lossMeters)}</b></div>
-                <div className="sp-stat"><small>Nguồn độ cao</small><b>{elevation.source}{elevation.provider ? ` · ${elevation.provider}` : ''}</b></div>
-              </>
-            )}
-            <div className="sp-stat"><small>Checkpoint</small><b>{picked.checkpoints.length}</b></div>
+            <MapSwitch mode={mapMode} onChange={setMapMode} />
+            {mapMode === '3d' ? <RouteMap3D points={picked.route.points} checkpoints={views.map((v) => ({ name: v.checkpoint.name, lat: v.checkpoint.lat, lon: v.checkpoint.lon, type: v.checkpoint.type, confirmed: v.status === 'CONFIRMED_PASSED' }))} /> : <RouteMap points={picked.route.points} checkpoints={views} highlightIndex={null} onHoverIndex={() => undefined} />}
           </div>
-          {elevation?.status === 'UNAVAILABLE' && <p className="sp-note">{elevation.message}</p>}
-          {elevation?.status === 'UNRELIABLE' && <p className="sp-note">Độ cao không đáng tin, không hiển thị D+/D-. {elevation.reasons.map((r) => r.message).join(' ')}</p>}
-          {picked.warnings.map((w, i) => <p className="sp-note" key={`w${i}`}>{w.message}</p>)}
-          {picked.notes.map((n, i) => <p className="sp-note" key={`n${i}`}>{n}</p>)}
 
-          <MapSwitch mode={mapMode} onChange={setMapMode} />
-          {mapMode === '3d' ? <RouteMap3D points={picked.route.points} checkpoints={views.map((v) => ({ name: v.checkpoint.name, lat: v.checkpoint.lat, lon: v.checkpoint.lon, type: v.checkpoint.type, confirmed: v.status === 'CONFIRMED_PASSED' }))} /> : <RouteMap points={picked.route.points} checkpoints={views} highlightIndex={null} onHoverIndex={() => undefined} />}
+          <div className="nr-right">
+            <div className="rn-summary two">
+              <div className="sp-stat">
+                <small>Cự ly <span className="sp-tag">ROUTE</span></small>
+                <b>{formatKm(picked.stats.totalDistanceMeters)}</b>
+              </div>
+              {elevation?.status === 'AVAILABLE' && (
+                <>
+                  <div className="sp-stat"><small>D+ / D- <span className="sp-tag">ROUTE</span></small><b>{formatMeters(elevation.gainMeters)} / {formatMeters(elevation.lossMeters)}</b></div>
+                  <div className="sp-stat"><small>Nguồn độ cao</small><b className="sm">{elevation.source}{elevation.provider ? ` · ${elevation.provider}` : ''}</b></div>
+                </>
+              )}
+              <div className="sp-stat"><small>Checkpoint</small><b className="sm">{picked.checkpoints.length}</b></div>
+            </div>
+            {elevation?.status === 'UNAVAILABLE' && <p className="sp-note warn">{elevation.message}</p>}
+            {elevation?.status === 'UNRELIABLE' && <p className="sp-note warn">Độ cao không đáng tin, không hiển thị D+/D-. {elevation.reasons.map((r) => r.message).join(' ')}</p>}
+            {picked.warnings.map((w, i) => <p className="sp-note warn" key={`w${i}`}>{w.message}</p>)}
+            {picked.notes.map((n, i) => <p className="sp-note warn" key={`n${i}`}>{n}</p>)}
 
-          <form
-            className="rn-form"
-            style={{ maxWidth: 420, marginTop: 22 }}
-            onSubmit={(e) => {
-              e.preventDefault();
-              void create();
-            }}
-          >
-            <div>
-              <label htmlFor="race">Tên race</label>
-              <input id="race" type="text" required maxLength={200} value={raceName} onChange={(e) => setRaceName(e.target.value)} />
-              <p className="hint">Cổ động viên thấy tên này trên trang theo dõi.</p>
-            </div>
-            <div>
-              <label htmlFor="start">Giờ xuất phát</label>
-              <input id="start" type="datetime-local" required value={startLocal} onChange={(e) => setStartLocal(e.target.value)} />
-              <p className="hint">Theo giờ của máy bạn. Sửa được cho tới khi race bắt đầu.</p>
-            </div>
-            {error && <p className="rn-err" role="alert">{error}</p>}
-            <div className="rn-actions">
-              <button className="sp-btn" type="submit" disabled={busy}>{busy ? 'Đang tạo…' : 'Tạo race'}</button>
-            </div>
-          </form>
+            <form
+              className="rn-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void create();
+              }}
+            >
+              <div>
+                <label htmlFor="race">Tên race <span className="rn-label-note">· cổ động viên thấy tên này</span></label>
+                <input id="race" type="text" required maxLength={200} value={raceName} onChange={(e) => setRaceName(e.target.value)} />
+              </div>
+              <div>
+                <label htmlFor="start">Giờ xuất phát <span className="rn-label-note">· theo giờ máy bạn, sửa được tới khi race bắt đầu</span></label>
+                <input id="start" type="datetime-local" required value={startLocal} onChange={(e) => setStartLocal(e.target.value)} />
+              </div>
+              {error && <p className="rn-err" role="alert">{error}</p>}
+              <div className="rn-actions">
+                <button className="sp-btn primary rn-big" type="submit" disabled={busy}>
+                  {busy ? <span className="au-spin" aria-hidden /> : null}
+                  {busy ? 'Đang tạo…' : 'Tạo race'}
+                </button>
+                <Link href="/runs" className="rn-quiet">Huỷ</Link>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {picked.kind !== 'ready' && (
+        <>
+          {error && <p className="rn-err" role="alert">{error}</p>}
+          <Link href="/runs" className="rn-back">← Danh sách race</Link>
         </>
       )}
-      {error && picked.kind !== 'ready' && <p className="rn-err" role="alert">{error}</p>}
     </div>
   );
 }

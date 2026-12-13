@@ -1,13 +1,23 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
+/** The small progress bar after the wordmark: a track, the part already run, the runner's dot. */
+export function BrandMark() {
+  return (
+    <span className="brand-mark" aria-hidden>
+      <i />
+      <b />
+    </span>
+  );
+}
+
 /** Top bar of every page: the wordmark on the left, page links or a status on the right. */
 export function SiteNav({ children, links }: { children?: ReactNode; links?: ReactNode }) {
   return (
     <header className="sp-nav">
       <div className="sp-nav-in">
         <Link href="/" className="sp-brand" aria-label="RunCheer, trang đầu">
-          RunCheer<span className="sp-brand-mark" aria-hidden>//</span>
+          RunCheer<BrandMark />
         </Link>
         {links ? <nav className="sp-links" aria-label="Điều hướng">{links}</nav> : null}
         {children ? <div className="sp-nav-end">{children}</div> : null}
@@ -21,12 +31,10 @@ export function SiteFooter({ note, map = false }: { note?: ReactNode; map?: bool
   return (
     <footer className="sp-foot">
       <div className="sp-foot-in">
-        <p className="sp-foot-note">
-          {note ?? null}
-          {note && map ? ' ' : null}
-          {map ? 'Bản đồ: OpenFreeMap · © OpenMapTiles · dữ liệu © OpenStreetMap.' : null}
-          {!note && !map ? 'Người thân xem bạn chạy, không cần cài app.' : null}
-        </p>
+        <div className="sp-foot-note">
+          <span>{note ?? 'Người thân xem bạn chạy, không cần cài app.'}</span>
+          {map ? <span>Bản đồ: OpenFreeMap · © OpenMapTiles · dữ liệu © OpenStreetMap</span> : null}
+        </div>
         <div className="sp-wordmark" aria-hidden>
           RunCheer
         </div>

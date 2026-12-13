@@ -62,8 +62,7 @@ function DisplayNameForm() {
           Lưu tên
         </button>
       </div>
-      {saved ? <p className="sp-legend">Đã lưu trên trình duyệt này: {saved}</p> : null}
-      <p className="sp-legend">Tên này giúp Runner biết ai gửi lời cổ vũ. Gửi lời cổ vũ và nhắc nhở sẽ có ở bản sau.</p>
+      {saved ? <p className="sp-saved">Đã lưu trên trình duyệt này: {saved}</p> : null}
     </div>
   );
 }
@@ -112,11 +111,14 @@ export function SpectatorDashboard({ view, embedded = false }: { view: Spectator
       )}
 
       <header className="sp-wrap sp-hero">
-        <span className="sp-chip">{view.raceName ?? 'Buổi chạy'}</span>
-        <h1 className="sp-display">
-          {view.runnerName}
-          {live ? <span className="sp-live-dot" aria-label="đang chạy" /> : null}
-        </h1>
+        <div className="sp-hero-name">
+          <span className="sp-chip">{view.raceName ?? 'Buổi chạy'}</span>
+          <h1 className="sp-display">
+            {view.runnerName}
+            {live ? <span className="sp-live-dot" aria-label="đang chạy" /> : null}
+          </h1>
+        </div>
+        <div className="sp-hero-now">
         <p className="sp-lede">
           {view.status === 'SCHEDULED'
             ? `Chưa xuất phát${view.scheduledStartAt !== undefined ? ` · dự kiến ${when(view.scheduledStartAt)}` : ''}. Trang tự cập nhật khi Runner bắt đầu.`
@@ -133,10 +135,11 @@ export function SpectatorDashboard({ view, embedded = false }: { view: Spectator
             Dữ liệu chưa được cập nhật {Math.round(view.dataAgeSeconds / 60) >= 1 ? `${Math.round(view.dataAgeSeconds / 60)} phút` : `${Math.round(view.dataAgeSeconds)} giây`}, đang hiển thị vị trí cuối cùng.
           </div>
         )}
+        </div>
       </header>
 
-      <section className="sp-band" aria-label="Số liệu chính">
-        <div className="sp-wrap">
+      <section className="sp-wrap sp-band" aria-label="Số liệu chính">
+        <div className="sp-band-in">
           <CourseTrack
             totalMeters={view.stats.totalDistanceMeters}
             {...(matched ? { progressMeters: matched.matchedMeters } : {})}
@@ -155,8 +158,16 @@ export function SpectatorDashboard({ view, embedded = false }: { view: Spectator
       </section>
 
       <section className="sp-wrap sp-section">
-        <SectionHead eyebrow="Bản đồ trực tiếp" title="Vị trí" aside={<span className="sp-legend-inline">Tuyến {formatKm(view.stats.totalDistanceMeters)} <Tag>ROUTE</Tag></span>} />
-        <MapSwitch mode={mapMode} onChange={setMapMode} />
+        <SectionHead
+          eyebrow="Bản đồ trực tiếp"
+          title="Vị trí"
+          aside={
+            <>
+              <span className="sp-legend-inline">Tuyến {formatKm(view.stats.totalDistanceMeters)} <Tag>ROUTE</Tag></span>
+              <MapSwitch mode={mapMode} onChange={setMapMode} />
+            </>
+          }
+        />
         {mapMode === '3d' ? (
           <RouteMap3D
             points={view.route.points}
@@ -169,78 +180,86 @@ export function SpectatorDashboard({ view, embedded = false }: { view: Spectator
           <RouteMap points={view.route.points} checkpoints={view.checkpoints} runner={runnerAt} highlightIndex={hover} onHoverIndex={setHover} overlay={overlay} bottomInset={inset} />
         )}
         <p className="sp-legend">
-          <span className="key key-dot" /> vị trí đã khớp vào tuyến (ước tính) &nbsp; <span className="key key-raw" /> vị trí GPS thô &nbsp; Chấm đỏ trên biểu đồ độ cao: Runner đang ở đây (ước tính).
+          <span className="key key-dot" /> vị trí đã khớp vào tuyến (ước tính) &nbsp; <span className="key key-raw" /> vị trí GPS thô &nbsp; Chấm xanh trên biểu đồ độ cao: Runner đang ở đây (ước tính); phần tô xanh là quãng đã chạy (ước tính).
         </p>
       </section>
 
-      {view.status !== 'SCHEDULED' && (
-        <section className="sp-wrap sp-section">
-          <SectionHead eyebrow="Đã chạy" title="Pace từng km" aside={<Tag>ESTIMATED</Tag>} />
-          <Splits splits={view.splits} live={live} />
-          <p className="sp-legend">Tính từ tiến độ ước tính dọc tuyến; thanh dài hơn là km nhanh hơn, màu đỏ là km nhanh nhất.</p>
-        </section>
-      )}
-
-      <section className="sp-wrap sp-section">
-        <SectionHead eyebrow="Phía trước" title="Địa hình sắp tới" />
-        <div className="sp-terrain">
-          {view.upcomingTerrain ? (
-            <>
-              <p className="sp-terrain-head">
-                {view.upcomingTerrain.headline} <Tag>ROUTE</Tag>
-              </p>
-              <p className="sp-terrain-sub">
-                {view.upcomingTerrain.distance} <Tag>ESTIMATED</Tag>
-              </p>
-            </>
-          ) : view.terrain.status === 'UNAVAILABLE' ? (
-            <p className="sp-terrain-head">{view.terrain.message}</p>
-          ) : matched ? (
-            <p className="sp-terrain-head">Phía trước không còn đoạn địa hình nào khác.</p>
-          ) : (
-            <p className="sp-terrain-head">Chưa xác định được vị trí trên tuyến.</p>
-          )}
-        </div>
-
-        {elevation.status !== 'UNAVAILABLE' ? (
-          <div className="sp-chart">
-            {elevation.status === 'AVAILABLE' && (
-              <div className="sp-elev">
-                <span><small>D+</small>{formatMeters(elevation.gainMeters)}</span>
-                <span><small>D-</small>{formatMeters(elevation.lossMeters)}</span>
-                <span><small>Cao nhất</small>{formatMeters(elevation.highestMeters)}</span>
-                <span><small>Thấp nhất</small>{formatMeters(elevation.lowestMeters)}</span>
-                <Tag>{elevation.provider ?? elevation.source}</Tag>
-              </div>
-            )}
-            {elevation.status === 'UNRELIABLE' && <div className="sp-note">Độ cao không đáng tin, không hiển thị D+/D-: {elevation.reasons.map((r) => r.message).join(' ')}</div>}
+      <section className="sp-wrap sp-section sp-two">
+        {view.status !== 'SCHEDULED' && (
+          <div>
+            <SectionHead eyebrow="Đã chạy" title="Pace từng km" aside={<Tag>ESTIMATED</Tag>} />
+            <Splits splits={view.splits} live={live} />
+            <p className="sp-legend">Tính từ tiến độ ước tính dọc tuyến; thanh dài hơn là km nhanh hơn, màu nhấn là km nhanh nhất.</p>
           </div>
-        ) : (
-          <div className="sp-note">{elevation.message}</div>
         )}
+
+        <div>
+          <SectionHead eyebrow="Phía trước" title="Địa hình sắp tới" />
+          <div className="sp-terrain">
+            <div className="sp-terrain-top">
+              <span className="sp-terrain-icon" aria-hidden>
+                <svg width="24" height="20" viewBox="0 0 24 20" fill="none"><path d="M2 18L10 8l4 4 8-10" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              </span>
+              <div>
+                {view.upcomingTerrain ? (
+                  <>
+                    <p className="sp-terrain-head">
+                      {view.upcomingTerrain.headline} <Tag>ROUTE</Tag>
+                    </p>
+                    <p className="sp-terrain-sub">
+                      {view.upcomingTerrain.distance} <Tag>ESTIMATED</Tag>
+                    </p>
+                  </>
+                ) : view.terrain.status === 'UNAVAILABLE' ? (
+                  <p className="sp-terrain-head">{view.terrain.message}</p>
+                ) : matched ? (
+                  <p className="sp-terrain-head">Phía trước không còn đoạn địa hình nào khác.</p>
+                ) : (
+                  <p className="sp-terrain-head">Chưa xác định được vị trí trên tuyến.</p>
+                )}
+              </div>
+            </div>
+
+            {elevation.status === 'AVAILABLE' && (
+              <>
+                <div className="sp-elev">
+                  <span><small>D+</small>{formatMeters(elevation.gainMeters)}</span>
+                  <span><small>D-</small>{formatMeters(elevation.lossMeters)}</span>
+                  <span><small>Cao nhất</small>{formatMeters(elevation.highestMeters)}</span>
+                  <span><small>Thấp nhất</small>{formatMeters(elevation.lowestMeters)}</span>
+                </div>
+                <span className="sp-elev-src">Cả tuyến <Tag>ROUTE</Tag> · nguồn độ cao: {elevation.provider ?? elevation.source}</span>
+              </>
+            )}
+            {elevation.status === 'UNRELIABLE' && <div className="sp-note warn">Độ cao không đáng tin, không hiển thị D+/D-: {elevation.reasons.map((r) => r.message).join(' ')}</div>}
+            {elevation.status === 'UNAVAILABLE' && <div className="sp-note warn">{elevation.message}</div>}
+          </div>
+        </div>
       </section>
 
       <section className="sp-wrap sp-section">
         <SectionHead eyebrow="Theo thứ tự trên tuyến" title="Checkpoint" />
-        <ol className="sp-cps">
+        <ol className="sp-cpcs">
           {view.checkpoints.map((c, i) => (
-            <li key={c.checkpoint.id} className={`sp-cp${c.isNext ? ' next' : ''}${c.status === 'CONFIRMED_PASSED' ? ' done' : ''}${c.status === 'ESTIMATED_PASSED' ? ' est' : ''}`}>
-              <span className="sp-cp-n">{String(i + 1).padStart(2, '0')}</span>
-              <div className="sp-cp-body">
+            <li key={c.checkpoint.id} className={`sp-cpc${c.isNext ? ' next' : ''}${c.status === 'CONFIRMED_PASSED' ? ' done' : ''}`}>
+              <div className="sp-cpc-top">
+                <span className="sp-cpc-n">{String(i + 1).padStart(2, '0')}</span>
+                <span className="sp-cpc-state">
+                  {c.label}
+                  {c.status === 'CONFIRMED_PASSED' && <Tag>CONFIRMED</Tag>}
+                  {c.status === 'ESTIMATED_PASSED' && <Tag>ESTIMATED</Tag>}
+                </span>
+              </div>
+              <div className="sp-cpc-name">
                 <b>{c.checkpoint.name}</b>
                 <small>
                   {CHECKPOINT_TYPE_LABELS[c.checkpoint.type]}
                   {c.distanceToMeters !== undefined ? ` · ${c.isNext ? 'kế tiếp, ' : ''}còn ${formatKm(c.distanceToMeters)} (ước tính)` : ''}
                 </small>
               </div>
-              <span className="sp-cp-km">
+              <span className="sp-cpc-km">
                 km {formatKm(c.checkpoint.distanceMeters).replace(' km', '')}
                 <Tag>ROUTE</Tag>
-              </span>
-              <span className="sp-cp-state">
-                {c.label}
-                {c.status === 'CONFIRMED_PASSED' && <Tag>CONFIRMED</Tag>}
-                {c.status === 'ESTIMATED_PASSED' && <Tag>ESTIMATED</Tag>}
               </span>
             </li>
           ))}
@@ -249,8 +268,14 @@ export function SpectatorDashboard({ view, embedded = false }: { view: Spectator
       </section>
 
       <section className="sp-wrap sp-section">
-        <SectionHead eyebrow="Gửi tới Runner" title="Cổ vũ" />
-        <DisplayNameForm />
+        <div className="sp-cheer">
+          <div>
+            <span className="eyebrow">Gửi tới Runner</span>
+            <h2 className="sp-h2" style={{ marginTop: 10 }}>Cổ vũ</h2>
+            <p>Tên này giúp Runner biết ai gửi lời cổ vũ. Gửi lời cổ vũ và nhắc nhở sẽ có ở bản sau.</p>
+          </div>
+          <DisplayNameForm />
+        </div>
       </section>
 
       {embedded ? null : <SiteFooter map note={'"Đã qua" chỉ hiện khi Runner xác nhận; còn lại là "ước tính đã qua".'} />}
