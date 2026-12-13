@@ -52,7 +52,15 @@
       ],
       "expo-status-bar",
       "expo-font",
-      "./plugins/without-push.js"
+      "./plugins/without-push.js",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": true
+        }
+      ]
     ]
   }
 }

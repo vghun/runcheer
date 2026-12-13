@@ -9,10 +9,11 @@ import { localNotifier } from '../notifications';
 import type { RunInfo, RunState } from '../engine/types';
 import { isTracking, stopTracking } from '../location';
 import { clearRun, runStore } from '../storage';
+import { fileVoiceCache } from '../voices';
 import { colors, fonts, s } from '../theme';
 import { Button, Chevron, Dot, InfoRows, RoundButton, SectionTitle, ShareIcon, Sheet, SourceTag } from '../ui';
 
-const deps = { store: runStore, uploader: httpUploader, notifier: localNotifier };
+const deps = { store: runStore, uploader: httpUploader, notifier: localNotifier, voices: fileVoiceCache };
 const hhmm = (ms: number) => new Date(ms).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const km = (m: number) => (m / 1000).toFixed(2).replace('.', ',');
 

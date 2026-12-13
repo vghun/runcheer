@@ -4,6 +4,7 @@ import * as TaskManager from 'expo-task-manager';
 import { httpUploader } from '../api';
 import { processFixes } from '../engine/run-engine';
 import { localNotifier } from '../notifications';
+import { fileVoiceCache } from '../voices';
 import { runStore } from '../storage';
 
 export const LOCATION_TASK = 'runcheer-location-task';
@@ -29,7 +30,7 @@ export function toFix(l: LocationObject): GpsFix {
 TaskManager.defineTask<LocationTaskData>(LOCATION_TASK, async ({ data, error }) => {
   if (error || !data?.locations?.length) return;
   try {
-    await processFixes({ store: runStore, uploader: httpUploader, notifier: localNotifier }, data.locations.map(toFix), Date.now());
+    await processFixes({ store: runStore, uploader: httpUploader, notifier: localNotifier, voices: fileVoiceCache }, data.locations.map(toFix), Date.now());
   } catch {
     // The state is saved before any upload, so a failure here loses no fix.
   }

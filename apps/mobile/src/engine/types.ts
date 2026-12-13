@@ -51,9 +51,19 @@ export interface RemoteMessage {
   text: string;
   authorName?: string;
   trigger?: MessageTrigger;
+  /** A voice recording: `url` is a signed address that stops working at `urlExpiresAt`. */
+  audio?: { durationMs: number; url?: string; urlExpiresAt?: number };
   hidden: boolean;
   createdAt: number;
 }
+
+/** Downloads voice recordings to the phone (FR-064 "tải sẵn"). Implemented with the file system in the app. */
+export interface VoiceCache {
+  ensure(messages: readonly RemoteMessage[]): Promise<{ have: number; total: number }>;
+}
+
+/** A scheduled message as kept on the phone: `voiceMs` when it is a recording. */
+export type StoredScheduled = ScheduledMessage & { voiceMs?: number };
 
 /** A message that was shown (or put in the inbox) during this run: what the run screen lists. */
 export interface FeedItem {
@@ -66,6 +76,8 @@ export interface FeedItem {
   at: number;
   /** Scheduled messages: the mark in words ("Tại km 7"). */
   mark?: string;
+  /** A voice recording of this length: played aloud when it shows (owner's choice, 13/12/2026). */
+  voiceMs?: number;
 }
 
 /**
@@ -74,7 +86,9 @@ export interface FeedItem {
  */
 export interface RunMessages {
   /** Downloaded scheduled messages, hidden ones left out. */
-  scheduled: ScheduledMessage[];
+  scheduled: StoredScheduled[];
+  /** Voice recordings of the scheduled messages on the phone / in all ("đã tải X/Y"). */
+  voices?: { have: number; total: number };
   /** When the scheduled list was last downloaded (epoch ms). Undefined: never downloaded on this phone. */
   syncedAt?: number;
   /** Why the last download failed. Cleared by the next success. */
@@ -174,4 +188,5 @@ export interface EngineDeps {
   store: RunStore;
   uploader: Uploader;
   notifier?: Notifier;
+  voices?: VoiceCache;
 }

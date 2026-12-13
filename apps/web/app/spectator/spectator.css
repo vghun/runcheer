@@ -162,6 +162,14 @@
 .sp-link { min-height: 36px; padding: 0 12px; border: 0; border-radius: 11px; background: var(--sf2); color: var(--ink); font: 500 13.5px/1 var(--f-body); cursor: pointer; }
 .sp-link.bad { color: var(--bad); }
 
+.sp-voice { display: grid; gap: 6px; }
+.sp-voice audio, .sp-mine-audio { height: 40px; max-width: 100%; }
+.sp-mine-audio { grid-column: 1; width: 100%; }
+.sp-rec-btn i, .sp-rec i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--bad); }
+.sp-rec { display: inline-flex; align-items: center; gap: 8px; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.sp-rec i { animation: sp-blink 1s infinite; }
+.sp-form .sp-btn.ghost.sp-rec-btn { justify-self: start; }
+
 /* ---- Forms and buttons ---- */
 .sp-form label { display: block; margin: 0 0 7px; font-size: 13px; font-weight: 500; color: var(--mut); }
 .sp-inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

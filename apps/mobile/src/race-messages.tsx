@@ -5,6 +5,7 @@ import { ApiError, setMessageHidden } from './api';
 import type { RemoteMessage } from './engine/types';
 import { raceMessages } from './races';
 import { colors, fonts, s } from './theme';
+import { hasVoice, playVoice } from './voices';
 import { SectionTitle } from './ui';
 
 const REVIEW_TEXT = { BEYOND_ROUTE: 'Cần xem lại: mốc km vượt quá tuyến hiện tại, sẽ không hiện.', CHECKPOINT_GONE: 'Cần xem lại: checkpoint không còn trên tuyến, sẽ không hiện.' } as const;
@@ -61,7 +62,16 @@ export function RaceMessages({ raceId, checkpoints, totalMeters, onSignedOut }: 
         return (
           <View key={m.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 4, borderBottomWidth: 1, borderBottomColor: colors.line, opacity: m.hidden ? 0.55 : 1 }}>
             <View style={{ flex: 1, gap: 3 }}>
-              <Text style={{ fontFamily: fonts.medium, fontSize: 14.5, lineHeight: 20, color: colors.ink, textDecorationLine: m.hidden ? 'line-through' : 'none' }}>{m.text}</Text>
+              {m.text ? <Text style={{ fontFamily: fonts.medium, fontSize: 14.5, lineHeight: 20, color: colors.ink, textDecorationLine: m.hidden ? 'line-through' : 'none' }}>{m.text}</Text> : null}
+              {m.audio ? (
+                hasVoice(m.id) ? (
+                  <Pressable onPress={() => void playVoice(m.id, m.audio?.durationMs)} accessibilityRole="button" style={({ pressed }) => ({ alignSelf: 'flex-start', paddingHorizontal: 12, height: 32, borderRadius: 16, justifyContent: 'center', backgroundColor: pressed ? colors.sf2 : colors.ink })}>
+                    <Text style={{ fontFamily: fonts.semi, fontSize: 12.5, color: colors.onblk }}>▶ Nghe · {Math.max(1, Math.round(m.audio.durationMs / 1000))} giây</Text>
+                  </Pressable>
+                ) : (
+                  <Text style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.mut }}>Ghi âm {Math.max(1, Math.round(m.audio.durationMs / 1000))} giây (chưa tải về máy)</Text>
+                )
+              ) : null}
               <Text style={{ fontFamily: fonts.body, fontSize: 12, color: colors.mut }}>
                 {describeTrigger(m.trigger!, checkpoints)} · {m.authorName ?? 'Cổ động viên'}
                 {m.hidden ? ' · đã ẩn' : ''}
@@ -83,7 +93,7 @@ export function RaceMessages({ raceId, checkpoints, totalMeters, onSignedOut }: 
       {error ? <Text style={s.err}>{error}</Text> : null}
       {list && scheduled.length > 0 ? (
         <Text style={{ fontFamily: fonts.body, fontSize: 12, lineHeight: 18, color: colors.mut, marginTop: 10, paddingHorizontal: 4 }}>
-          {list.offline ? `Bản lưu trên máy lúc ${when(list.at)} (không có mạng). ` : ''}Lời nhắn đã ẩn không bao giờ hiện. Trong lúc chạy, lời nhắn hiện dạng chữ trên màn hình và thông báo, không đọc thành tiếng.
+          {list.offline ? `Bản lưu trên máy lúc ${when(list.at)} (không có mạng). ` : ''}Lời nhắn đã ẩn không bao giờ hiện. Trong lúc chạy, chữ hiện trên màn hình và thông báo (không đọc thành tiếng); ghi âm được tự phát thành tiếng.
         </Text>
       ) : null}
     </View>

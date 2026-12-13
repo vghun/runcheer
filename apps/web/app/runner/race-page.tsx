@@ -55,6 +55,7 @@ interface RunnerMessage {
   text: string;
   authorName?: string;
   trigger?: MessageTrigger;
+  audio?: { durationMs: number; url?: string };
   hidden: boolean;
   createdAt: number;
 }
@@ -108,7 +109,8 @@ function RaceMessages({ race, totalMeters }: { race: RaceDetail; totalMeters: nu
             return (
               <li key={m.id} className={m.hidden ? 'hidden' : ''}>
                 <div>
-                  <p>{m.text}</p>
+                  {m.text ? <p>{m.text}</p> : null}
+                  {m.audio?.url ? <audio controls preload="none" src={m.audio.url} aria-label={`Ghi âm ${Math.round(m.audio.durationMs / 1000)} giây`} /> : null}
                   <small>
                     {describeTrigger(m.trigger!, race.checkpoints)} · {m.authorName ?? 'Cổ động viên'}
                     {m.hidden ? ' · đã ẩn' : ''}
@@ -124,7 +126,7 @@ function RaceMessages({ race, totalMeters }: { race: RaceDetail; totalMeters: nu
         </ul>
       ) : null}
       {error ? <p className="rn-err" role="alert">{error}</p> : null}
-      {messages && messages.length > 0 ? <p className="rd-msg-note">Lời nhắn đã ẩn không bao giờ hiện. Trong lúc chạy, lời nhắn hiện dạng chữ trên màn hình và thông báo của điện thoại, không đọc thành tiếng.</p> : null}
+      {messages && messages.length > 0 ? <p className="rd-msg-note">Lời nhắn đã ẩn không bao giờ hiện. Trong lúc chạy, chữ hiện trên màn hình và thông báo của điện thoại (không đọc thành tiếng); ghi âm được phát thành tiếng.</p> : null}
     </section>
   );
 }

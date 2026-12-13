@@ -7,7 +7,7 @@ import { ScryptPasswordHasher } from './accounts/password.js';
 import { ShareLinksCleaner } from './accounts/share-links-cleaner.js';
 import { readConfig } from './config.js';
 import { createPersistence, type Persistence } from './persistence.js';
-import { MessagesCleaner, MessagesService } from './messages/index.js';
+import { InMemoryVoiceStorage, MessagesCleaner, MessagesService, SupabaseVoiceStorage } from './messages/index.js';
 import { RunnerMessagesController, SpectatorMessagesController } from './messages/messages.controller.js';
 import { RacesCleaner, RacesService } from './races/index.js';
 import { RacesController } from './races/races.controller.js';
@@ -50,9 +50,15 @@ const PERSISTENCE = Symbol('PERSISTENCE');
       // Built here, not from SpectatorService (which needs AccountsService, which needs this for its cleaner).
       useFactory: (p: Persistence, links: ShareLinksService, sessions: SessionsService, races: RacesService) => {
         const resolver = new SpectatorService(links, sessions, async () => undefined, races);
-        const messages = new MessagesService(p.messages, (token, now) => resolver.resolveTarget(token, now), races, sessions, randomUUID);
-        races.onDelete((id) => messages.deleteForRace(id));
-        sessions.onDelete((id) => messages.deleteForSession(id));
+        const config = readConfig();
+        // Voice recordings in the private bucket "voices" (signed URLs only); memory when Supabase is not set.
+        const voices =
+          config.supabaseUrl && config.supabaseServiceRoleKey
+            ? new SupabaseVoiceStorage({ url: config.supabaseUrl, serviceRoleKey: config.supabaseServiceRoleKey, bucket: config.voiceBucket })
+            : new InMemoryVoiceStorage();
+        const messages = new MessagesService(p.messages, (token, now) => resolver.resolveTarget(token, now), races, sessions, randomUUID, voices);
+        races.onDelete((id, runnerId) => messages.deleteForRace(id, runnerId));
+        sessions.onDelete((id, runnerId) => messages.deleteForSession(id, runnerId));
         return messages;
       },
     },

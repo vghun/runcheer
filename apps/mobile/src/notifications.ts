@@ -1,5 +1,6 @@
 import * as Notifications from 'expo-notifications';
 import type { Notifier } from './engine/types';
+import { playVoice } from './voices';
 
 /** Local notifications only (no push server). On iOS they also show on an Apple Watch while the iPhone is locked. */
 Notifications.setNotificationHandler({
@@ -49,10 +50,13 @@ export const localNotifier: Notifier = {
   async manualStartReminder(raceName) {
     await showNow(`${raceName ?? 'Race'} chưa bắt đầu`, 'Đã quá giờ xuất phát mà chưa thấy bạn rời vạch. Nếu đã chạy, mở RunCheer và bấm "Bắt đầu ngay".');
   },
-  // Text only: shown on the lock screen and the watch, never read aloud (the owner's decision, 13/12/2026).
+  // Text is never read aloud (owner, 13/12/2026); a spectator's own recording is played aloud, one at a time.
   async message(item) {
-    const from = item.authorName ? `Lời nhắn từ ${item.authorName}` : 'Lời nhắn cổ vũ';
+    const voice = item.voiceMs !== undefined;
+    const from = item.authorName ? `${voice ? 'Lời nhắn giọng nói' : 'Lời nhắn'} từ ${item.authorName}` : voice ? 'Lời nhắn giọng nói' : 'Lời nhắn cổ vũ';
     const late = item.outcome === 'SHOW_LATE' ? ' (trễ)' : '';
-    await showNow(`${from}${late}`, item.mark ? `${item.text}\n${item.mark}` : item.text);
+    const text = item.text || `Ghi âm ${Math.max(1, Math.round((item.voiceMs ?? 0) / 1000))} giây`;
+    await showNow(`${from}${late}`, item.mark ? `${text}\n${item.mark}` : text);
+    if (voice) await playVoice(item.id, item.voiceMs);
   },
 };

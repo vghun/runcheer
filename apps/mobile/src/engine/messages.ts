@@ -1,5 +1,5 @@
-import { describeTrigger, dueMessages, intakeInstant, type Delivery, type ScheduledMessage } from '@runcheer/geo-core';
-import type { EngineDeps, FeedItem, RemoteMessage, RunInfo, RunMessages, RunState } from './types';
+import { describeTrigger, dueMessages, intakeInstant, type Delivery } from '@runcheer/geo-core';
+import type { EngineDeps, FeedItem, RemoteMessage, RunInfo, RunMessages, RunState, StoredScheduled } from './types';
 
 /** Proposed values (SRS AC-014: an instant message reaches the phone in about 10 s with a network). */
 export const MESSAGE_TIMING = {
@@ -8,19 +8,36 @@ export const MESSAGE_TIMING = {
   scheduledRefreshArmedMs: 60_000,
   /** After the start the list is locked; the Runner may still hide one from the web. */
   scheduledRefreshLiveMs: 5 * 60_000,
+  /** A recording that failed to download is tried again after this long. */
+  voiceRetryMs: 20_000,
 };
 
 export const emptyMessages = (): RunMessages => ({ scheduled: [], delivered: {}, feed: [] });
 
 /** Scheduled messages the phone keeps: hidden ones never show (FR-064), so they are not kept at all. */
-export function toScheduled(remote: readonly RemoteMessage[]): ScheduledMessage[] {
+export function toScheduled(remote: readonly RemoteMessage[]): StoredScheduled[] {
   return remote
     .filter((m) => m.kind === 'SCHEDULED' && !m.hidden && m.trigger)
-    .map((m) => ({ id: m.id, text: m.text, trigger: m.trigger!, ...(m.authorName ? { authorName: m.authorName } : {}) }));
+    .map((m) => ({
+      id: m.id,
+      text: m.text,
+      trigger: m.trigger!,
+      ...(m.authorName ? { authorName: m.authorName } : {}),
+      ...(m.audio ? { voiceMs: m.audio.durationMs } : {}),
+    }));
 }
 
-function feedItem(d: Delivery, m: { id: string; text: string; authorName?: string }, kind: FeedItem['kind'], mark?: string): FeedItem {
-  return { id: m.id, kind, text: m.text, ...(m.authorName ? { authorName: m.authorName } : {}), outcome: d.outcome, at: d.at, ...(mark ? { mark } : {}) };
+function feedItem(d: Delivery, m: { id: string; text: string; authorName?: string; voiceMs?: number }, kind: FeedItem['kind'], mark?: string): FeedItem {
+  return {
+    id: m.id,
+    kind,
+    text: m.text,
+    ...(m.authorName ? { authorName: m.authorName } : {}),
+    outcome: d.outcome,
+    at: d.at,
+    ...(mark ? { mark } : {}),
+    ...(m.voiceMs !== undefined ? { voiceMs: m.voiceMs } : {}),
+  };
 }
 
 function record(msgs: RunMessages, items: Array<{ d: Delivery; item: FeedItem }>): RunMessages {
@@ -72,7 +89,10 @@ export async function syncMessages(deps: EngineDeps, info: RunInfo, state: RunSt
       const r = await deps.uploader.fetchRaceMessages({ serverUrl: info.serverUrl, raceId: info.race.id });
       if (r.kind === 'OK') {
         const { syncProblem: _cleared, ...rest } = msgs;
-        msgs = { ...rest, scheduled: toScheduled(r.messages), syncedAt: now };
+        const voices = deps.voices ? await deps.voices.ensure(r.messages.filter((m) => m.kind === 'SCHEDULED')).catch(() => undefined) : undefined;
+        msgs = { ...rest, scheduled: toScheduled(r.messages), syncedAt: now, ...(voices ? { voices } : {}) };
+        // A recording not downloaded yet is tried again at the next refresh, sooner than usual.
+        if (voices && voices.have < voices.total) msgs = { ...msgs, syncedAt: now - every + MESSAGE_TIMING.voiceRetryMs };
       } else msgs = { ...msgs, syncProblem: 'Chưa tải được lời nhắn mới nhất. Đang dùng bản đã tải trên máy.' };
     }
   }
@@ -84,11 +104,13 @@ export async function syncMessages(deps: EngineDeps, info: RunInfo, state: RunSt
     const r = await deps.uploader.fetchInstantMessages(info, msgs.instantAfter);
     if (r.kind === 'OK') {
       const instant = r.messages.filter((m) => m.kind === 'INSTANT' && !m.hidden);
+      // Recordings first, so they can play when shown; one that fails still shows as text.
+      if (deps.voices && instant.some((m) => m.audio)) await deps.voices.ensure(instant).catch(() => undefined);
       const decided = intakeInstant(instant, msgs.delivered, now);
       const byId = new Map(instant.map((m) => [m.id, m]));
       const items = decided.flatMap((d) => {
         const m = byId.get(d.messageId);
-        return m ? [{ d, item: feedItem(d, m, 'INSTANT') }] : [];
+        return m ? [{ d, item: feedItem(d, { ...m, ...(m.audio ? { voiceMs: m.audio.durationMs } : {}) }, 'INSTANT') }] : [];
       });
       msgs = record(msgs, items);
       const newest = instant.reduce((max, m) => Math.max(max, m.createdAt), msgs.instantAfter ?? 0);

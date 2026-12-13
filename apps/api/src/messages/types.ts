@@ -20,6 +20,8 @@ export interface MessageRecord {
   authorName?: string;
   /** SCHEDULED only. */
   trigger?: MessageTrigger;
+  /** A voice recording (WAV) in the private bucket. `text` may then be empty. */
+  audio?: { key: string; durationMs: number };
   /**
    * Hash of a random key kept in the spectator's browser. Lets that browser edit or delete its own messages and
    * counts the per-browser limits, without any sign-in. Never sent back.
@@ -38,6 +40,7 @@ export interface SpectatorMessage {
   text: string;
   authorName?: string;
   trigger?: MessageTrigger;
+  audio?: MessageAudio;
   createdAt: number;
   /** Scheduled messages can change until the race starts. */
   editable: boolean;
@@ -50,8 +53,17 @@ export interface RunnerMessage {
   text: string;
   authorName?: string;
   trigger?: MessageTrigger;
+  audio?: MessageAudio;
   hidden: boolean;
   createdAt: number;
+}
+
+/** A voice recording as the phone or a browser gets it: a signed address that expires (`url` missing if signing failed). */
+export interface MessageAudio {
+  durationMs: number;
+  url?: string;
+  /** Epoch ms after which `url` no longer works: ask the list again. */
+  urlExpiresAt?: number;
 }
 
 export interface MessageRepository {
@@ -84,4 +96,10 @@ export interface MessagesLimits {
   maxKmMeters: number;
   /** Longest running-time mark. */
   maxElapsedMs: number;
+  /** Longest voice recording (proposed 20 s). */
+  maxVoiceMs: number;
+  /** Largest voice file accepted (bytes). */
+  maxVoiceBytes: number;
+  /** How long a signed voice address works (seconds). */
+  voiceUrlTtlSec: number;
 }

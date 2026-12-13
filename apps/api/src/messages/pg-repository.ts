@@ -12,6 +12,8 @@ interface Row {
   trigger: MessageRecord['trigger'] | null;
   author_key_hash: string;
   hidden: boolean;
+  audio_key: string | null;
+  audio_ms: number | null;
   created_at: string | number;
   updated_at: string | number;
 }
@@ -28,6 +30,7 @@ const toRecord = (r: Row): MessageRecord => ({
   ...(r.author_name ? { authorName: r.author_name } : {}),
   ...(r.trigger ? { trigger: r.trigger } : {}),
   authorKeyHash: r.author_key_hash,
+  ...(r.audio_key ? { audio: { key: r.audio_key, durationMs: Number(r.audio_ms ?? 0) } } : {}),
   hidden: r.hidden,
   createdAt: Number(r.created_at),
   updatedAt: Number(r.updated_at),
@@ -39,9 +42,12 @@ export class PgMessageRepository implements MessageRepository {
 
   async insert(m: MessageRecord): Promise<void> {
     await this.db.query(
-      `insert into messages (id, runner_id, kind, race_id, session_id, body, author_name, trigger, author_key_hash, hidden, created_at, updated_at)
-       values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12)`,
-      [m.id, m.runnerId, m.kind, m.raceId ?? null, m.sessionId ?? null, m.text, m.authorName ?? null, m.trigger ? JSON.stringify(m.trigger) : null, m.authorKeyHash, m.hidden, m.createdAt, m.updatedAt],
+      `insert into messages (id, runner_id, kind, race_id, session_id, body, author_name, trigger, author_key_hash, hidden, created_at, updated_at, audio_key, audio_ms)
+       values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14)`,
+      [
+        m.id, m.runnerId, m.kind, m.raceId ?? null, m.sessionId ?? null, m.text, m.authorName ?? null, m.trigger ? JSON.stringify(m.trigger) : null,
+        m.authorKeyHash, m.hidden, m.createdAt, m.updatedAt, m.audio?.key ?? null, m.audio?.durationMs ?? null,
+      ],
     );
   }
 

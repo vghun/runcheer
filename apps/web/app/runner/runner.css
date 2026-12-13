@@ -259,3 +259,4 @@ a.rl-past-name:hover { color: var(--acTx); }
 .rd-msgs li.hidden { opacity: .55; }
 .rd-msgs li.hidden p { text-decoration: line-through; }
 .rd-msg-note { margin: 12px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--mut); max-width: 70ch; }
+.rd-msgs audio { height: 36px; max-width: 100%; margin-top: 2px; }

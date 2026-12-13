@@ -12,6 +12,7 @@ import { PgSessionRepository } from '../sessions/pg-repository.js';
 import { ShareLinksService } from '../share-links/index.js';
 import { PgShareLinkRepository } from '../share-links/pg-repository.js';
 import { MessagesService } from '../messages/messages.service.js';
+import { InMemoryVoiceStorage } from '../messages/voice-storage.js';
 import { PgMessageRepository } from '../messages/pg-repository.js';
 import { RacesCleaner, RacesService } from '../races/index.js';
 import { PgRaceRepository } from '../races/pg-repository.js';
@@ -42,6 +43,8 @@ const startBody = {
 };
 
 let pg: PGlite;
+/** Kept across simulated restarts, like the real bucket. */
+const voices = new InMemoryVoiceStorage();
 let db: Db;
 
 /** Builds the whole app on `db`. Calling it again simulates a server restart: same data, new objects. */
@@ -64,7 +67,9 @@ function boot(avatars = new InMemoryAvatarStorage(), mailer = new OutboxMailer()
     },
     races,
   );
-  const messages = new MessagesService(new PgMessageRepository(db), (t, n) => spectator.resolveTarget(t, n), races, sessions, randomUUID);
+  const messages = new MessagesService(new PgMessageRepository(db), (t, n) => spectator.resolveTarget(t, n), races, sessions, randomUUID, voices);
+  races.onDelete((id, runner) => messages.deleteForRace(id, runner));
+  sessions.onDelete((id, runner) => messages.deleteForSession(id, runner));
   return { sessions, links, races, accounts, spectator, avatars, mailer, messages };
 }
 
@@ -79,7 +84,7 @@ const count = async (table: string) => Number((await db.query<{ n: string | numb
 describe('database: schema and migrations', () => {
   it('applies each migration once', async () => {
     expect(await runMigrations(db)).toEqual([]);
-    expect(await count('schema_migrations')).toBe(3);
+    expect(await count('schema_migrations')).toBe(4);
   });
 
   it('turns row level security on for every table, so the public Supabase key reads nothing', async () => {
@@ -299,12 +304,19 @@ describe('database: messages (FR-064/066, migration 003)', () => {
     if (!link.ok) throw new Error(link.message);
     const key = 'k'.repeat(40);
     const posted = await a.messages.postFromSpectator(link.token, key, { text: 'Cố lên', authorName: 'Mẹ', trigger: { kind: 'CHECKPOINT', checkpointId: 'c1' } }, T0 + 1);
+    const pcm = Buffer.alloc(44 + 32_000);
+    pcm.write('RIFF', 0); pcm.write('WAVE', 8); pcm.write('fmt ', 12); pcm.writeUInt32LE(16, 16); pcm.writeUInt16LE(1, 20); pcm.writeUInt16LE(1, 22);
+    pcm.writeUInt32LE(16_000, 24); pcm.writeUInt16LE(16, 34); pcm.write('data', 36); pcm.writeUInt32LE(32_000, 40);
+    expect(await a.messages.postFromSpectator(link.token, key, { text: '', trigger: { kind: 'KM', meters: 50 }, audio: { wav: pcm.toString('base64') } }, T0 + 1)).toMatchObject({ ok: true, message: { audio: { durationMs: 1000 } } });
     expect(posted).toMatchObject({ ok: true });
     if (!posted.ok) return;
     expect(await a.messages.setHidden(id, 'not-a-uuid', { hidden: true }, T0 + 2)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
 
     const b = boot();
-    expect(await b.messages.listForRace(id, raceId)).toMatchObject({ ok: true, messages: [{ text: 'Cố lên', authorName: 'Mẹ', trigger: { kind: 'CHECKPOINT', checkpointId: 'c1' }, hidden: false }] });
+    expect(await b.messages.listForRace(id, raceId)).toMatchObject({
+      ok: true,
+      messages: [{ text: 'Cố lên', authorName: 'Mẹ', trigger: { kind: 'CHECKPOINT', checkpointId: 'c1' }, hidden: false }, { text: '', audio: { durationMs: 1000 } }],
+    });
     expect(await b.messages.editFromSpectator(link.token, key, posted.message.id, { text: 'Sửa', authorName: '' }, T0 + 3)).toMatchObject({ ok: true, message: { text: 'Sửa' } });
     const runId = randomUUID();
     await b.races.start(id, raceId, { sessionId: runId, startedAt: gun, startedBy: 'MANUAL' }, gun);
@@ -314,9 +326,10 @@ describe('database: messages (FR-064/066, migration 003)', () => {
     const instant = await c.messages.instantForSession(id, runId, String(gun));
     expect(instant).toMatchObject({ ok: true, messages: [{ text: 'Tức thời', createdAt: gun + 1000 }] });
     const view = await c.messages.viewForSpectator(link.token, key, gun + 2000);
-    expect(view.ok && view.view.mine.map((m) => m.text)).toEqual(['Tức thời', 'Sửa']);
+    expect(view.ok && view.view.mine.map((m) => m.text).sort()).toEqual(['', 'Sửa', 'Tức thời']);
     await c.sessions.end(id, runId, gun + HOUR);
     await c.races.delete(id, raceId, gun + 2 * HOUR);
     expect(await count('messages')).toBe(0);
+    expect(voices.files.size).toBe(0); // the row was gone by cascade, the file went by folder
   });
 });

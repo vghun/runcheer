@@ -2,6 +2,7 @@
 
 import { describeTrigger, reviewReason, type MessageTrigger, type SpectatorView } from '@runcheer/geo-core';
 import { useCallback, useEffect, useState } from 'react';
+import { blobToBase64, VoiceRecorder, type Recording } from './voice-recorder';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 const NAME_KEY = 'runcheer.spectatorName';
@@ -14,6 +15,7 @@ interface MyMessage {
   text: string;
   authorName?: string;
   trigger?: MessageTrigger;
+  audio?: { durationMs: number; url?: string };
   createdAt: number;
   editable: boolean;
 }
@@ -21,7 +23,7 @@ interface CheerView {
   canSchedule: boolean;
   canSendNow: boolean;
   mine: MyMessage[];
-  limits: { maxTextLength: number; maxAuthorNameLength: number; maxScheduledPerBrowser: number; instantIntervalMs: number };
+  limits: { maxTextLength: number; maxAuthorNameLength: number; maxScheduledPerBrowser: number; instantIntervalMs: number; maxVoiceMs: number };
   scheduledLeft: number;
 }
 
@@ -72,6 +74,7 @@ export function CheerBox({ token, view }: { token: string; view: SpectatorView }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [voice, setVoice] = useState<Recording | null>(null);
 
   const totalMeters = view.stats.totalDistanceMeters;
   const checkpoints = view.checkpoints
@@ -125,7 +128,8 @@ export function CheerBox({ token, view }: { token: string; view: SpectatorView }
       if (typeof t === 'string') return setError(t);
       body['trigger'] = t;
     }
-    if (!body['text']) return setError('Viết lời nhắn trước đã.');
+    if (voice && !editing) body['audio'] = { wav: await blobToBase64(voice.blob) };
+    if (!body['text'] && !body['audio']) return setError('Viết lời nhắn hoặc ghi âm trước đã.');
     setBusy(true);
     const r = editing
       ? await call(token, `/${encodeURIComponent(editing)}`, { method: 'PATCH', body: JSON.stringify(body) })
@@ -133,6 +137,7 @@ export function CheerBox({ token, view }: { token: string; view: SpectatorView }
     setBusy(false);
     if (!r.ok) return setError(r.message);
     setText('');
+    setVoice(null);
     setEditing(null);
     setDone(scheduled ? (editing ? 'Đã lưu thay đổi.' : 'Đã gửi. Lời nhắn sẽ hiện trên điện thoại Runner khi tới mốc.') : 'Đã gửi tới Runner.');
     await load();
@@ -199,7 +204,7 @@ export function CheerBox({ token, view }: { token: string; view: SpectatorView }
         ) : (
           <p>Buổi chạy đã kết thúc, không gửi thêm lời nhắn được.</p>
         )}
-        <p>Lời nhắn hiện trên màn hình và thông báo của điện thoại Runner, không đọc thành tiếng. Runner có thể ẩn lời nhắn.</p>
+        <p>Chữ hiện trên màn hình và thông báo của điện thoại Runner (không đọc thành tiếng); ghi âm được phát thành tiếng. Runner có thể ẩn lời nhắn.</p>
       </div>
 
       {open ? (
@@ -218,6 +223,12 @@ export function CheerBox({ token, view }: { token: string; view: SpectatorView }
           <span className="sp-count">
             {text.length}/{max}
           </span>
+          {!editing && (
+            <>
+              <label>Giọng nói (không bắt buộc)</label>
+              <VoiceRecorder maxMs={state.limits.maxVoiceMs} value={voice} onChange={setVoice} />
+            </>
+          )}
 
           {state.canSchedule && (
             <>
@@ -275,7 +286,7 @@ export function CheerBox({ token, view }: { token: string; view: SpectatorView }
           {error && <p className="sp-err">{error}</p>}
           {done && <p className="sp-saved">{done}</p>}
           <div className="sp-inline">
-            <button className="sp-btn primary" type="submit" disabled={busy || !text.trim() || full}>
+            <button className="sp-btn primary" type="submit" disabled={busy || (!text.trim() && !voice) || full}>
               {busy ? 'Đang gửi…' : editing ? 'Lưu thay đổi' : state.canSchedule ? 'Hẹn lời nhắn' : 'Gửi ngay'}
             </button>
             {editing && (
@@ -301,7 +312,14 @@ export function CheerBox({ token, view }: { token: string; view: SpectatorView }
           <ul>
             {state.mine.map((m) => (
               <li key={m.id} className={editing === m.id ? 'editing' : ''}>
-                <p className="sp-mine-text">{m.text}</p>
+                {m.text ? <p className="sp-mine-text">{m.text}</p> : null}
+                {m.audio ? (
+                  m.audio.url ? (
+                    <audio className="sp-mine-audio" controls preload="none" src={m.audio.url} aria-label={`Ghi âm ${Math.round(m.audio.durationMs / 1000)} giây`} />
+                  ) : (
+                    <p className="sp-mine-text">Ghi âm {Math.round(m.audio.durationMs / 1000)} giây</p>
+                  )
+                ) : null}
                 <small>
                   {m.trigger ? describeTrigger(m.trigger, checkpoints) : `Gửi lúc ${time(m.createdAt)}`}
                   {m.authorName ? ` · ${m.authorName}` : ''}

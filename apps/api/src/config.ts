@@ -22,6 +22,8 @@ export interface AppConfig {
   supabaseUrl?: string;
   supabaseServiceRoleKey?: string;
   avatarBucket: string;
+  /** Private bucket for spectators' voice recordings. */
+  voiceBucket: string;
   invitedEmails: string[];
   webBaseUrl: string;
 }
@@ -31,6 +33,7 @@ const clean = (v: string | undefined) => (v && v.trim() ? v.trim() : undefined);
 export function readConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const config: AppConfig = {
     avatarBucket: clean(env['SUPABASE_AVATAR_BUCKET']) ?? 'avatars',
+    voiceBucket: clean(env['SUPABASE_VOICE_BUCKET']) ?? 'voices',
     invitedEmails: (env['INVITED_EMAILS'] ?? '').split(',').map((e) => e.trim()).filter(Boolean),
     webBaseUrl: clean(env['WEB_BASE_URL']) ?? 'http://localhost:3000',
   };

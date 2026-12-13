@@ -5,7 +5,7 @@ import { InMemorySessionRepository, SessionsService } from '../sessions/index.js
 import { InMemoryShareLinkRepository, ShareLinksService } from '../share-links/index.js';
 import { SpectatorService } from '../spectator/spectator.service.js';
 import { InMemoryMessageRepository } from './in-memory.js';
-import { MessagesCleaner } from './index.js';
+import { InMemoryVoiceStorage, MessagesCleaner } from './index.js';
 import { MessagesService } from './messages.service.js';
 
 const HOUR = 3_600_000;
@@ -26,6 +26,7 @@ let races: RacesService;
 let links: ShareLinksService;
 let messages: MessagesService;
 let repo: InMemoryMessageRepository;
+let voices: InMemoryVoiceStorage;
 let raceId: string;
 let token: string;
 let seq = 0;
@@ -40,9 +41,10 @@ beforeEach(async () => {
   races = new RacesService(raceRepo, sessions, links, () => `r${++seq}`);
   const resolver = new SpectatorService(links, sessions, async () => 'Hùng', races);
   repo = new InMemoryMessageRepository();
-  messages = new MessagesService(repo, (t, n) => resolver.resolveTarget(t, n), races, sessions, () => `m${++seq}`);
-  races.onDelete((id) => messages.deleteForRace(id));
-  sessions.onDelete((id) => messages.deleteForSession(id));
+  voices = new InMemoryVoiceStorage();
+  messages = new MessagesService(repo, (t, n) => resolver.resolveTarget(t, n), races, sessions, () => `m${++seq}`, voices);
+  races.onDelete((id, runner) => messages.deleteForRace(id, runner));
+  sessions.onDelete((id, runner) => messages.deleteForSession(id, runner));
 
   const race = await races.create('runnerA', { name: 'HCMC Marathon', scheduledStartAt: GUN, route, checkpoints }, T0);
   if (!race.ok) throw new Error(race.message);
@@ -173,5 +175,64 @@ describe('FR-067 clean-up', () => {
     await schedule('Cố lên');
     await new MessagesCleaner(messages).deleteAllDataOf('runnerA');
     expect(await repo.listByRace(raceId)).toEqual([]);
+  });
+});
+
+/** A WAV like the browser makes: PCM 16-bit mono. */
+function wav(seconds: number, rate = 16_000, opts: { channels?: number; bits?: number } = {}): string {
+  const channels = opts.channels ?? 1;
+  const bits = opts.bits ?? 16;
+  const data = Math.round(seconds * rate) * channels * (bits / 8);
+  const b = Buffer.alloc(44 + data);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + data, 4); b.write('WAVE', 8);
+  b.write('fmt ', 12); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(channels, 22);
+  b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * channels * (bits / 8), 28); b.writeUInt16LE(channels * (bits / 8), 32); b.writeUInt16LE(bits, 34);
+  b.write('data', 36); b.writeUInt32LE(data, 40);
+  return b.toString('base64');
+}
+
+describe('FR-064 voice messages (WAV recorded in the browser)', () => {
+  it('a voice message needs no text; the file is stored privately and handed out as a signed address', async () => {
+    const r = await messages.postFromSpectator(token, KEY_A, { text: '', authorName: 'Bố', trigger: km(100), audio: { wav: wav(3.2) } }, T0 + 1);
+    expect(r).toMatchObject({ ok: true, message: { text: '', audio: { durationMs: 3200 } } });
+    if (!r.ok) return;
+    expect(r.message.audio?.url).toMatch(/^data:audio\/wav;base64,/);
+    expect([...voices.files.keys()]).toEqual([`runnerA/race-${raceId}/${r.message.id}.wav`]);
+    const list = await messages.listForRace('runnerA', raceId);
+    expect(list.ok && list.messages[0]?.audio).toMatchObject({ durationMs: 3200, urlExpiresAt: expect.any(Number) });
+    expect(JSON.stringify(list)).not.toContain('runnerA/race-'); // the storage key never leaves the server
+  });
+
+  it('refuses no text and no voice, a too long or a non-PCM-mono recording', async () => {
+    const post = (audio: unknown, text = '') => messages.postFromSpectator(token, KEY_A, { text, trigger: km(100), audio }, T0);
+    expect(await post(undefined)).toMatchObject({ ok: false, message: 'Hãy viết lời nhắn hoặc ghi âm.' });
+    expect(await post({ wav: wav(21) })).toMatchObject({ ok: false, message: 'Ghi âm tối đa 20 giây.' });
+    expect(await post({ wav: wav(0.2) })).toMatchObject({ ok: false, message: 'Ghi âm quá ngắn.' });
+    expect(await post({ wav: wav(2, 16_000, { channels: 2 }) })).toMatchObject({ ok: false, error: 'INVALID_INPUT' });
+    expect(await post({ wav: Buffer.from('not a wav at all, just some words here to pass 44 bytes').toString('base64') })).toMatchObject({ ok: false });
+    expect(voices.files.size).toBe(0);
+  });
+
+  it('instant voice messages reach the phone; deleting the message, the race or the account removes the files', async () => {
+    const a = await messages.postFromSpectator(token, KEY_A, { text: 'nghe nè', trigger: km(100), audio: { wav: wav(1) } }, T0 + 1);
+    const b = await messages.postFromSpectator(token, KEY_B, { text: '', trigger: km(200), audio: { wav: wav(1) } }, T0 + 1);
+    if (!a.ok || !b.ok) throw new Error('post');
+    await messages.deleteFromSpectator(token, KEY_A, a.message.id, T0 + 2);
+    expect(voices.files.size).toBe(1);
+    await startRace();
+    expect(await messages.postFromSpectator(token, KEY_A, { text: '', audio: { wav: wav(2) } }, GUN + 1000)).toMatchObject({ ok: true });
+    const inst = await messages.instantForSession('runnerA', RUN_ID, undefined);
+    expect(inst.ok && inst.messages[0]?.audio?.durationMs).toBe(2000);
+    expect(voices.files.size).toBe(2);
+    await sessions.end('runnerA', RUN_ID, GUN + HOUR);
+    await races.delete('runnerA', raceId, GUN + 2 * HOUR);
+    expect(voices.files.size).toBe(0);
+  });
+
+  it('account deletion removes every voice file of that Runner', async () => {
+    await messages.postFromSpectator(token, KEY_A, { text: '', trigger: km(100), audio: { wav: wav(1) } }, T0 + 1);
+    await voices.put('runnerB/race-x/y.wav', new Uint8Array([1]), 'audio/wav');
+    await new MessagesCleaner(messages).deleteAllDataOf('runnerA');
+    expect([...voices.files.keys()]).toEqual(['runnerB/race-x/y.wav']);
   });
 });

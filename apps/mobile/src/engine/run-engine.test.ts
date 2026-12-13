@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { analyzeRoute, parseGpx, pointAtDistance, type GpsFix, type UpdatePayload } from '@runcheer/geo-core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { armedRunState, finishRun, flush, newRunState, processFixes, setCheckpointConfirmed, setMessagesMuted, startNow } from './run-engine';
-import type { EngineDeps, FeedItem, FetchOutcome, Notifier, RemoteMessage, RunInfo, RunState, RunStore, StartOp, UploadOutcome, Uploader } from './types';
+import type { EngineDeps, VoiceCache, FeedItem, FetchOutcome, Notifier, RemoteMessage, RunInfo, RunState, RunStore, StartOp, UploadOutcome, Uploader } from './types';
 
 const parsed = parseGpx(new Uint8Array(readFileSync(resolve(process.cwd(), '../../packages/geo-core/fixtures/hbs_suoi_da_nam_ho_la_ban.gpx'))));
 if (!parsed.ok) throw new Error('fixture rejected');
@@ -500,5 +500,58 @@ describe('FR-064 to FR-066 spectators\' messages on the phone (text, no voice)',
     await startNow(deps, GUN);
     await flush(deps, GUN + 20_000);
     expect(server.instantAsks).toEqual([]);
+  });
+});
+
+describe('FR-064 voice messages on the phone', () => {
+  class Notes implements Notifier {
+    shown: FeedItem[] = [];
+    async raceStarted() {}
+    async manualStartReminder() {}
+    async message(item: FeedItem) { this.shown.push(item); }
+  }
+  /** Files "downloaded" by id; `failing` ids never download. */
+  class FakeVoices implements VoiceCache {
+    files = new Set<string>();
+    failing = new Set<string>();
+    async ensure(ms: readonly RemoteMessage[]) {
+      const voiced = ms.filter((m) => m.audio && !m.hidden);
+      for (const m of voiced) if (!this.failing.has(m.id)) this.files.add(m.id);
+      return { have: voiced.filter((m) => this.files.has(m.id)).length, total: voiced.length };
+    }
+  }
+  let notes: Notes;
+  let voices: FakeVoices;
+  const voiceMsg = (id: string, meters: number): RemoteMessage => ({ id, kind: 'SCHEDULED', text: '', trigger: { kind: 'KM', meters }, audio: { durationMs: 4000, url: 'https://x/sig' }, hidden: false, createdAt: T0 - 1 });
+
+  beforeEach(() => {
+    notes = new Notes();
+    voices = new FakeVoices();
+    store.info = { ...info, race: { id: 'race1', scheduledStartAt: T0 } };
+    store.state = armedRunState();
+    deps = { store, uploader: server, notifier: notes, voices };
+  });
+
+  it('downloads recordings while waiting, counts them ("giọng X/Y"), and shows them with their length at the mark', async () => {
+    server.raceMessages = [voiceMsg('v1', 100), voiceMsg('v2', 150)];
+    voices.failing.add('v2');
+    const armed = (await flush(deps, T0 - 60_000))!;
+    expect(armed.messages?.voices).toEqual({ have: 1, total: 2 });
+    voices.failing.clear();
+    const retried = (await flush(deps, T0 - 60_000 + 25_000))!; // a missing file is tried again sooner than the minute
+    expect(retried.messages?.voices).toEqual({ have: 2, total: 2 });
+    await startNow(deps, T0);
+    server.messagesOffline = true;
+    await processFixes(deps, fixes(0, 60), T0 + 61_000);
+    expect(notes.shown.map((x) => [x.id, x.voiceMs])).toEqual([['v1', 4000], ['v2', 4000]]);
+  });
+
+  it('instant recordings are downloaded before they show', async () => {
+    store.state = newRunState();
+    store.info = info;
+    server.instant = [{ id: 'i1', kind: 'INSTANT', text: '', audio: { durationMs: 3000, url: 'https://x/sig' }, hidden: false, createdAt: T0 + 1000 }];
+    await flush(deps, T0 + 5000);
+    expect(voices.files.has('i1')).toBe(true);
+    expect(notes.shown).toMatchObject([{ id: 'i1', voiceMs: 3000 }]);
   });
 });

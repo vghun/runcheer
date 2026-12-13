@@ -5,6 +5,7 @@ import { toScheduled } from './engine/messages';
 import { armedRunState } from './engine/run-engine';
 import type { RemoteMessage, RunInfo } from './engine/types';
 import { scheduleReadyReminder } from './notifications';
+import { fileVoiceCache } from './voices';
 import { readServerUrl, saveNewRun } from './storage';
 
 const CACHE_PREFIX = 'runcheer.race.';
@@ -24,6 +25,8 @@ export async function raceMessages(raceId: string): Promise<RaceMessages & { off
     const { messages } = await listRaceMessages(raceId);
     const saved: RaceMessages = { messages, at: Date.now() };
     await AsyncStorage.setItem(MESSAGES_PREFIX + raceId, JSON.stringify(saved));
+    // Recordings too, while the signed addresses still work (FR-064: everything on the phone before the start).
+    await fileVoiceCache.ensure(messages).catch(() => undefined);
     return { ...saved, offline: false };
   } catch (e) {
     const raw = await AsyncStorage.getItem(MESSAGES_PREFIX + raceId);
@@ -109,6 +112,7 @@ export function analyzeRaceRoute(race: RaceDetail): { analyzed: AnalyzedRoute; s
  */
 export async function armRace(race: RaceDetail, now = Date.now()): Promise<RunInfo> {
   const downloaded = await raceMessages(race.id).catch(() => cachedRaceMessages(race.id));
+  const voices = downloaded ? await fileVoiceCache.ensure(downloaded.messages).catch(() => undefined) : undefined;
   const { analyzed } = analyzeRaceRoute(race);
   const info: RunInfo = {
     sessionId: newRunId(),
@@ -128,6 +132,7 @@ export async function armRace(race: RaceDetail, now = Date.now()): Promise<RunIn
     armedRunState({
       scheduled: downloaded ? toScheduled(downloaded.messages) : [],
       ...(downloaded ? { syncedAt: downloaded.at } : { syncProblem: 'Chưa tải được lời nhắn. Cần mạng trước giờ xuất phát.' }),
+      ...(voices ? { voices } : {}),
       delivered: {},
       feed: [],
     }),

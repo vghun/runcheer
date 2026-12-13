@@ -3,7 +3,7 @@ import { runMigrations } from './migrate.js';
 import { SupabaseAvatarStorage } from '../accounts/supabase-storage.js';
 import { loadEnvFiles, readConfig } from '../config.js';
 
-/** `pnpm --filter @runcheer/api db:migrate`: creates the tables and (when Supabase keys are set) the private avatar bucket. */
+/** `pnpm --filter @runcheer/api db:migrate`: creates the tables and (when Supabase keys are set) the private buckets for avatars and voice recordings. */
 async function main() {
   loadEnvFiles();
   const config = readConfig();
@@ -21,6 +21,8 @@ async function main() {
   if (config.supabaseUrl && config.supabaseServiceRoleKey) {
     const storage = new SupabaseAvatarStorage({ url: config.supabaseUrl, serviceRoleKey: config.supabaseServiceRoleKey, bucket: config.avatarBucket });
     console.log(`Bucket riêng tư "${config.avatarBucket}": ${await storage.ensureBucket()}`);
+    const voices = new SupabaseAvatarStorage({ url: config.supabaseUrl, serviceRoleKey: config.supabaseServiceRoleKey, bucket: config.voiceBucket });
+    console.log(`Bucket riêng tư "${config.voiceBucket}": ${await voices.ensureBucket()}`);
   } else {
     console.log('Chưa có SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY: bỏ qua bước tạo bucket ảnh đại diện.');
   }

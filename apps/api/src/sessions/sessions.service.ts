@@ -47,7 +47,7 @@ const summary = (r: SessionRecord): SessionSummary => ({
  * Times are epoch ms passed in by the caller. Owner checks use `runnerId`; "not yours" looks like "not found".
  */
 export class SessionsService implements SessionDirectory {
-  private readonly deleteListeners: Array<(id: string) => Promise<void>> = [];
+  private readonly deleteListeners: Array<(id: string, runnerId: string) => Promise<void>> = [];
   private readonly config: SessionsConfig;
 
   constructor(
@@ -205,7 +205,7 @@ export class SessionsService implements SessionDirectory {
   }
 
   /** Other modules (messages) clean up after a delete here; Postgres also cascades, memory does not. */
-  onDelete(listener: (id: string) => Promise<void>): void {
+  onDelete(listener: (id: string, runnerId: string) => Promise<void>): void {
     this.deleteListeners.push(listener);
   }
 
@@ -219,7 +219,7 @@ export class SessionsService implements SessionDirectory {
     if (!record) return NOT_FOUND;
     if (record.endedAt === undefined) return { ok: false, error: 'LIVE', message: 'Buổi chạy đang diễn ra. Hãy kết thúc trước khi xoá.' };
     await this.repo.delete(sessionId);
-    for (const listener of this.deleteListeners) await listener(sessionId);
+    for (const listener of this.deleteListeners) await listener(sessionId, runnerId);
     return { ok: true };
   }
 
