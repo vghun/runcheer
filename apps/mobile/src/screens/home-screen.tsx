@@ -1,4 +1,4 @@
-import { createTracker, DEFAULT_RACE_START_CONFIG } from '@runcheer/geo-core';
+import { createTracker, daysBetween, DEFAULT_RACE_START_CONFIG, localDate, raceCountdown, type RaceCountdown } from '@runcheer/geo-core';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Text, View } from 'react-native';
 import { ApiError, startSession, type RaceSummary } from '../api';
@@ -18,15 +18,15 @@ const when = (ms: number) => new Date(ms).toLocaleString('vi-VN', { hour: '2-dig
 const km = (m: number) => (m / 1000).toFixed(1).replace('.', ',');
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
-/** "còn 3 ngày", "còn 5 giờ", "còn 20 phút": time left before the scheduled start. */
+/** "còn 3 ngày" (calendar days in Vietnam time, same as the countdown line), or "còn 5 giờ" / "còn 20 phút" on race day. */
 function countdown(ms: number, now: number): string {
   const left = ms - now;
   if (left <= 0) return 'đã tới giờ';
+  const days = daysBetween(localDate(now), localDate(ms));
+  if (days >= 1) return `còn ${days} ngày`;
   const min = Math.ceil(left / 60_000);
   if (min < 60) return `còn ${min} phút`;
-  const h = Math.floor(min / 60);
-  if (h < 24) return `còn ${h} giờ`;
-  return `còn ${Math.floor(h / 24)} ngày`;
+  return `còn ${Math.floor(min / 60)} giờ`;
 }
 
 /** When the "Sẵn sàng" button opens, short: "Mở 03:30", or with the date when it is not today. */
@@ -80,7 +80,7 @@ function NextRace({ race, meters, now, busy, onReady, onOpen }: { race: RaceSumm
  * FR-063: races planned on the web or here. On race day, at the start line, "Sẵn sàng" turns GPS on and waits:
  * the race starts on its own when the Runner leaves the line after the scheduled time (or by hand on the run screen).
  */
-function Races({ onArmed, onCreate, onOpen, onSignedOut, onFree }: { onArmed: () => void; onCreate: () => void; onOpen: (raceId: string) => void; onSignedOut: () => void; onFree: () => void }) {
+function Races({ onArmed, onCreate, onOpen, onSignedOut, onFree, onLoaded }: { onArmed: () => void; onCreate: () => void; onOpen: (raceId: string) => void; onSignedOut: () => void; onFree: () => void; onLoaded: (races: RaceSummary[]) => void }) {
   const [races, setRaces] = useState<RaceSummary[]>();
   const [meters, setMeters] = useState<Record<string, number>>({});
   const [offline, setOffline] = useState(false);
@@ -91,6 +91,7 @@ function Races({ onArmed, onCreate, onOpen, onSignedOut, onFree }: { onArmed: ()
   const load = useCallback(async () => {
     try {
       const r = await loadRaces();
+      onLoaded(r.races);
       // Upcoming only, soonest first. A race whose start passed long ago without starting is no longer offered.
       const at = Date.now();
       const upcoming = r.races
@@ -110,7 +111,7 @@ function Races({ onArmed, onCreate, onOpen, onSignedOut, onFree }: { onArmed: ()
       if (e instanceof ApiError && e.status === 401) return onSignedOut();
       setError(e instanceof Error ? e.message : 'Không tải được danh sách race.');
     }
-  }, [onSignedOut]);
+  }, [onSignedOut, onLoaded]);
 
   useEffect(() => {
     void load();
@@ -233,6 +234,22 @@ function Races({ onArmed, onCreate, onOpen, onSignedOut, onFree }: { onArmed: ()
   );
 }
 
+/** "Còn X ngày nữa tới …": the nearest race ahead, in calendar days (Vietnam time). Hidden when none. */
+function CountdownBanner({ countdown }: { countdown: RaceCountdown }) {
+  const today = countdown.kind === 'TODAY';
+  return (
+    <View accessibilityRole="text" style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 18, backgroundColor: today ? colors.ac : colors.blk }}>
+      {today ? null : (
+        <View style={{ alignItems: 'center', minWidth: 44 }}>
+          <Text style={{ fontFamily: fonts.display, fontSize: 28, lineHeight: 30, letterSpacing: -1, color: colors.ac }}>{countdown.days}</Text>
+          <Text style={{ fontFamily: fonts.semi, fontSize: 10, letterSpacing: 1, color: colors.blkmut }}>NGÀY</Text>
+        </View>
+      )}
+      <Text style={{ flex: 1, fontFamily: fonts.semi, fontSize: 14.5, lineHeight: 20, color: today ? colors.acInk : colors.onblk }}>{countdown.text}</Text>
+    </View>
+  );
+}
+
 /** A shortcut on the home screen (history, training plan). */
 function Tile({ title, sub, onPress }: { title: string; sub: string; onPress: () => void }) {
   return (
@@ -252,6 +269,11 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [sheet, setSheet] = useState<'none' | 'menu' | 'free'>('none');
+  const [allRaces, setAllRaces] = useState<RaceSummary[]>([]);
+  const countdown = raceCountdown(
+    allRaces.map((r) => ({ name: r.name, scheduledStartAt: r.scheduledStartAt, finished: r.status === 'FINISHED' })),
+    Date.now(),
+  );
 
   async function pick() {
     setError(undefined);
@@ -313,6 +335,7 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
   return (
     <>
       <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 60, paddingBottom: 48, gap: 20 }}>
+        {countdown ? <CountdownBanner countdown={countdown} /> : null}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <Pressable onPress={onProfile} accessibilityRole="button" accessibilityLabel="Hồ sơ" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             {avatar(44)}
@@ -338,7 +361,7 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
           <Tile title="Lịch sử race" sub="Kết quả, pace từng km" onPress={onHistory} />
         </View>
 
-        <Races onArmed={onStarted} onCreate={onCreateRace} onOpen={onOpenRace} onSignedOut={onSignedOut} onFree={() => setSheet('free')} />
+        <Races onArmed={onStarted} onCreate={onCreateRace} onOpen={onOpenRace} onSignedOut={onSignedOut} onFree={() => setSheet('free')} onLoaded={setAllRaces} />
       </ScrollView>
 
       <Sheet open={sheet === 'menu'} onClose={() => setSheet('none')}>

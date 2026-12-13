@@ -440,3 +440,11 @@ a.rl-past-name:hover { color: var(--acTx); }
   .tr-card-side .tr-status { display: none; }
   .tr-card.st-skipped .tr-card-side .tr-status, .tr-card.st-missed .tr-card-side .tr-status { display: inline-block; }
 }
+
+/* Countdown to the nearest race (top of /runs). */
+.rl-countdown { display: flex; align-items: center; gap: 16px; margin: 0; padding: 14px 20px; border-radius: 22px; background: var(--blk); color: var(--onblk); font-size: 16px; font-weight: 600; line-height: 1.35; }
+.rl-countdown.today { background: var(--ac); color: var(--acInk); }
+.rl-countdown-n { display: flex; flex-direction: column; align-items: center; min-width: 48px; }
+.rl-countdown-n b { font: 600 34px/1 var(--f-display); letter-spacing: -.04em; color: var(--ac); font-variant-numeric: tabular-nums; }
+.rl-countdown-n small { font-size: 10.5px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--blkmut); }
+.rl-countdown-text { overflow-wrap: anywhere; }

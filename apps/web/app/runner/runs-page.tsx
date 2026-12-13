@@ -1,6 +1,6 @@
 'use client';
 
-import { DEFAULT_RACE_START_CONFIG } from '@runcheer/geo-core';
+import { daysBetween, DEFAULT_RACE_START_CONFIG, localDate, raceCountdown } from '@runcheer/geo-core';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { PhotoStrip } from '../photos';
@@ -14,15 +14,15 @@ const when = (ms: number) => `${time(ms)} · ${day(ms)}`;
 /** A race that never started is "past" once auto start would have given up waiting (3 h after the start time). */
 const isPastUnstarted = (r: RaceSummary, now: number) => r.status !== 'LIVE' && r.status !== 'FINISHED' && now > r.scheduledStartAt + DEFAULT_RACE_START_CONFIG.autoStartGiveUpMs;
 
-/** "Còn 2 ngày", "Còn 5 giờ", "Còn 20 phút". */
+/** "Còn 2 ngày" (calendar days in Vietnam time, same as the countdown line), or "Còn 5 giờ" / "Còn 20 phút" on race day. */
 function countdown(ms: number, now: number): string {
   const left = ms - now;
   if (left <= 0) return 'Đã tới giờ';
+  const days = daysBetween(localDate(now), localDate(ms));
+  if (days >= 1) return `Còn ${days} ngày`;
   const min = Math.round(left / 60_000);
   if (min < 60) return `Còn ${min} phút`;
-  const h = Math.round(min / 60);
-  if (h < 36) return `Còn ${h} giờ`;
-  return `Còn ${Math.round(h / 24)} ngày`;
+  return `Còn ${Math.round(min / 60)} giờ`;
 }
 
 /** Big date block on the left of a race: day number over the month. */
@@ -131,6 +131,8 @@ function Runs() {
 
   // Free runs: recorded without a race. Runs of a race are shown on the race.
   const freeRuns = sessions.filter((s) => !s.raceId);
+  // "Còn X ngày nữa tới …": nearest race ahead, calendar days in Vietnam time (geo-core). Hidden when none.
+  const nextRace = raceCountdown(races.map((r) => ({ name: r.name, scheduledStartAt: r.scheduledStartAt, finished: r.status === 'FINISHED' })), now);
   const liveRaces = races.filter((r) => r.status === 'LIVE');
   const liveRuns = freeRuns.filter((s) => s.status === 'LIVE');
   const upcoming = races.filter((r) => (r.status === 'DRAFT' || r.status === 'SHARED') && !isPastUnstarted(r, now)).sort((a, b) => a.scheduledStartAt - b.scheduledStartAt);
@@ -159,6 +161,17 @@ function Runs() {
 
   return (
     <div className="rn-page rl-page">
+      {nextRace && (
+        <p className={`rl-countdown${nextRace.kind === 'TODAY' ? ' today' : ''}`} role="status">
+          {nextRace.kind === 'DAYS' && (
+            <span className="rl-countdown-n">
+              <b>{nextRace.days}</b>
+              <small>ngày</small>
+            </span>
+          )}
+          <span className="rl-countdown-text">{nextRace.text}</span>
+        </p>
+      )}
       <div className="rn-top">
         <div>
           <span className="eyebrow">Quản lý</span>
