@@ -33,7 +33,7 @@ TypeScript cho toàn bộ, một monorepo (pnpm workspaces).
 | Địa hình 3D (chỉ minh hoạ, không lấy số) | AWS Open Data Terrain Tiles (Terrarium, miễn phí, không cần tài khoản), ghi công theo https://github.com/tilezen/joerd/blob/master/docs/attribution.md |
 | Push | FCM hoặc Expo Push |
 | Giọng đọc nhắc nhở | TTS có sẵn trên máy (`expo-speech`), tiếng Việt |
-| Hosting | Web: Vercel (`apps/web/vercel.json`, https://runcheer.vercel.app). API: **đang chuyển sang Vercel** (chủ dự án chọn 13/12/2026; Render Free chặn SMTP): project Vercel thứ hai, root `apps/api`, `apps/api/vercel.json` (hàm `api/index.js` → `dist/serverless.js`, vùng `sin1`, body ≤ 4 MB), DB qua Supabase **Transaction pooler** (cổng 6543) với `DATABASE_POOL_MAX=2`. Chưa tạo project trên Vercel; trong lúc chờ, API cũ vẫn ở Render Free (`render.yaml`, https://runcheer-api.onrender.com). Tự deploy khi push lên `main` của https://github.com/vghun/runcheer |
+| Hosting | Web: Vercel (`apps/web/vercel.json`, https://runcheer.vercel.app). API: Vercel, project `runcheer-api` (https://runcheer-api.vercel.app, tạo 13/12/2026; Render Free chặn SMTP), root `apps/api`, `apps/api/vercel.json` (hàm `api/index.js` → `dist/serverless.js`, vùng `icn1` Seoul cùng chỗ với Supabase `ap-northeast-2`, body ≤ 4 MB), DB qua Supabase **Transaction pooler** (cổng 6543) với `DATABASE_POOL_MAX=2`; biến môi trường chỉ đặt cho Production. Web và app chưa chuyển hẳn sang API này; API cũ trên Render Free (`render.yaml`, https://runcheer-api.onrender.com) giữ tới khi chuyển xong. Tự deploy khi push lên `main` của https://github.com/vghun/runcheer |
 
 ## Cấu trúc thư mục
 

@@ -4,7 +4,7 @@
   "installCommand": "pnpm install --frozen-lockfile --filter \"@runcheer/api...\"",
   "buildCommand": "pnpm --filter @runcheer/api build",
   "outputDirectory": "public",
-  "regions": ["sin1"],
+  "regions": ["icn1"],
   "functions": {
     "api/index.js": { "maxDuration": 60, "includeFiles": "dist/**" }
   },
