@@ -3,6 +3,7 @@ import { InMemoryRaceRepository } from './races/in-memory.js';
 import { RacesService } from './races/races.service.js';
 import { InMemorySessionRepository, SessionsService } from './sessions/index.js';
 import { InMemoryShareLinkRepository, ShareLinksService } from './share-links/index.js';
+import { CoachingService, InMemoryCoachingRepository } from './coaching/index.js';
 import { InMemoryTrainingRepository, TrainingService } from './training/index.js';
 
 /**
@@ -19,6 +20,7 @@ let sessions: SessionsService;
 let links: ShareLinksService;
 let races: RacesService;
 let training: TrainingService;
+let coaching: CoachingService;
 let seq = 0;
 
 beforeEach(() => {
@@ -30,6 +32,7 @@ beforeEach(() => {
   });
   races = new RacesService(raceRepo, sessions, links, () => `r${++seq}`);
   training = new TrainingService(new InMemoryTrainingRepository(), () => `w${++seq}`);
+  coaching = new CoachingService(new InMemoryCoachingRepository(), async (id) => `Tên ${id}`, { record: async () => {}, since: async () => [] }, () => `g${++seq}`);
 });
 
 describe('authorization: Runner B cannot read, change or delete Runner A\'s data', () => {
@@ -80,5 +83,46 @@ describe('authorization: Runner B cannot read, change or delete Runner A\'s data
     await training.deleteAllOf('B');
     const mine = await training.list('A', '2026-12-01', '2026-12-31');
     expect(mine.ok && mine.workouts).toMatchObject([{ id, status: 'PLANNED' }]);
+  });
+
+  it('coach groups: only the coach manages a group; a member sees only their own copy; the coach sees no own workouts', async () => {
+    const g = await coaching.createGroup('A', { name: 'Nhóm A' }, T0);
+    if (!g.ok) throw new Error(g.message);
+    const gid = g.group.id;
+    await coaching.join('M1', { code: g.group.inviteCode }, T0);
+    await coaching.join('M2', { code: g.group.inviteCode }, T0);
+    const plan = await coaching.assignPlan('A', gid, { days: [{ date: '2026-12-15', title: 'Interval', detail: '6×1 km' }] }, T0);
+    if (!plan.ok) throw new Error(plan.message);
+    const aid = plan.assignments[0]!.id;
+
+    // Someone outside, and a member, cannot manage the group.
+    for (const who of ['B', 'M1']) {
+      expect(await coaching.listGroups(who)).toEqual({ ok: true, groups: [] });
+      expect(await coaching.groupDetail(who, gid, '2026-12-01', '2026-12-31')).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+      expect(await coaching.renameGroup(who, gid, { name: 'X' }, T0)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+      expect(await coaching.renewCode(who, gid, T0)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+      expect(await coaching.assignPlan(who, gid, { days: [{ date: '2026-12-16', title: 'Nhẹ', detail: '' }] }, T0)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+      expect(await coaching.copyWeek(who, gid, { fromMonday: '2026-12-14', toMonday: '2026-12-21' }, T0)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+      expect(await coaching.updateAssignment(who, aid, { title: 'Nghỉ' }, T0)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+      expect(await coaching.deleteAssignment(who, aid)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+      expect(await coaching.removeMember(who, gid, 'M2')).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+      expect(await coaching.deleteGroup(who, gid)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    }
+    // B is not a member: no copy to mark, nothing to leave.
+    expect(await coaching.updateMyStatus('B', aid, { status: 'DONE' }, T0)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    expect(await coaching.leave('B', gid)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    expect(await coaching.assignedTo('B', '2026-12-01', '2026-12-31')).toEqual([]);
+
+    // M1 marks; M2's copy is untouched and M2 cannot see M1's feedback.
+    await coaching.updateMyStatus('M1', aid, { status: 'DONE', feedback: 'riêng tư' }, T0);
+    const m2 = await coaching.assignedTo('M2', '2026-12-01', '2026-12-31');
+    expect(m2).toMatchObject([{ id: aid, status: 'PLANNED' }]);
+    expect(JSON.stringify(m2)).not.toContain('riêng tư');
+
+    // The coach's view holds names and statuses only: no emails, no own workouts of members.
+    await training.create('M1', { date: '2026-12-15', type: 'EASY', distanceMeters: 5000, notes: 'bài riêng' }, T0);
+    const detail = await coaching.groupDetail('A', gid, '2026-12-01', '2026-12-31');
+    expect(JSON.stringify(detail)).not.toContain('bài riêng');
+    expect(JSON.stringify(detail)).not.toContain('@');
   });
 });

@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Qu
 import type { Request, Response } from 'express';
 import { AccountsService } from '../accounts/accounts.service.js';
 import { requireAccountId } from '../accounts/http-auth.js';
+import { CoachingService } from '../coaching/coaching.service.js';
 import { TrainingService, type TrainingError } from './training.service.js';
 
 const STATUS: Record<TrainingError, number> = { INVALID_INPUT: 400, NOT_FOUND: 404, LIMIT: 409 };
@@ -12,11 +13,16 @@ export class TrainingController {
   constructor(
     @Inject(AccountsService) private readonly accounts: AccountsService,
     @Inject(TrainingService) private readonly training: TrainingService,
+    @Inject(CoachingService) private readonly coaching: CoachingService,
   ) {}
 
   @Get()
   async list(@Req() req: Request, @Query('from') from: unknown, @Query('to') to: unknown, @Res({ passthrough: true }) res: Response) {
-    return this.reply(res, await this.training.list(await requireAccountId(this.accounts, req), from, to));
+    const runnerId = await requireAccountId(this.accounts, req);
+    const own = await this.training.list(runnerId, from, to);
+    if (!own.ok) return this.reply(res, own);
+    // Workouts from coaches' groups, with the Runner's own status (read-only content).
+    return { ...own, assigned: await this.coaching.assignedTo(runnerId, from as string, to as string) };
   }
 
   @Post()

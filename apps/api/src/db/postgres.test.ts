@@ -17,6 +17,8 @@ import { PgMessageRepository } from '../messages/pg-repository.js';
 import { RacesCleaner, RacesService } from '../races/index.js';
 import { PgRaceRepository } from '../races/pg-repository.js';
 import { SpectatorService } from '../spectator/spectator.service.js';
+import { CoachingCleaner, CoachingService } from '../coaching/index.js';
+import { PgCoachingRepository } from '../coaching/pg-repository.js';
 import { TrainingCleaner, TrainingService } from '../training/index.js';
 import { PgTrainingRepository } from '../training/pg-repository.js';
 import type { Db } from './db.js';
@@ -58,7 +60,14 @@ function boot(avatars = new InMemoryAvatarStorage(), mailer = new OutboxMailer()
   const links = new ShareLinksService(new PgShareLinkRepository(db), sessions, randomUUID, {}, { getRaceOwner: async (id) => (await raceRepo.findById(id))?.runnerId });
   const races = new RacesService(raceRepo, sessions, links, randomUUID);
   const training = new TrainingService(new PgTrainingRepository(db), randomUUID);
-  const accounts = new AccountsService(new PgAccountRepository(db), hasher, avatars, mailer, [new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races), new TrainingCleaner(training)], randomUUID, 'test-secret');
+  const accountRepo = new PgAccountRepository(db);
+  const coaching = new CoachingService(
+    new PgCoachingRepository(db),
+    async (id) => (await accountRepo.findAccountById(id))?.displayName,
+    { record: (k, at) => accountRepo.recordAttempt(k, at), since: (k, since) => accountRepo.attemptsSince(k, since) },
+    randomUUID,
+  );
+  const accounts = new AccountsService(accountRepo, hasher, avatars, mailer, [new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races), new TrainingCleaner(training), new CoachingCleaner(coaching)], randomUUID, 'test-secret');
   const spectator = new SpectatorService(
     links,
     sessions,
@@ -71,7 +80,7 @@ function boot(avatars = new InMemoryAvatarStorage(), mailer = new OutboxMailer()
   const messages = new MessagesService(new PgMessageRepository(db), (t, n) => spectator.resolveTarget(t, n), races, sessions, randomUUID, voices);
   races.onDelete((id, runner) => messages.deleteForRace(id, runner));
   sessions.onDelete((id, runner) => messages.deleteForSession(id, runner));
-  return { sessions, links, races, accounts, spectator, avatars, mailer, messages, training };
+  return { sessions, links, races, accounts, spectator, avatars, mailer, messages, training, coaching };
 }
 
 beforeEach(async () => {
@@ -95,7 +104,7 @@ const count = async (table: string) => Number((await db.query<{ n: string | numb
 describe('database: schema and migrations', () => {
   it('applies each migration once', async () => {
     expect(await runMigrations(db)).toEqual([]);
-    expect(await count('schema_migrations')).toBe(6);
+    expect(await count('schema_migrations')).toBe(7);
   });
 
   it('turns row level security on for every table, so the public Supabase key reads nothing', async () => {
@@ -103,7 +112,7 @@ describe('database: schema and migrations', () => {
       `select c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
        where n.nspname = 'public' and c.relkind = 'r' and c.relname <> 'schema_migrations'`,
     );
-    expect(rows.map((r) => r.relname).sort()).toEqual(['accounts', 'auth_attempts', 'auth_sessions', 'email_otps', 'messages', 'races', 'run_sessions', 'session_samples', 'share_links', 'training_workouts']);
+    expect(rows.map((r) => r.relname).sort()).toEqual(['accounts', 'assignment_targets', 'auth_attempts', 'auth_sessions', 'coach_assignments', 'coach_groups', 'coach_members', 'email_otps', 'messages', 'races', 'run_sessions', 'session_samples', 'share_links', 'training_workouts']);
     expect(rows.every((r) => r.relrowsecurity)).toBe(true);
   });
 
@@ -376,5 +385,42 @@ describe('database: training calendar (migration 006)', () => {
     const del = await b.accounts.deleteAccount(id, 'matkhau-dai', T0 + 3);
     expect(del).toMatchObject({ ok: true });
     expect(await count('training_workouts')).toBe(0);
+  });
+});
+
+describe('database: coach groups (migration 007)', () => {
+  it('group, join, plan, status; leaving and deleting accounts clean up', async () => {
+    const a = boot();
+    const coach = (await activated(a, 'hlv@gmail.com', 'Thầy Long')).profile.id;
+    const runner = (await activated(a, 'hv@gmail.com', 'Lan')).profile.id;
+    const g = await a.coaching.createGroup(coach, { name: 'CLB Thủ Đức' }, T0);
+    if (!g.ok) throw new Error(g.message);
+    expect(g.group.inviteCode).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
+    const joined = await a.coaching.join(runner, { code: g.group.inviteCode.toLowerCase() }, T0);
+    expect(joined).toMatchObject({ ok: true, group: { name: 'CLB Thủ Đức', coachName: 'Thầy Long' } });
+    const plan = await a.coaching.assignPlan(coach, g.group.id, { days: [
+      { date: '2027-01-12', title: 'Interval', detail: 'KĐ 2 km, 6×1 km @4:40, TL 2 km', plannedKm: 10 },
+      { date: '2027-01-13', title: 'Nhẹ', detail: '5 km', plannedKm: 5.5 },
+    ] }, T0);
+    if (!plan.ok) throw new Error(plan.message);
+    const first = plan.assignments[0]!.id;
+    expect(await a.coaching.updateMyStatus(runner, first, { status: 'DONE', feedback: 'Ổn' }, T0 + 5)).toEqual({ ok: true, status: 'DONE', feedback: 'Ổn' });
+
+    const b = boot(); // restart
+    const mine = await b.coaching.assignedTo(runner, '2027-01-01', '2027-01-31');
+    expect(mine.map((w) => [w.title, w.plannedKm, w.status, w.feedback, w.group.coachName])).toEqual([
+      ['Interval', 10, 'DONE', 'Ổn', 'Thầy Long'],
+      ['Nhẹ', 5.5, 'PLANNED', undefined, 'Thầy Long'],
+    ]);
+    const detail = await b.coaching.groupDetail(coach, g.group.id, '2027-01-01', '2027-01-31');
+    expect(detail.ok && detail.members.map((m) => m.displayName)).toEqual(['Lan']);
+    expect(detail.ok && detail.assignments[0]!.targets).toEqual([{ runnerId: runner, status: 'DONE', feedback: 'Ổn', statusAt: T0 + 5 }]);
+    expect(await b.coaching.groupDetail(runner, g.group.id, '2027-01-01', '2027-01-31')).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+
+    expect(await b.coaching.leave(runner, g.group.id)).toEqual({ ok: true });
+    expect(await count('assignment_targets')).toBe(0);
+    expect(await b.accounts.deleteAccount(coach, 'matkhau-dai', T0 + 6)).toMatchObject({ ok: true });
+    expect(await count('coach_groups')).toBe(0);
+    expect(await count('coach_assignments')).toBe(0);
   });
 });

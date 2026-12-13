@@ -20,6 +20,8 @@ import { ShareLinksService } from './share-links/index.js';
 import { ShareLinksController, WEB_BASE_URL } from './share-links/share-links.controller.js';
 import { SpectatorController } from './spectator/spectator.controller.js';
 import { SpectatorService } from './spectator/spectator.service.js';
+import { CoachingCleaner, CoachingService } from './coaching/index.js';
+import { CoachController, MemberController } from './coaching/coaching.controller.js';
 import { TrainingCleaner, TrainingService } from './training/index.js';
 import { TrainingController } from './training/training.controller.js';
 
@@ -39,7 +41,7 @@ function createMailer(config: AppConfig): Mailer {
  * without them no email goes out (the console says so, without the code). OTP_SECRET keys the code hashes.
  */
 @Module({
-  controllers: [AccountsController, SessionsController, RacesController, ShareLinksController, SpectatorController, SpectatorMessagesController, RunnerMessagesController, TrainingController],
+  controllers: [AccountsController, SessionsController, RacesController, ShareLinksController, SpectatorController, SpectatorMessagesController, RunnerMessagesController, TrainingController, CoachController, MemberController],
   providers: [
     { provide: WEB_BASE_URL, useFactory: () => readConfig().webBaseUrl },
     { provide: PERSISTENCE, useFactory: () => createPersistence(readConfig()) },
@@ -76,15 +78,27 @@ function createMailer(config: AppConfig): Mailer {
     },
     { provide: TrainingService, inject: [PERSISTENCE], useFactory: (p: Persistence) => new TrainingService(p.training, randomUUID) },
     {
+      provide: CoachingService,
+      inject: [PERSISTENCE],
+      // Names and failed-code counts come from the account tables directly (AccountsService needs this for its cleaner).
+      useFactory: (p: Persistence) =>
+        new CoachingService(
+          p.coaching,
+          async (id) => (await p.accounts.findAccountById(id))?.displayName,
+          { record: (key, at) => p.accounts.recordAttempt(key, at), since: (key, since) => p.accounts.attemptsSince(key, since) },
+          randomUUID,
+        ),
+    },
+    {
       provide: AccountsService,
-      inject: [PERSISTENCE, ShareLinksService, SessionsService, RacesService, MessagesService, TrainingService],
-      useFactory: (p: Persistence, links: ShareLinksService, sessions: SessionsService, races: RacesService, messages: MessagesService, training: TrainingService) =>
+      inject: [PERSISTENCE, ShareLinksService, SessionsService, RacesService, MessagesService, TrainingService, CoachingService],
+      useFactory: (p: Persistence, links: ShareLinksService, sessions: SessionsService, races: RacesService, messages: MessagesService, training: TrainingService, coaching: CoachingService) =>
         new AccountsService(
           p.accounts,
           new ScryptPasswordHasher(),
           p.avatars,
           createMailer(readConfig()),
-          [new MessagesCleaner(messages), new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races), new TrainingCleaner(training)],
+          [new MessagesCleaner(messages), new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races), new TrainingCleaner(training), new CoachingCleaner(coaching)],
           randomUUID,
           resolveOtpSecret(readConfig()),
         ),
