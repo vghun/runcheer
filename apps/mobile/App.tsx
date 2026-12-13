@@ -12,7 +12,9 @@ import { ActivityIndicator, View } from 'react-native';
 import { CreateRaceScreen } from './src/screens/create-race-screen';
 import { HomeScreen } from './src/screens/home-screen';
 import { RaceDetailScreen } from './src/screens/race-detail-screen';
+import { ForgotPasswordScreen } from './src/screens/forgot-password-screen';
 import { LoginScreen } from './src/screens/login-screen';
+import { ProfileScreen } from './src/screens/profile-screen';
 import { RegisterScreen } from './src/screens/register-screen';
 import { RunScreen } from './src/screens/run-screen';
 import { ShareScreen } from './src/screens/share-screen';
@@ -21,8 +23,10 @@ import { colors } from './src/theme';
 
 type Screen =
   | { name: 'boot' }
-  | { name: 'login' }
-  | { name: 'register' }
+  | { name: 'login'; notice?: string }
+  | { name: 'register'; verifyEmail?: string; serverUrl?: string }
+  | { name: 'forgot'; serverUrl: string }
+  | { name: 'profile'; displayName: string }
   | { name: 'home'; displayName: string }
   | { name: 'run'; displayName: string }
   | { name: 'newRace'; displayName: string }
@@ -64,8 +68,37 @@ export default function App() {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <StatusBar style="dark" />
       {screen.name === 'boot' || !fontsReady ? <ActivityIndicator style={{ flex: 1 }} color={colors.ink} /> : null}
-      {fontsReady && screen.name === 'login' ? <LoginScreen onDone={toHomeScreen} onRegister={() => setScreen({ name: 'register' })} /> : null}
-      {fontsReady && screen.name === 'register' ? <RegisterScreen onDone={toHomeScreen} onBack={() => setScreen({ name: 'login' })} /> : null}
+      {fontsReady && screen.name === 'login' ? (
+        <LoginScreen
+          onDone={toHomeScreen}
+          onRegister={() => setScreen({ name: 'register' })}
+          onForgot={(serverUrl) => setScreen({ name: 'forgot', serverUrl })}
+          onVerify={(verifyEmail, serverUrl) => setScreen({ name: 'register', verifyEmail, serverUrl })}
+          {...(screen.notice ? { notice: screen.notice } : {})}
+        />
+      ) : null}
+      {fontsReady && screen.name === 'register' ? (
+        <RegisterScreen
+          onDone={toHomeScreen}
+          onBack={() => setScreen({ name: 'login' })}
+          {...(screen.verifyEmail ? { verifyEmail: screen.verifyEmail } : {})}
+          {...(screen.serverUrl ? { serverUrl: screen.serverUrl } : {})}
+        />
+      ) : null}
+      {fontsReady && screen.name === 'forgot' ? (
+        <ForgotPasswordScreen
+          serverUrl={screen.serverUrl}
+          onBack={() => setScreen({ name: 'login' })}
+          onDone={() => setScreen({ name: 'login', notice: 'Đã đổi mật khẩu. Hãy đăng nhập bằng mật khẩu mới.' })}
+        />
+      ) : null}
+      {fontsReady && screen.name === 'profile' ? (
+        <ProfileScreen
+          onBack={() => toHomeScreen(screen.displayName)}
+          onRenamed={(displayName) => setScreen({ name: 'profile', displayName })}
+          onSignedOut={signOut}
+        />
+      ) : null}
       {fontsReady && screen.name === 'home' ? (
         <HomeScreen
           displayName={screen.displayName}
@@ -73,6 +106,7 @@ export default function App() {
           onCreateRace={() => setScreen({ name: 'newRace', displayName: screen.displayName })}
           onOpenRace={(raceId) => setScreen({ name: 'race', raceId, displayName: screen.displayName })}
           onShare={() => setScreen({ name: 'share', back: 'home', displayName: screen.displayName })}
+          onProfile={() => setScreen({ name: 'profile', displayName: screen.displayName })}
           onSignedOut={signOut}
         />
       ) : null}

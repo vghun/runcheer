@@ -6,32 +6,49 @@ import type {
   AccountRepository,
   AccountsConfig,
   AvatarStorage,
+  CodeSent,
   Mailer,
+  OtpPurpose,
+  OtpRecord,
   PasswordHasher,
   Profile,
   Result,
 } from './types.js';
+import { checkCode, generateCode, hashCode, hashIp } from './otp.js';
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
+const SECOND = 1000;
 
 export const DEFAULT_ACCOUNTS_CONFIG: AccountsConfig = {
   sessionHours: 24,
-  invitedEmails: [],
+  allowedEmailDomain: 'gmail.com',
   passwordMinLength: 8,
+  otpDigits: 6,
+  otpValidSeconds: 60,
+  otpResendSeconds: 60,
+  otpMaxAttempts: 5,
+  otpMaxPerEmailPerHour: 5,
+  otpMaxPerIpPerHour: 20,
   passwordMaxLength: 128,
-  resetTokenMinutes: 30,
   maxFailedLogins: 5,
   lockMinutes: 15,
+  maxFailedLoginsPerIp: 30,
   displayNameMaxLength: 40,
   avatarMaxBytes: 2 * 1024 * 1024,
 };
 
 const MSG = {
   badLogin: 'Email hoặc mật khẩu không đúng.',
-  notInvited: 'Không thể đăng ký với email này.',
   notSignedIn: 'Bạn cần đăng nhập.',
-  badReset: 'Liên kết đặt lại mật khẩu không còn hiệu lực hoặc không hợp lệ.',
+  codeSent: 'Đã gửi mã. Hãy xem hộp thư (cả mục Spam).',
+  badCode: 'Mã không đúng.',
+  expiredCode: 'Mã đã hết hạn. Bấm "Gửi lại mã" để nhận mã mới.',
+  usedCode: 'Mã không còn hiệu lực. Bấm "Gửi lại mã" để nhận mã mới.',
+  tooMany: 'Nhập sai quá nhiều lần. Bấm "Gửi lại mã" để nhận mã mới.',
+  notVerified: 'Tài khoản chưa kích hoạt. Hãy nhập mã đã gửi tới email.',
+  mailFailed: 'Chưa gửi được email. Hãy thử lại sau ít phút.',
+  mismatch: 'Hai mật khẩu không giống nhau.',
 };
 
 export function normalizeEmail(raw: string): string | undefined {
@@ -49,15 +66,16 @@ export function sniffImageType(bytes: Uint8Array): 'image/png' | 'image/jpeg' | 
 }
 
 /**
- * Runner accounts. Owner decisions: email + password, registration only for invited emails,
- * profile = display name + avatar, delete account, forgot password, 24 h sign-in.
- * The SRS has no original FR-001..039 text; everything not decided by the owner is a proposed
- * default in `AccountsConfig`. Times are epoch ms passed in by the caller.
- * Failure messages never reveal whether an email has an account.
+ * Runner accounts. Owner decisions (13/12/2026): anyone with a Gmail address registers with a password and
+ * an emailed 6-digit code (valid 60 s, single use); forgot password works by code too; every account is a
+ * Runner; profile = display name + avatar; 24 h sign-in. Values not decided by the owner are proposed
+ * defaults in `AccountsConfig`. Times are epoch ms passed in by the caller.
+ * Answers never reveal whether an email has an account, and codes are never logged.
+ * Limits (codes sent, failed sign-ins) are kept in the repository, not in memory: the API runs as
+ * short-lived serverless instances.
  */
 export class AccountsService {
   private readonly config: AccountsConfig;
-  private readonly failures = new Map<string, { count: number; lockedUntil: number }>();
   private dummyHash?: Promise<string>;
 
   constructor(
@@ -67,52 +85,122 @@ export class AccountsService {
     private readonly mailer: Mailer,
     private readonly cleaners: AccountDataCleaner[],
     private readonly newId: () => string,
+    /** Server secret for the HMAC of codes and IPs (OTP_SECRET). */
+    private readonly secret: string,
     config: Partial<AccountsConfig> = {},
   ) {
     this.config = { ...DEFAULT_ACCOUNTS_CONFIG, ...config };
-    this.config.invitedEmails = this.config.invitedEmails.map((e) => e.trim().toLowerCase());
   }
 
-  async register(input: { email: string; password: string; displayName: string }, now: number): Promise<Result<{ profile: Profile }>> {
+  /**
+   * Step 1 of registration. A new email gets an account that is not active yet and a code by email.
+   * An email that already has an active account gets the same answer, and its owner a mail with no code.
+   */
+  async register(
+    input: { email: string; password: string; passwordConfirm: string; displayName?: string },
+    now: number,
+    ip?: string,
+  ): Promise<Result<CodeSent>> {
     const email = normalizeEmail(input.email);
     if (!email) return { ok: false, error: 'INVALID_INPUT', message: 'Email không hợp lệ.' };
-    const name = normalizeDisplayName(input.displayName, this.config.displayNameMaxLength);
-    if (!name.ok) return { ok: false, error: 'INVALID_INPUT', message: name.message };
+    if (!email.endsWith(`@${this.config.allowedEmailDomain}`)) {
+      return { ok: false, error: 'NOT_GMAIL', message: `Hiện chỉ đăng ký được bằng địa chỉ @${this.config.allowedEmailDomain}.` };
+    }
     const weak = this.passwordProblem(input.password, email);
     if (weak) return { ok: false, error: 'WEAK_PASSWORD', message: weak };
-    // Not invited and already registered look the same, so the form cannot be used to probe emails.
-    if (!this.config.invitedEmails.includes(email) || (await this.repo.findAccountByEmail(email))) {
-      return { ok: false, error: 'NOT_INVITED', message: MSG.notInvited };
+    if (input.password !== input.passwordConfirm) return { ok: false, error: 'PASSWORD_MISMATCH', message: MSG.mismatch };
+    let displayName = email.split('@')[0]!.slice(0, this.config.displayNameMaxLength);
+    if (input.displayName?.trim()) {
+      const name = normalizeDisplayName(input.displayName, this.config.displayNameMaxLength);
+      if (!name.ok) return { ok: false, error: 'INVALID_INPUT', message: name.message };
+      displayName = name.name;
     }
-    const account: AccountRecord = {
-      id: this.newId(),
-      email,
-      passwordHash: await this.hasher.hash(input.password),
-      displayName: name.name,
-      createdAt: now,
-    };
-    await this.repo.insertAccount(account);
-    return { ok: true, profile: toProfile(account) };
+
+    const limited = await this.sendLimit(email, now, ip);
+    if (limited) return limited;
+    const existing = await this.repo.findAccountByEmail(email);
+    if (existing?.verifiedAt !== undefined) {
+      await this.recordSend(email, 'REGISTER', now, ip);
+      return this.deliver(() => this.mailer.sendAlreadyRegistered(email));
+    }
+    const passwordHash = await this.hasher.hash(input.password);
+    if (existing) {
+      // Registering again before entering the code: the latest password wins.
+      existing.passwordHash = passwordHash;
+      existing.displayName = displayName;
+      await this.repo.updateAccount(existing);
+    } else {
+      await this.repo.insertAccount({ id: this.newId(), email, passwordHash, displayName, createdAt: now, role: 'RUNNER' });
+    }
+    return this.issueCode(email, 'REGISTER', now, ip);
   }
 
-  async login(emailRaw: string, password: string, now: number): Promise<Result<{ token: string; expiresAt: number; profile: Profile }>> {
+  /** Step 2 of registration: the right code activates the account and signs in. */
+  async verifyRegistration(emailRaw: string, code: string, now: number): Promise<Result<{ token: string; expiresAt: number; profile: Profile }>> {
+    const email = normalizeEmail(emailRaw) ?? '';
+    const account = email ? await this.repo.findAccountByEmail(email) : undefined;
+    const checked = await this.useCode(email, 'REGISTER', code, now);
+    if (!checked.ok) return checked;
+    // A code for an email that has no inactive account cannot exist; answer as for a wrong code.
+    if (!account || account.verifiedAt !== undefined) return { ok: false, error: 'INVALID_CODE', message: MSG.badCode };
+    account.verifiedAt = now;
+    await this.repo.updateAccount(account);
+    return this.startSession(account, now);
+  }
+
+  /** "Gửi lại mã". Same answer whether or not there is anything to send. */
+  async resendCode(emailRaw: string, purpose: OtpPurpose, now: number, ip?: string): Promise<Result<CodeSent>> {
+    const email = normalizeEmail(emailRaw);
+    if (!email) return { ok: false, error: 'INVALID_INPUT', message: 'Email không hợp lệ.' };
+    const limited = await this.sendLimit(email, now, ip);
+    if (limited) return limited;
+    const account = await this.repo.findAccountByEmail(email);
+    const active = account?.verifiedAt !== undefined;
+    if (purpose === 'REGISTER' && account && !active) return this.issueCode(email, 'REGISTER', now, ip);
+    if (purpose === 'RESET' && account && active) return this.issueCode(email, 'RESET', now, ip);
+    // Nothing to send; still counted, so the answer and the limits look the same as for a real send.
+    await this.recordSend(email, purpose, now, ip);
+    return { ok: true, ...this.sentReply() };
+  }
+
+  /** Forgot password, step 1: a code to the email if it has an active account. */
+  async requestPasswordReset(emailRaw: string, now: number, ip?: string): Promise<Result<CodeSent>> {
+    return this.resendCode(emailRaw, 'RESET', now, ip);
+  }
+
+  /** Forgot password, step 2. Every sign-in of the account is ended, so a stolen session does not survive. */
+  async resetPassword(input: { email: string; code: string; password: string; passwordConfirm: string }, now: number): Promise<Result<object>> {
+    const email = normalizeEmail(input.email) ?? '';
+    const weak = this.passwordProblem(input.password, email);
+    if (weak) return { ok: false, error: 'WEAK_PASSWORD', message: weak };
+    if (input.password !== input.passwordConfirm) return { ok: false, error: 'PASSWORD_MISMATCH', message: MSG.mismatch };
+    const checked = await this.useCode(email, 'RESET', input.code, now);
+    if (!checked.ok) return checked;
+    const account = await this.repo.findAccountByEmail(email);
+    if (!account) return { ok: false, error: 'INVALID_CODE', message: MSG.badCode };
+    account.passwordHash = await this.hasher.hash(input.password);
+    await this.repo.updateAccount(account);
+    await this.repo.deleteSessionsOfAccount(account.id);
+    await this.repo.clearAttempts(`email:${email}`);
+    return { ok: true };
+  }
+
+  async login(emailRaw: string, password: string, now: number, ip?: string): Promise<Result<{ token: string; expiresAt: number; profile: Profile }>> {
     const email = normalizeEmail(emailRaw) ?? emailRaw.trim().toLowerCase();
-    const state = this.failures.get(email);
-    if (state && state.lockedUntil > now) {
-      return { ok: false, error: 'LOCKED', message: `Thử sai quá nhiều lần. Hãy thử lại sau ${Math.ceil((state.lockedUntil - now) / MINUTE)} phút.` };
-    }
+    const keys = [`email:${email}`, ...(ip ? [`ip:${hashIp(this.secret, ip)}`] : [])];
+    const locked = await this.lockedFor(keys, now);
+    if (locked) return { ok: false, error: 'LOCKED', message: `Thử sai quá nhiều lần. Hãy thử lại sau ${Math.ceil(locked / MINUTE)} phút.` };
     const account = await this.repo.findAccountByEmail(email);
     // Hash work is done even when the account does not exist, so timing does not reveal it.
     const valid = await this.hasher.verify(password, account?.passwordHash ?? (await this.getDummyHash()));
     if (!account || !valid) {
-      this.recordFailure(email, now);
+      for (const key of keys) await this.repo.recordAttempt(key, now);
       return { ok: false, error: 'INVALID_CREDENTIALS', message: MSG.badLogin };
     }
-    this.failures.delete(email);
-    const token = generateToken();
-    const expiresAt = now + this.config.sessionHours * HOUR;
-    await this.repo.insertSession({ tokenHash: hashToken(token), accountId: account.id, createdAt: now, expiresAt });
-    return { ok: true, token, expiresAt, profile: toProfile(account) };
+    // Only after the right password, so this does not reveal which emails registered.
+    if (account.verifiedAt === undefined) return { ok: false, error: 'NOT_VERIFIED', message: MSG.notVerified };
+    await this.repo.clearAttempts(`email:${email}`);
+    return this.startSession(account, now);
   }
 
   async logout(token: string): Promise<void> {
@@ -180,32 +268,6 @@ export class AccountsService {
     return { ok: true, profile: toProfile(account) };
   }
 
-  /** Always succeeds from the caller's view: an unknown email gets the same answer and no mail. */
-  async requestPasswordReset(emailRaw: string, now: number): Promise<void> {
-    const email = normalizeEmail(emailRaw);
-    const account = email ? await this.repo.findAccountByEmail(email) : undefined;
-    if (!account) return;
-    await this.repo.deleteResetsOfAccount(account.id);
-    const token = generateToken();
-    await this.repo.insertReset({ tokenHash: hashToken(token), accountId: account.id, expiresAt: now + this.config.resetTokenMinutes * MINUTE });
-    await this.mailer.sendPasswordReset(account.email, token);
-  }
-
-  /** The link works once. Every sign-in of the account is ended, so a stolen session does not survive. */
-  async resetPassword(token: string, newPassword: string, now: number): Promise<Result<object>> {
-    const reset = await this.repo.findReset(hashToken(token));
-    const account = reset && reset.expiresAt > now ? await this.repo.findAccountById(reset.accountId) : undefined;
-    if (!reset || !account) return { ok: false, error: 'INVALID_RESET_TOKEN', message: MSG.badReset };
-    const weak = this.passwordProblem(newPassword, account.email);
-    if (weak) return { ok: false, error: 'WEAK_PASSWORD', message: weak };
-    account.passwordHash = await this.hasher.hash(newPassword);
-    await this.repo.updateAccount(account);
-    await this.repo.deleteResetsOfAccount(account.id);
-    await this.repo.deleteSessionsOfAccount(account.id);
-    this.failures.delete(account.email);
-    return { ok: true };
-  }
-
   /**
    * Needs the password again. Erases the Runner's data through every cleaner first (CLAUDE.md rule 8);
    * if one fails the error propagates and the account is kept, so nothing is left half-deleted unnoticed.
@@ -219,9 +281,110 @@ export class AccountsService {
     for (const cleaner of this.cleaners) await cleaner.deleteAllDataOf(accountId, now);
     if (account.avatar) await this.avatars.remove(account.avatar.storageKey);
     await this.repo.deleteSessionsOfAccount(accountId);
-    await this.repo.deleteResetsOfAccount(accountId);
+    await this.repo.deleteOtpsOf(account.email);
+    await this.repo.clearAttempts(`email:${account.email}`);
     await this.repo.deleteAccount(accountId);
     return { ok: true };
+  }
+
+  private async startSession(account: AccountRecord, now: number): Promise<Result<{ token: string; expiresAt: number; profile: Profile }>> {
+    const token = generateToken();
+    const expiresAt = now + this.config.sessionHours * HOUR;
+    await this.repo.insertSession({ tokenHash: hashToken(token), accountId: account.id, createdAt: now, expiresAt });
+    return { ok: true, token, expiresAt, profile: toProfile(account) };
+  }
+
+  /** Checks the newest code and saves the outcome (a try more, or used). */
+  private async useCode(email: string, purpose: OtpPurpose, entered: string, now: number): Promise<Result<object>> {
+    const code = entered.trim();
+    const record = email ? await this.repo.latestOtp(email, purpose) : undefined;
+    const check = checkCode(record, code, hashCode(this.secret, email, purpose, code), now, this.config.otpMaxAttempts);
+    if (check.record) await this.repo.updateOtp(check.record);
+    switch (check.result) {
+      case 'OK':
+        return { ok: true };
+      case 'EXPIRED':
+        return { ok: false, error: 'INVALID_CODE', message: MSG.expiredCode };
+      case 'TOO_MANY':
+        return { ok: false, error: 'INVALID_CODE', message: MSG.tooMany };
+      case 'USED':
+        return { ok: false, error: 'INVALID_CODE', message: MSG.usedCode };
+      case 'WRONG': {
+        const left = this.config.otpMaxAttempts - (check.record?.attempts ?? this.config.otpMaxAttempts);
+        return { ok: false, error: 'INVALID_CODE', message: left > 0 ? `${MSG.badCode} Còn ${left} lần thử.` : MSG.tooMany };
+      }
+    }
+  }
+
+  /** A new code voids the older ones of the same email and purpose. */
+  private async issueCode(email: string, purpose: OtpPurpose, now: number, ip?: string): Promise<Result<CodeSent>> {
+    const code = generateCode(this.config.otpDigits);
+    await this.repo.voidOtps(email, purpose, now);
+    await this.recordSend(email, purpose, now, ip, hashCode(this.secret, email, purpose, code));
+    return this.deliver(() => this.mailer.sendCode(email, code, purpose, this.config.otpValidSeconds));
+  }
+
+  /**
+   * Every send (real or not) is a row, so the limits count the same either way. A row without a real code
+   * has a random hash that no entry can match.
+   */
+  private async recordSend(email: string, purpose: OtpPurpose, now: number, ip?: string, codeHash?: string): Promise<void> {
+    if (Math.random() < 0.05) await this.repo.purgeAuthDataBefore(now - 24 * HOUR);
+    const record: OtpRecord = {
+      id: this.newId(),
+      email,
+      purpose,
+      codeHash: codeHash ?? hashCode(this.secret, email, purpose, generateToken()),
+      createdAt: now,
+      expiresAt: now + this.config.otpValidSeconds * SECOND,
+      attempts: 0,
+    };
+    if (!codeHash) record.usedAt = now;
+    if (ip) record.ipHash = hashIp(this.secret, ip);
+    await this.repo.insertOtp(record);
+  }
+
+  private async sendLimit(email: string, now: number, ip?: string): Promise<{ ok: false; error: 'RATE_LIMITED'; message: string } | undefined> {
+    const limited = (message: string) => ({ ok: false as const, error: 'RATE_LIMITED' as const, message });
+    const latest = [await this.repo.latestOtp(email, 'REGISTER'), await this.repo.latestOtp(email, 'RESET')]
+      .filter((r): r is OtpRecord => r !== undefined)
+      .reduce((a, r) => Math.max(a, r.createdAt), 0);
+    const wait = latest + this.config.otpResendSeconds * SECOND - now;
+    if (wait > 0) return limited(`Hãy chờ ${Math.ceil(wait / SECOND)} giây rồi gửi lại mã.`);
+    if ((await this.repo.countOtpsSince({ email }, now - HOUR)) >= this.config.otpMaxPerEmailPerHour) {
+      return limited('Đã gửi quá nhiều mã cho email này. Hãy thử lại sau 1 giờ.');
+    }
+    if (ip && (await this.repo.countOtpsSince({ ipHash: hashIp(this.secret, ip) }, now - HOUR)) >= this.config.otpMaxPerIpPerHour) {
+      return limited('Đã gửi quá nhiều mã từ mạng này. Hãy thử lại sau 1 giờ.');
+    }
+    return undefined;
+  }
+
+  private async deliver(send: () => Promise<void>): Promise<Result<CodeSent>> {
+    try {
+      await send();
+    } catch (error) {
+      // Never the code or the address: only that sending failed.
+      console.error('[mail] gửi email thất bại:', error instanceof Error ? error.message : 'lỗi không rõ');
+      return { ok: false, error: 'MAIL_FAILED', message: MSG.mailFailed };
+    }
+    return { ok: true, ...this.sentReply() };
+  }
+
+  private sentReply(): CodeSent {
+    return { message: MSG.codeSent, expiresInSeconds: this.config.otpValidSeconds, resendAfterSeconds: this.config.otpResendSeconds };
+  }
+
+  /** Milliseconds left on a lock, 0 when none. A key is locked once it has the limit of failures in the window. */
+  private async lockedFor(keys: string[], now: number): Promise<number> {
+    const window = this.config.lockMinutes * MINUTE;
+    let wait = 0;
+    for (const key of keys) {
+      const limit = key.startsWith('ip:') ? this.config.maxFailedLoginsPerIp : this.config.maxFailedLogins;
+      const times = await this.repo.attemptsSince(key, now - window);
+      if (times.length >= limit) wait = Math.max(wait, times[times.length - limit]! + window - now);
+    }
+    return wait;
   }
 
   private passwordProblem(password: string, email: string): string | undefined {
@@ -232,21 +395,11 @@ export class AccountsService {
     return undefined;
   }
 
-  private recordFailure(email: string, now: number) {
-    const state = this.failures.get(email) ?? { count: 0, lockedUntil: 0 };
-    state.count += 1;
-    if (state.count >= this.config.maxFailedLogins) {
-      state.lockedUntil = now + this.config.lockMinutes * MINUTE;
-      state.count = 0;
-    }
-    this.failures.set(email, state);
-  }
-
   private getDummyHash(): Promise<string> {
     return (this.dummyHash ??= this.hasher.hash(generateToken()));
   }
 }
 
 function toProfile(a: AccountRecord): Profile {
-  return { id: a.id, email: a.email, displayName: a.displayName, hasAvatar: Boolean(a.avatar) };
+  return { id: a.id, email: a.email, displayName: a.displayName, hasAvatar: Boolean(a.avatar), role: a.role };
 }

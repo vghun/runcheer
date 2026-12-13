@@ -67,8 +67,9 @@ describe('Supabase Storage adapter (private bucket, service key)', () => {
 
 describe('config', () => {
   it('reads the environment and ignores blanks', () => {
-    const c = readConfig({ DATABASE_URL: ' postgresql://x ', SUPABASE_URL: '', INVITED_EMAILS: 'a@x.com, b@x.com ,', WEB_BASE_URL: '' });
-    expect(c).toMatchObject({ databaseUrl: 'postgresql://x', invitedEmails: ['a@x.com', 'b@x.com'], webBaseUrl: 'http://localhost:3000', avatarBucket: 'avatars' });
+    const c = readConfig({ DATABASE_URL: ' postgresql://x ', SUPABASE_URL: '', GMAIL_USER: ' me@gmail.com ', GMAIL_APP_PASSWORD: 'abcd efgh ijkl mnop', OTP_SECRET: '', WEB_BASE_URL: '' });
+    expect(c).toMatchObject({ databaseUrl: 'postgresql://x', gmailUser: 'me@gmail.com', gmailAppPassword: 'abcdefghijklmnop', webBaseUrl: 'http://localhost:3000', avatarBucket: 'avatars' });
+    expect(c.otpSecret).toBeUndefined();
     expect(c.supabaseUrl).toBeUndefined();
   });
 });

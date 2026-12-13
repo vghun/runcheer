@@ -1,12 +1,6 @@
-import { Suspense } from 'react';
-import { ResetPasswordForm } from '../runner/forms';
+import { redirect } from 'next/navigation';
 
-export const metadata = { title: 'Đặt lại mật khẩu · RunCheer' };
-
+/** Reset links were replaced by emailed codes: an old link lands on the code form. */
 export default function Page() {
-  return (
-    <Suspense>
-      <ResetPasswordForm />
-    </Suspense>
-  );
+  redirect('/forgot-password');
 }

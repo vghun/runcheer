@@ -13,6 +13,30 @@ export interface AccountRecord {
   displayName: string;
   avatar?: Avatar;
   createdAt: number;
+  /** When the emailed code was entered. Absent: registered but not activated, cannot sign in. */
+  verifiedAt?: number;
+  /** Every new account is a Runner (VĐV). Coach/admin roles do not exist yet. */
+  role: Role;
+}
+
+export type Role = 'RUNNER';
+
+export type OtpPurpose = 'REGISTER' | 'RESET';
+
+/** One emailed code. Only an HMAC of the code is stored, never the code. */
+export interface OtpRecord {
+  id: string;
+  email: string;
+  purpose: OtpPurpose;
+  codeHash: string;
+  createdAt: number;
+  expiresAt: number;
+  /** Wrong tries so far. */
+  attempts: number;
+  /** Used, replaced by a newer code, or burnt by too many wrong tries. */
+  usedAt?: number;
+  /** HMAC of the requesting IP, for the per-IP send limit. */
+  ipHash?: string;
 }
 
 /** Only the hash of a session or reset token is stored. */
@@ -20,12 +44,6 @@ export interface SessionRecord {
   tokenHash: string;
   accountId: string;
   createdAt: number;
-  expiresAt: number;
-}
-
-export interface ResetRecord {
-  tokenHash: string;
-  accountId: string;
   expiresAt: number;
 }
 
@@ -39,9 +57,22 @@ export interface AccountRepository {
   findSession(tokenHash: string): Promise<SessionRecord | undefined>;
   deleteSession(tokenHash: string): Promise<void>;
   deleteSessionsOfAccount(accountId: string): Promise<void>;
-  insertReset(record: ResetRecord): Promise<void>;
-  findReset(tokenHash: string): Promise<ResetRecord | undefined>;
-  deleteResetsOfAccount(accountId: string): Promise<void>;
+  insertOtp(record: OtpRecord): Promise<void>;
+  updateOtp(record: OtpRecord): Promise<void>;
+  /** The newest code for this email and purpose, used or not. */
+  latestOtp(email: string, purpose: OtpPurpose): Promise<OtpRecord | undefined>;
+  /** Marks every unused code of this email and purpose as used (a new code replaces them). */
+  voidOtps(email: string, purpose: OtpPurpose, at: number): Promise<void>;
+  /** Codes sent since `since`, all purposes, to this email or from this IP hash. */
+  countOtpsSince(by: { email: string } | { ipHash: string }, since: number): Promise<number>;
+  deleteOtpsOf(email: string): Promise<void>;
+  /** A failed sign-in under `key` ("email:..." or "ip:..."). */
+  recordAttempt(key: string, at: number): Promise<void>;
+  /** Times of failed sign-ins under `key` since `since`, oldest first. */
+  attemptsSince(key: string, since: number): Promise<number[]>;
+  clearAttempts(key: string): Promise<void>;
+  /** Drops codes and failed sign-ins older than `before` (housekeeping, done now and then). */
+  purgeAuthDataBefore(before: number): Promise<void>;
 }
 
 export interface PasswordHasher {
@@ -56,9 +87,11 @@ export interface AvatarStorage {
   remove(key: string): Promise<void>;
 }
 
-/** Sends the password reset link. The service never returns the token to the caller. */
+/** Sends the emailed codes. The service never returns a code to the caller and never logs it. */
 export interface Mailer {
-  sendPasswordReset(email: string, token: string): Promise<void>;
+  sendCode(email: string, code: string, purpose: OtpPurpose, validSeconds: number): Promise<void>;
+  /** Someone tried to register an email that already has an account: tell its owner, with no code. */
+  sendAlreadyRegistered(email: string): Promise<void>;
 }
 
 /**
@@ -73,26 +106,38 @@ export interface AccountDataCleaner {
 export interface AccountsConfig {
   /** Sign-in session length. Owner decision: 24 hours. */
   sessionHours: number;
-  /** Emails allowed to register (trial: 3-4 people). Owner decision: internal only. */
-  invitedEmails: string[];
-  /** Proposed by the assistant, not in the SRS: needs owner approval. */
+  /** Owner decision (13/12/2026): anyone with an address at this domain may register. */
+  allowedEmailDomain: string;
+  /** Owner decision: at least 8 characters. */
   passwordMinLength: number;
+  /** Owner decisions (13/12/2026): 6 digits, valid 60 s, resend after 60 s, 5 wrong tries per code. */
+  otpDigits: number;
+  otpValidSeconds: number;
+  otpResendSeconds: number;
+  otpMaxAttempts: number;
+  /** Proposed by the assistant, not in the SRS: needs owner approval. */
+  otpMaxPerEmailPerHour: number;
+  otpMaxPerIpPerHour: number;
   passwordMaxLength: number;
-  resetTokenMinutes: number;
   maxFailedLogins: number;
   lockMinutes: number;
+  maxFailedLoginsPerIp: number;
   displayNameMaxLength: number;
   avatarMaxBytes: number;
 }
 
 export type AccountError =
   | 'INVALID_INPUT'
-  | 'NOT_INVITED'
+  | 'NOT_GMAIL'
   | 'WEAK_PASSWORD'
+  | 'PASSWORD_MISMATCH'
   | 'INVALID_CREDENTIALS'
+  | 'NOT_VERIFIED'
   | 'LOCKED'
+  | 'RATE_LIMITED'
+  | 'INVALID_CODE'
+  | 'MAIL_FAILED'
   | 'NOT_SIGNED_IN'
-  | 'INVALID_RESET_TOKEN'
   | 'INVALID_AVATAR';
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: AccountError; message: string };
@@ -103,4 +148,12 @@ export interface Profile {
   email: string;
   displayName: string;
   hasAvatar: boolean;
+  role: Role;
+}
+
+/** What the forms get after a code was (or would have been) sent. The same whether or not the email has an account. */
+export interface CodeSent {
+  message: string;
+  expiresInSeconds: number;
+  resendAfterSeconds: number;
 }

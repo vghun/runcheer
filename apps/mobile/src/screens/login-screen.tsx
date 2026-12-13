@@ -1,7 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { login } from '../api';
+import { ApiError, login } from '../api';
 import { Brand } from '../brand';
 import { PHOTOS, PhotoCredit, PhotoShade } from '../photos';
 import { ServerField } from '../server-field';
@@ -10,7 +10,14 @@ import { colors, fonts, s } from '../theme';
 
 const PHOTO_HEIGHT = 340;
 
-export function LoginScreen({ onDone, onRegister }: { onDone: (displayName: string) => void; onRegister: () => void }) {
+export function LoginScreen({ onDone, onRegister, onForgot, onVerify, notice }: {
+  onDone: (displayName: string) => void;
+  onRegister: () => void;
+  onForgot: (serverUrl: string) => void;
+  /** Right password but the account was never activated: go to the code step. */
+  onVerify: (email: string, serverUrl: string) => void;
+  notice?: string;
+}) {
   const [server, setServer] = useState(DEFAULT_SERVER_URL);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -29,6 +36,7 @@ export function LoginScreen({ onDone, onRegister }: { onDone: (displayName: stri
       await saveAuth({ token: res.token, expiresAt: res.expiresAt, displayName: res.profile.displayName });
       onDone(res.profile.displayName);
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'NOT_VERIFIED') return onVerify(email.trim().toLowerCase(), server.trim().replace(/\/+$/, ''));
       setError(e instanceof Error ? e.message : 'Không đăng nhập được.');
     } finally {
       setBusy(false);
@@ -58,7 +66,7 @@ export function LoginScreen({ onDone, onRegister }: { onDone: (displayName: stri
 
           <View style={{ gap: 12 }}>
             <View>
-              <Text style={[s.label, { marginTop: 0 }]}>Email</Text>
+              <Text style={[s.label, { marginTop: 0 }]}>Gmail</Text>
               <TextInput
                 style={[s.input, focus === 'email' && s.inputFocus]}
                 value={email}
@@ -72,7 +80,12 @@ export function LoginScreen({ onDone, onRegister }: { onDone: (displayName: stri
               />
             </View>
             <View>
-              <Text style={[s.label, { marginTop: 0 }]}>Mật khẩu</Text>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                <Text style={[s.label, { marginTop: 0 }]}>Mật khẩu</Text>
+                <Pressable onPress={() => onForgot(server.trim().replace(/\/+$/, ''))} hitSlop={8} accessibilityRole="link">
+                  <Text style={{ fontFamily: fonts.semi, fontSize: 13, color: colors.acTx }}>Quên mật khẩu?</Text>
+                </Pressable>
+              </View>
               <TextInput
                 style={[s.input, focus === 'password' && s.inputFocus]}
                 value={password}
@@ -87,6 +100,7 @@ export function LoginScreen({ onDone, onRegister }: { onDone: (displayName: stri
           </View>
 
           <View style={{ gap: 12 }}>
+            {notice ? <Text style={{ color: colors.ok, fontFamily: fonts.medium, fontSize: 14, lineHeight: 20 }}>{notice}</Text> : null}
             {error ? <Text style={[s.err, { marginTop: 0 }]}>{error}</Text> : null}
             <Pressable
               style={({ pressed }) => [s.btn, s.btnAccent, { marginTop: 0, flexDirection: 'row', gap: 10 }, disabled && !busy && { opacity: 0.5 }, pressed && { transform: [{ scale: 0.98 }] }]}
@@ -97,10 +111,10 @@ export function LoginScreen({ onDone, onRegister }: { onDone: (displayName: stri
               {busy ? <ActivityIndicator color={colors.acInk} /> : null}
               <Text style={s.btnAccentText}>{busy ? 'Đang đăng nhập…' : 'Đăng nhập'}</Text>
             </Pressable>
-            {busy ? <Text style={[s.p, { fontSize: 13, lineHeight: 19, textAlign: 'center' }]}>Máy chủ miễn phí có thể đang ngủ: lần đầu chờ tới 1 phút.</Text> : null}
+            {busy ? <Text style={[s.p, { fontSize: 13, lineHeight: 19, textAlign: 'center' }]}>Lần gọi đầu có thể chậm vài giây.</Text> : null}
             <Pressable onPress={onRegister} style={({ pressed }) => [{ padding: 10, borderRadius: 12, alignItems: 'center' }, pressed && { backgroundColor: colors.sf2 }]}>
               <Text style={{ color: colors.ink, fontFamily: fonts.medium, fontSize: 14, textAlign: 'center' }}>
-                Chưa có tài khoản? <Text style={{ color: colors.acTx, fontFamily: fonts.semi }}>Đăng ký</Text> <Text style={{ color: colors.mut }}>· chỉ email được mời</Text>
+                Chưa có tài khoản? <Text style={{ color: colors.acTx, fontFamily: fonts.semi }}>Đăng ký</Text> <Text style={{ color: colors.mut }}>· bằng Gmail</Text>
               </Text>
             </Pressable>
           </View>

@@ -55,17 +55,48 @@ async function call<T>(serverUrl: string, path: string, init: { method: string; 
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
+export interface Profile {
+  id: string;
+  email: string;
+  displayName: string;
+  hasAvatar: boolean;
+  role?: 'RUNNER';
+}
+
 export interface LoginResult {
   token: string;
   expiresAt: number;
-  profile: { id: string; email: string; displayName: string };
+  profile: Profile;
 }
+
+/** After a code was sent (or would have been: the answer is the same whether or not the email has an account). */
+export interface CodeSent {
+  message: string;
+  expiresInSeconds: number;
+  resendAfterSeconds: number;
+}
+
+export type CodePurpose = 'REGISTER' | 'RESET';
 
 export const login = (serverUrl: string, email: string, password: string) =>
   call<LoginResult>(serverUrl, '/auth/login', { method: 'POST', json: { email, password }, timeoutMs: WAKE_TIMEOUT_MS });
 
-export const register = (serverUrl: string, body: { email: string; password: string; displayName: string }) =>
-  call<{ profile: { id: string; email: string; displayName: string } }>(serverUrl, '/auth/register', { method: 'POST', json: body, timeoutMs: WAKE_TIMEOUT_MS });
+/** Step 1: the server emails a 6-digit code; the account is active only once the code is entered. */
+export const register = (serverUrl: string, body: { email: string; password: string; passwordConfirm: string }) =>
+  call<CodeSent>(serverUrl, '/auth/register', { method: 'POST', json: body, timeoutMs: WAKE_TIMEOUT_MS });
+
+/** Step 2: the right code activates the account and signs in. */
+export const verifyRegistration = (serverUrl: string, email: string, code: string) =>
+  call<LoginResult>(serverUrl, '/auth/verify', { method: 'POST', json: { email, code }, timeoutMs: WAKE_TIMEOUT_MS });
+
+export const resendCode = (serverUrl: string, email: string, purpose: CodePurpose) =>
+  call<CodeSent>(serverUrl, '/auth/resend', { method: 'POST', json: { email, purpose }, timeoutMs: WAKE_TIMEOUT_MS });
+
+export const forgotPassword = (serverUrl: string, email: string) =>
+  call<CodeSent>(serverUrl, '/auth/forgot-password', { method: 'POST', json: { email }, timeoutMs: WAKE_TIMEOUT_MS });
+
+export const resetPassword = (serverUrl: string, body: { email: string; code: string; password: string; passwordConfirm: string }) =>
+  call<object>(serverUrl, '/auth/reset-password', { method: 'POST', json: body, timeoutMs: WAKE_TIMEOUT_MS });
 
 export type ShareScope = { kind: 'ALL_SESSIONS' } | { kind: 'SESSION'; sessionId: string } | { kind: 'RACE'; raceId: string };
 export interface ShareLink {
@@ -81,6 +112,37 @@ async function authed<T>(path: string, init: { method: string; json?: unknown })
   const token = await readToken();
   if (!token) throw new ApiError(401, 'Bạn cần đăng nhập.', 'NOT_SIGNED_IN');
   return call<T>(await readServerUrl(), path, { ...init, token });
+}
+
+/** Profile (own account only: the server reads who from the token). */
+export const getMe = () => authed<{ profile: Profile }>('/me', { method: 'GET' });
+export const renameMe = (displayName: string) => authed<{ profile: Profile }>('/me', { method: 'PATCH', json: { displayName } });
+export const removeAvatar = () => authed<{ profile: Profile }>('/me/avatar', { method: 'DELETE' });
+export const deleteAccount = (password: string) => authed<undefined>('/me', { method: 'DELETE', json: { password } });
+
+/** Raw image bytes; the server checks the type from the bytes (PNG, JPEG, WebP, at most 2 MB). */
+export async function uploadAvatar(bytes: Uint8Array): Promise<{ profile: Profile }> {
+  const token = await readToken();
+  if (!token) throw new ApiError(401, 'Bạn cần đăng nhập.', 'NOT_SIGNED_IN');
+  let res: Response;
+  try {
+    res = await fetch(`${await readServerUrl()}/me/avatar`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${token}` },
+      body: bytes.buffer as ArrayBuffer,
+    });
+  } catch {
+    throw new Error('Không kết nối được máy chủ. Kiểm tra mạng.');
+  }
+  if (!res.ok) throw await errorOf(res);
+  return (await res.json()) as { profile: Profile };
+}
+
+/** Where `<Image>` loads the avatar from, with the sign-in header (the file is private). */
+export async function avatarSource(version: number): Promise<{ uri: string; headers: Record<string, string> } | undefined> {
+  const token = await readToken();
+  if (!token) return undefined;
+  return { uri: `${await readServerUrl()}/me/avatar?v=${version}`, headers: { Authorization: `Bearer ${token}` } };
 }
 
 export const listShareLinks = () => authed<{ links: ShareLink[] }>('/share-links', { method: 'GET' });

@@ -2,10 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { Module } from '@nestjs/common';
 import { AccountsController } from './accounts/accounts.controller.js';
 import { AccountsService } from './accounts/accounts.service.js';
+import { appendFileSync } from 'node:fs';
 import { OutboxMailer } from './accounts/in-memory.js';
+import { SmtpMailer } from './accounts/smtp-mailer.js';
+import type { Mailer } from './accounts/types.js';
 import { ScryptPasswordHasher } from './accounts/password.js';
 import { ShareLinksCleaner } from './accounts/share-links-cleaner.js';
-import { readConfig } from './config.js';
+import { readConfig, resolveOtpSecret, type AppConfig } from './config.js';
 import { createPersistence, type Persistence } from './persistence.js';
 import { InMemoryVoiceStorage, MessagesCleaner, MessagesService, SupabaseVoiceStorage } from './messages/index.js';
 import { RunnerMessagesController, SpectatorMessagesController } from './messages/messages.controller.js';
@@ -20,11 +23,18 @@ import { SpectatorService } from './spectator/spectator.service.js';
 
 const PERSISTENCE = Symbol('PERSISTENCE');
 
+function createMailer(config: AppConfig): Mailer {
+  if (config.gmailUser && config.gmailAppPassword) return new SmtpMailer({ user: config.gmailUser, appPassword: config.gmailAppPassword });
+  // Local browser tests with the in-memory API only: codes go to a file the test reads. Never with a database.
+  const file = !config.databaseUrl ? process.env['DEV_OUTBOX_FILE'] : undefined;
+  return new OutboxMailer((line) => console.warn(line), file ? (line) => appendFileSync(file, `${line}\n`) : undefined);
+}
+
 /**
  * Wiring. Settings come from the environment (apps/api/.env, see .env.example), read when the app starts:
  * DATABASE_URL + SUPABASE_* keep data in Supabase; without them everything is in memory and lost on restart.
- * INVITED_EMAILS (comma separated) decides who may register; WEB_BASE_URL is the public address of the web app.
- * The mailer only prints the reset token to this server's console: no real email is sent yet.
+ * WEB_BASE_URL is the public address of the web app. GMAIL_USER + GMAIL_APP_PASSWORD send the emailed codes;
+ * without them no email goes out (the console says so, without the code). OTP_SECRET keys the code hashes.
  */
 @Module({
   controllers: [AccountsController, SessionsController, RacesController, ShareLinksController, SpectatorController, SpectatorMessagesController, RunnerMessagesController],
@@ -70,10 +80,10 @@ const PERSISTENCE = Symbol('PERSISTENCE');
           p.accounts,
           new ScryptPasswordHasher(),
           p.avatars,
-          new OutboxMailer((line) => console.log(line)),
+          createMailer(readConfig()),
           [new MessagesCleaner(messages), new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races)],
           randomUUID,
-          { invitedEmails: readConfig().invitedEmails },
+          resolveOtpSecret(readConfig()),
         ),
     },
     {

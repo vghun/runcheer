@@ -55,9 +55,7 @@ function boot(avatars = new InMemoryAvatarStorage(), mailer = new OutboxMailer()
   const raceRepo = new PgRaceRepository(db);
   const links = new ShareLinksService(new PgShareLinkRepository(db), sessions, randomUUID, {}, { getRaceOwner: async (id) => (await raceRepo.findById(id))?.runnerId });
   const races = new RacesService(raceRepo, sessions, links, randomUUID);
-  const accounts = new AccountsService(new PgAccountRepository(db), hasher, avatars, mailer, [new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races)], randomUUID, {
-    invitedEmails: ['runner@example.com'],
-  });
+  const accounts = new AccountsService(new PgAccountRepository(db), hasher, avatars, mailer, [new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races)], randomUUID, 'test-secret');
   const spectator = new SpectatorService(
     links,
     sessions,
@@ -79,12 +77,22 @@ beforeEach(async () => {
   await runMigrations(db);
 });
 
+/** Registers and activates an account (code entered right away). */
+async function activated(app: { accounts: AccountsService; mailer: OutboxMailer }, email = 'runner@gmail.com', displayName = 'Hùng', password = 'matkhau-dai') {
+  const r = await app.accounts.register({ email, password, passwordConfirm: password, displayName }, T0, '1.2.3.4');
+  if (!r.ok) throw new Error(r.message);
+  const code = [...app.mailer.sent].reverse().find((m) => m.email === email && m.code)!.code!;
+  const v = await app.accounts.verifyRegistration(email, code, T0 + 1000);
+  if (!v.ok) throw new Error(v.message);
+  return v;
+}
+
 const count = async (table: string) => Number((await db.query<{ n: string | number }>(`select count(*) as n from ${table}`)).rows[0]?.n);
 
 describe('database: schema and migrations', () => {
   it('applies each migration once', async () => {
     expect(await runMigrations(db)).toEqual([]);
-    expect(await count('schema_migrations')).toBe(4);
+    expect(await count('schema_migrations')).toBe(5);
   });
 
   it('turns row level security on for every table, so the public Supabase key reads nothing', async () => {
@@ -92,14 +100,14 @@ describe('database: schema and migrations', () => {
       `select c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
        where n.nspname = 'public' and c.relkind = 'r' and c.relname <> 'schema_migrations'`,
     );
-    expect(rows.map((r) => r.relname).sort()).toEqual(['accounts', 'auth_sessions', 'messages', 'password_resets', 'races', 'run_sessions', 'session_samples', 'share_links']);
+    expect(rows.map((r) => r.relname).sort()).toEqual(['accounts', 'auth_attempts', 'auth_sessions', 'email_otps', 'messages', 'races', 'run_sessions', 'session_samples', 'share_links']);
     expect(rows.every((r) => r.relrowsecurity)).toBe(true);
   });
 
   it('refuses a second account with the same email and a SESSION link without a session', async () => {
     const app = boot();
-    await app.accounts.register({ email: 'runner@example.com', password: 'matkhau-dai', displayName: 'A' }, T0);
-    const row = (id: string) => db.query('insert into accounts (id,email,password_hash,display_name,created_at) values ($1,$2,$3,$4,$5)', [id, 'runner@example.com', 'x', 'B', T0]);
+    await activated(app);
+    const row = (id: string) => db.query('insert into accounts (id,email,password_hash,display_name,created_at) values ($1,$2,$3,$4,$5)', [id, 'runner@gmail.com', 'x', 'B', T0]);
     await expect(row(randomUUID())).rejects.toThrow();
     const acc = (await db.query<{ id: string }>('select id from accounts')).rows[0]!.id;
     await expect(db.query(`insert into share_links (id,runner_id,scope_kind,token_hash,created_at) values ($1,$2,'SESSION','h',1)`, [randomUUID(), acc])).rejects.toThrow();
@@ -107,34 +115,46 @@ describe('database: schema and migrations', () => {
 });
 
 describe('database: accounts survive a restart', () => {
-  it('register, sign in, profile, avatar, password reset all persist', async () => {
+  it('register with a code, sign in, profile, avatar, password reset all persist', async () => {
     const first = boot();
-    const reg = await first.accounts.register({ email: 'Runner@Example.com', password: 'matkhau-dai', displayName: '  Hùng ' }, T0);
+    const reg = await first.accounts.register({ email: 'Runner@Gmail.com', password: 'matkhau-dai', passwordConfirm: 'matkhau-dai' }, T0, '1.2.3.4');
     if (!reg.ok) throw new Error(reg.message);
-    const login = await first.accounts.login('runner@example.com', 'matkhau-dai', T0);
+    expect(await first.accounts.login('runner@gmail.com', 'matkhau-dai', T0)).toMatchObject({ error: 'NOT_VERIFIED' });
+    const code = first.mailer.sent[0]!.code!;
+    const restarted = boot(first.avatars); // the code survives a restart: it is in the database
+    expect(await restarted.accounts.resendCode('runner@gmail.com', 'REGISTER', T0 + 1000, '1.2.3.4')).toMatchObject({ error: 'RATE_LIMITED' });
+    const verified = await restarted.accounts.verifyRegistration('runner@gmail.com', code, T0 + 2000);
+    if (!verified.ok) throw new Error(verified.message);
+    const id = verified.profile.id;
+    const login = await restarted.accounts.login('runner@gmail.com', 'matkhau-dai', T0 + 3000);
     if (!login.ok) throw new Error(login.message);
-    await first.accounts.setAvatar(reg.profile.id, PNG, T0);
-    await first.accounts.updateDisplayName(reg.profile.id, 'Hùng Chạy');
+    await restarted.accounts.setAvatar(id, PNG, T0);
+    await restarted.accounts.updateDisplayName(id, 'Hùng Chạy');
 
     const second = boot(first.avatars); // restart
-    expect(await second.accounts.authenticate(login.token, T0 + HOUR)).toMatchObject({ ok: true, accountId: reg.profile.id });
-    expect(await second.accounts.authenticate(login.token, T0 + 24 * HOUR)).toMatchObject({ ok: false });
-    expect(await second.accounts.getProfile(reg.profile.id)).toMatchObject({ ok: true, profile: { displayName: 'Hùng Chạy', hasAvatar: true, email: 'runner@example.com' } });
-    expect((await second.accounts.getAvatar(reg.profile.id))?.contentType).toBe('image/png');
+    expect(await second.accounts.authenticate(login.token, T0 + HOUR)).toMatchObject({ ok: true, accountId: id });
+    expect(await second.accounts.authenticate(login.token, T0 + 3000 + 24 * HOUR)).toMatchObject({ ok: false });
+    expect(await second.accounts.getProfile(id)).toMatchObject({ ok: true, profile: { displayName: 'Hùng Chạy', hasAvatar: true, email: 'runner@gmail.com', role: 'RUNNER' } });
+    expect((await second.accounts.getAvatar(id))?.contentType).toBe('image/png');
 
-    await second.accounts.requestPasswordReset('runner@example.com', T0);
-    const token = second.mailer.sent[0]!.token;
+    // Failed sign-ins are counted in the database, so a restart does not reset the lock.
+    for (let i = 0; i < 5; i++) await second.accounts.login('runner@gmail.com', 'sai', T0 + HOUR);
+    expect(await boot(first.avatars).accounts.login('runner@gmail.com', 'matkhau-dai', T0 + HOUR + 1000)).toMatchObject({ error: 'LOCKED' });
+
+    await second.accounts.requestPasswordReset('runner@gmail.com', T0 + 2 * HOUR);
+    const resetCode = second.mailer.sent.at(-1)!.code!;
     const third = boot(first.avatars);
-    expect(await third.accounts.resetPassword(token, 'mat-khau-moi-1', T0 + 1000)).toMatchObject({ ok: true });
-    expect(await third.accounts.authenticate(login.token, T0 + 1000)).toMatchObject({ ok: false });
-    expect(await third.accounts.login('runner@example.com', 'mat-khau-moi-1', T0 + 1000)).toMatchObject({ ok: true });
-    expect(await count('password_resets')).toBe(0);
+    const input = { email: 'runner@gmail.com', code: resetCode, password: 'mat-khau-moi-1', passwordConfirm: 'mat-khau-moi-1' };
+    expect(await third.accounts.resetPassword(input, T0 + 2 * HOUR + 1000)).toMatchObject({ ok: true });
+    expect(await third.accounts.authenticate(login.token, T0 + 2 * HOUR + 1000)).toMatchObject({ ok: false });
+    expect(await third.accounts.login('runner@gmail.com', 'mat-khau-moi-1', T0 + 2 * HOUR + 1000)).toMatchObject({ ok: true });
+    expect(await third.accounts.resetPassword(input, T0 + 2 * HOUR + 2000)).toMatchObject({ error: 'INVALID_CODE' });
   });
 
   it('the stored password is the hash, and tokens are stored hashed', async () => {
     const app = boot(new InMemoryAvatarStorage(), new OutboxMailer(), new ScryptPasswordHasher());
-    await app.accounts.register({ email: 'runner@example.com', password: 'matkhau-dai', displayName: 'A' }, T0);
-    const login = await app.accounts.login('runner@example.com', 'matkhau-dai', T0);
+    await activated(app);
+    const login = await app.accounts.login('runner@gmail.com', 'matkhau-dai', T0);
     if (!login.ok) throw new Error('login');
     const dump = JSON.stringify((await db.query('select * from accounts')).rows) + JSON.stringify((await db.query('select * from auth_sessions')).rows);
     expect(dump).not.toContain('matkhau-dai');
@@ -145,8 +165,7 @@ describe('database: accounts survive a restart', () => {
 describe('database: sessions, links and the spectator view survive a restart', () => {
   it('a Runner\'s session, samples (in order) and link keep working after restart', async () => {
     const a = boot();
-    const reg = await a.accounts.register({ email: 'runner@example.com', password: 'matkhau-dai', displayName: 'Hùng' }, T0);
-    if (!reg.ok) throw new Error('register');
+    const reg = await activated(a);
     const id = reg.profile.id;
     const started = await a.sessions.start(id, startBody, T0);
     if (!started.ok) throw new Error(started.message);
@@ -180,13 +199,12 @@ describe('database: sessions, links and the spectator view survive a restart', (
     expect(r.snapshot.checkpoints[0]).toMatchObject({ id: 'c1', confirmed: true, confirmedAt: T0 + 3500 });
     // Epoch milliseconds stay exact numbers.
     expect(r.snapshot.startedAt).toBe(T0);
-    expect(JSON.stringify(r.snapshot)).not.toContain('runner@example.com');
+    expect(JSON.stringify(r.snapshot)).not.toContain('runner@gmail.com');
   });
 
   it('refuses backwards progress against stored samples, and ending is persisted', async () => {
     const a = boot();
-    const reg = await a.accounts.register({ email: 'runner@example.com', password: 'matkhau-dai', displayName: 'Hùng' }, T0);
-    if (!reg.ok) throw new Error('register');
+    const reg = await activated(a);
     const s = await a.sessions.start(reg.profile.id, startBody, T0);
     if (!s.ok) throw new Error('start');
     await a.sessions.update(reg.profile.id, s.session.id, { samples: [{ time: T0 + 1000, progressMeters: 50 }] }, T0 + 1000);
@@ -200,8 +218,7 @@ describe('database: sessions, links and the spectator view survive a restart', (
 
   it('times with a fraction of a millisecond (as iOS sends them) are stored as whole milliseconds', async () => {
     const a = boot();
-    const reg = await a.accounts.register({ email: 'runner@example.com', password: 'matkhau-dai', displayName: 'Hùng' }, T0);
-    if (!reg.ok) throw new Error('register');
+    const reg = await activated(a);
     const s = await a.sessions.start(reg.profile.id, startBody, T0);
     if (!s.ok) throw new Error('start');
     const r = await a.sessions.update(reg.profile.id, s.session.id, {
@@ -216,8 +233,7 @@ describe('database: sessions, links and the spectator view survive a restart', (
 
   it('a revoked link stays revoked after restart', async () => {
     const a = boot();
-    const reg = await a.accounts.register({ email: 'runner@example.com', password: 'matkhau-dai', displayName: 'Hùng' }, T0);
-    if (!reg.ok) throw new Error('register');
+    const reg = await activated(a);
     await a.sessions.start(reg.profile.id, startBody, T0);
     const link = await a.links.createLink(reg.profile.id, { kind: 'ALL_SESSIONS' }, T0);
     if (!link.ok) throw new Error('link');
@@ -231,8 +247,7 @@ describe('database: sessions, links and the spectator view survive a restart', (
 describe('database: races (FR-063, migration 002)', () => {
   it('a race, its link and the run it became survive a restart; a mistyped race id finds nothing', async () => {
     const a = boot();
-    const reg = await a.accounts.register({ email: 'runner@example.com', password: 'matkhau-dai', displayName: 'Hùng' }, T0);
-    if (!reg.ok) throw new Error('register');
+    const reg = await activated(a);
     const id = reg.profile.id;
     const gun = T0 + 48 * HOUR;
     const created = await a.races.create(id, { name: 'Giải thử', scheduledStartAt: gun, route: startBody.route, checkpoints: startBody.checkpoints }, T0);
@@ -270,20 +285,22 @@ describe('database: races (FR-063, migration 002)', () => {
 describe('database: deleting an account (CLAUDE.md rule 8)', () => {
   it('removes every row of the Runner, leaves other Runners alone, and removes the avatar file', async () => {
     const mine = boot();
-    const other = new AccountsService(new PgAccountRepository(db), fakeHasher, mine.avatars, mine.mailer, [], randomUUID, { invitedEmails: ['other@example.com'] });
-    const o = await other.register({ email: 'other@example.com', password: 'matkhau-dai', displayName: 'Lan' }, T0);
-    const reg = await mine.accounts.register({ email: 'runner@example.com', password: 'matkhau-dai', displayName: 'Hùng' }, T0);
-    if (!reg.ok || !o.ok) throw new Error('register');
-    await mine.accounts.login('runner@example.com', 'matkhau-dai', T0);
+    const other = new AccountsService(new PgAccountRepository(db), fakeHasher, mine.avatars, mine.mailer, [], randomUUID, 'test-secret');
+    const o = await activated({ accounts: other, mailer: mine.mailer }, 'other@gmail.com', 'Lan');
+    const reg = await activated(mine);
+    await mine.accounts.login('runner@gmail.com', 'matkhau-dai', T0);
     await mine.accounts.setAvatar(reg.profile.id, PNG, T0);
     const s = await mine.sessions.start(reg.profile.id, startBody, T0);
     if (!s.ok) throw new Error('start');
     await mine.sessions.update(reg.profile.id, s.session.id, { samples: [{ time: T0 + 1, progressMeters: 1 }] }, T0 + 1);
     await mine.links.createLink(reg.profile.id, { kind: 'ALL_SESSIONS' }, T0);
-    await mine.accounts.requestPasswordReset('runner@example.com', T0);
+    await mine.accounts.requestPasswordReset('runner@gmail.com', T0 + 2 * HOUR);
 
     expect(await mine.accounts.deleteAccount(reg.profile.id, 'matkhau-dai', T0 + 5)).toEqual({ ok: true });
-    for (const table of ['auth_sessions', 'password_resets', 'run_sessions', 'session_samples', 'share_links']) expect(await count(table)).toBe(0);
+    for (const table of ['run_sessions', 'session_samples', 'share_links']) expect(await count(table)).toBe(0);
+    expect((await db.query('select 1 from auth_sessions where account_id=$1', [reg.profile.id])).rows).toHaveLength(0);
+    expect(await count('auth_sessions')).toBe(1); // the other Runner's
+    expect((await db.query(`select 1 from email_otps where email='runner@gmail.com'`)).rows).toHaveLength(0);
     expect(await count('accounts')).toBe(1);
     expect(mine.avatars.files.size).toBe(0);
     expect(await other.getProfile(o.profile.id)).toMatchObject({ ok: true });
@@ -293,8 +310,7 @@ describe('database: deleting an account (CLAUDE.md rule 8)', () => {
 describe('database: messages (FR-064/066, migration 003)', () => {
   it('scheduled and instant messages survive a restart; the race and account deletes cascade', async () => {
     const a = boot();
-    const reg = await a.accounts.register({ email: 'runner@example.com', password: 'matkhau-dai', displayName: 'Hùng' }, T0);
-    if (!reg.ok) throw new Error('register');
+    const reg = await activated(a);
     const id = reg.profile.id;
     const gun = T0 + 48 * HOUR;
     const created = await a.races.create(id, { name: 'Giải thử', scheduledStartAt: gun, route: startBody.route, checkpoints: startBody.checkpoints }, T0);

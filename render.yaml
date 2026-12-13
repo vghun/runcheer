@@ -20,8 +20,8 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
-      # Emails allowed to register, comma-separated.
-      - key: INVITED_EMAILS
+      # Emailed codes (see apps/api/.env.example). Render Free blocks SMTP: the API moves to Vercel.
+      - key: OTP_SECRET
         sync: false
       # The web address on Vercel (https://<project>.vercel.app): share links are built from it,
       # and it must be allowed by CORS. Fill both once the web is deployed.

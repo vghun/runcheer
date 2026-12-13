@@ -1,0 +1,67 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { InMemoryRaceRepository } from './races/in-memory.js';
+import { RacesService } from './races/races.service.js';
+import { InMemorySessionRepository, SessionsService } from './sessions/index.js';
+import { InMemoryShareLinkRepository, ShareLinksService } from './share-links/index.js';
+
+/**
+ * Each Runner sees and changes only their own data; the server checks it on every call (owner decision
+ * 13/12/2026). Another Runner always gets "not found", never a hint that the item exists.
+ */
+const HOUR = 3_600_000;
+const T0 = 1_800_000_000_000;
+const route = { name: 'Tuyến', points: [{ lat: 21, lon: 105, ele: 10 }, { lat: 21.001, lon: 105, ele: 12 }], elevationSource: 'GPX' };
+const checkpoints = [{ id: 'c1', name: 'Nước', type: 'WATER_STATION', distanceMeters: 50, lat: 21.0005, lon: 105, dataSource: 'ROUTE' }];
+const RUN_ID = '0b9f5f3c-1c1e-4f63-9a51-0f7a6d1c2b3e';
+
+let sessions: SessionsService;
+let links: ShareLinksService;
+let races: RacesService;
+let seq = 0;
+
+beforeEach(() => {
+  seq = 0;
+  const raceRepo = new InMemoryRaceRepository();
+  sessions = new SessionsService(new InMemorySessionRepository(), () => `s${++seq}`);
+  links = new ShareLinksService(new InMemoryShareLinkRepository(), sessions, () => `l${++seq}`, {}, {
+    getRaceOwner: async (id) => (await raceRepo.findById(id))?.runnerId,
+  });
+  races = new RacesService(raceRepo, sessions, links, () => `r${++seq}`);
+});
+
+describe('authorization: Runner B cannot read, change or delete Runner A\'s data', () => {
+  it('races', async () => {
+    const created = await races.create('A', { name: 'Race A', scheduledStartAt: T0 + 48 * HOUR, route, checkpoints }, T0);
+    if (!created.ok) throw new Error(created.message);
+    const id = created.race.id;
+    expect(await races.list('B')).toEqual([]);
+    expect(await races.get('B', id)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    expect(await races.update('B', id, { name: 'Đổi tên' }, T0)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    expect(await races.start('B', id, { sessionId: RUN_ID, startedAt: T0, startedBy: 'MANUAL' }, T0)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    expect(await races.delete('B', id, T0)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    expect(await races.get('A', id)).toMatchObject({ ok: true, race: { name: 'Race A' } });
+  });
+
+  it('runs (sessions) and checkpoint confirmations', async () => {
+    const run = await sessions.start('A', { raceName: 'Chạy', route, checkpoints }, T0);
+    if (!run.ok) throw new Error(run.message);
+    const id = run.session.id;
+    expect(await sessions.listForRunner('B')).toEqual([]);
+    expect(await sessions.update('B', id, { samples: [{ time: T0 + 1, progressMeters: 1 }] }, T0 + 1)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    expect(await sessions.confirmCheckpoint('B', id, 'c1', {}, T0 + 2)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    expect(await sessions.end('B', id, T0 + 3)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    await sessions.end('A', id, T0 + 3);
+    expect(await sessions.deleteSession('B', id)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    expect(await sessions.listForRunner('A')).toHaveLength(1);
+  });
+
+  it('share links', async () => {
+    const link = await links.createLink('A', { kind: 'ALL_SESSIONS' }, T0);
+    if (!link.ok) throw new Error('link');
+    expect(await links.listLinks('B')).toEqual([]);
+    expect(await links.revokeLink('B', link.link.id, T0)).toMatchObject({ ok: false });
+    expect(await links.regenerateLink('B', link.link.id, T0)).toMatchObject({ ok: false });
+    expect(await links.deleteLink('B', link.link.id)).toMatchObject({ ok: false });
+    expect(await links.listLinks('A')).toHaveLength(1);
+  });
+});

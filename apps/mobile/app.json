@@ -61,6 +61,14 @@
           "recordAudioAndroid": false,
           "enableBackgroundPlayback": true
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "RunCheer cần truy cập ảnh để bạn chọn ảnh đại diện.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
       ]
     ]
   }

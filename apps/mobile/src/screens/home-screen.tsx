@@ -233,7 +233,7 @@ function Races({ onArmed, onCreate, onOpen, onSignedOut, onFree }: { onArmed: ()
   );
 }
 
-export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, onShare, onSignedOut }: { displayName: string; onStarted: () => void; onCreateRace: () => void; onOpenRace: (raceId: string) => void; onShare: () => void; onSignedOut: () => void }) {
+export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, onShare, onProfile, onSignedOut }: { displayName: string; onStarted: () => void; onCreateRace: () => void; onOpenRace: (raceId: string) => void; onShare: () => void; onProfile: () => void; onSignedOut: () => void }) {
   const [picked, setPicked] = useState<Picked>({ kind: 'idle' });
   const [raceName, setRaceName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -301,11 +301,13 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
     <>
       <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 60, paddingBottom: 48, gap: 20 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          {avatar(44)}
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.mut }}>Xin chào,</Text>
-            <Text style={{ fontFamily: fonts.display, fontSize: 21, letterSpacing: -0.6, color: colors.ink }} numberOfLines={1}>{displayName}</Text>
-          </View>
+          <Pressable onPress={onProfile} accessibilityRole="button" accessibilityLabel="Hồ sơ" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            {avatar(44)}
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.mut }}>Xin chào,</Text>
+              <Text style={{ fontFamily: fonts.display, fontSize: 21, letterSpacing: -0.6, color: colors.ink }} numberOfLines={1}>{displayName}</Text>
+            </View>
+          </Pressable>
           <RoundButton label="Chia sẻ cho người thân" tone="sf" size={44} onPress={onShare}>
             <ShareIcon />
           </RoundButton>
@@ -326,6 +328,15 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
           {avatar(48)}
           <Text style={{ flex: 1, fontFamily: fonts.semi, fontSize: 16, color: colors.ink }}>{displayName}</Text>
         </View>
+        <Pressable
+          onPress={() => {
+            setSheet('none');
+            onProfile();
+          }}
+          style={({ pressed }) => ({ height: 52, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 16, backgroundColor: pressed ? colors.sf2 : colors.sf, borderWidth: 1, borderColor: colors.line })}
+        >
+          <Text style={{ fontFamily: fonts.medium, fontSize: 15, color: colors.ink }}>Hồ sơ</Text>
+        </Pressable>
         <Pressable
           onPress={() => {
             setSheet('none');

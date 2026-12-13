@@ -8,13 +8,17 @@ import type { AccountError, Result } from './types.js';
 
 const STATUS: Record<AccountError, number> = {
   INVALID_INPUT: 400,
+  NOT_GMAIL: 400,
   WEAK_PASSWORD: 400,
+  PASSWORD_MISMATCH: 400,
   INVALID_AVATAR: 400,
-  INVALID_RESET_TOKEN: 400,
+  INVALID_CODE: 400,
   INVALID_CREDENTIALS: 401,
   NOT_SIGNED_IN: 401,
-  NOT_INVITED: 403,
+  NOT_VERIFIED: 403,
   LOCKED: 429,
+  RATE_LIMITED: 429,
+  MAIL_FAILED: 503,
 };
 
 type Json = Record<string, unknown>;
@@ -25,15 +29,33 @@ const str = (v: unknown) => (typeof v === 'string' ? v : '');
 export class AccountsController {
   constructor(@Inject(AccountsService) private readonly accounts: AccountsService) {}
 
+  /** Step 1: `{email, password, passwordConfirm}`. Answers "code sent" (202) whether or not the email is taken. */
   @Post('auth/register')
-  async register(@Body() body: Json, @Res({ passthrough: true }) res: Response) {
-    return this.reply(res, await this.accounts.register({ email: str(body?.email), password: str(body?.password), displayName: str(body?.displayName) }, Date.now()));
+  @HttpCode(202)
+  async register(@Body() body: Json, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const input = { email: str(body?.email), password: str(body?.password), passwordConfirm: str(body?.passwordConfirm), displayName: str(body?.displayName) };
+    return this.reply(res, await this.accounts.register(input, Date.now(), req.ip));
+  }
+
+  /** Step 2: `{email, code}`. Activates the account and signs in. */
+  @Post('auth/verify')
+  @HttpCode(200)
+  async verify(@Body() body: Json, @Res({ passthrough: true }) res: Response) {
+    return this.reply(res, await this.accounts.verifyRegistration(str(body?.email), str(body?.code), Date.now()));
+  }
+
+  /** `{email, purpose: REGISTER|RESET}`: a new code, which voids the previous one. */
+  @Post('auth/resend')
+  @HttpCode(202)
+  async resend(@Body() body: Json, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const purpose = body?.purpose === 'RESET' ? 'RESET' : 'REGISTER';
+    return this.reply(res, await this.accounts.resendCode(str(body?.email), purpose, Date.now(), req.ip));
   }
 
   @Post('auth/login')
   @HttpCode(200)
-  async login(@Body() body: Json, @Res({ passthrough: true }) res: Response) {
-    return this.reply(res, await this.accounts.login(str(body?.email), str(body?.password), Date.now()));
+  async login(@Body() body: Json, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return this.reply(res, await this.accounts.login(str(body?.email), str(body?.password), Date.now(), req.ip));
   }
 
   @Post('auth/logout')
@@ -43,18 +65,19 @@ export class AccountsController {
     if (token) await this.accounts.logout(token);
   }
 
-  /** Same answer whether or not the email has an account. */
+  /** `{email}`: a code if the email has an account. Same answer either way. */
   @Post('auth/forgot-password')
   @HttpCode(202)
-  async forgot(@Body() body: Json) {
-    await this.accounts.requestPasswordReset(str(body?.email), Date.now());
-    return { message: 'Nếu email có tài khoản, liên kết đặt lại mật khẩu đã được gửi.' };
+  async forgot(@Body() body: Json, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return this.reply(res, await this.accounts.requestPasswordReset(str(body?.email), Date.now(), req.ip));
   }
 
+  /** `{email, code, password, passwordConfirm}`. Ends every sign-in of the account. */
   @Post('auth/reset-password')
   @HttpCode(200)
   async reset(@Body() body: Json, @Res({ passthrough: true }) res: Response) {
-    return this.reply(res, await this.accounts.resetPassword(str(body?.token), str(body?.password), Date.now()));
+    const input = { email: str(body?.email), code: str(body?.code), password: str(body?.password), passwordConfirm: str(body?.passwordConfirm) };
+    return this.reply(res, await this.accounts.resetPassword(input, Date.now()));
   }
 
   @Get('me')

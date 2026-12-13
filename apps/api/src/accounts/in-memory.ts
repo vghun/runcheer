@@ -3,7 +3,8 @@ import type {
   AccountRepository,
   AvatarStorage,
   Mailer,
-  ResetRecord,
+  OtpPurpose,
+  OtpRecord,
   SessionRecord,
 } from './types.js';
 
@@ -11,7 +12,8 @@ import type {
 export class InMemoryAccountRepository implements AccountRepository {
   private readonly accounts = new Map<string, AccountRecord>();
   private readonly sessions = new Map<string, SessionRecord>();
-  private readonly resets = new Map<string, ResetRecord>();
+  private readonly otps = new Map<string, OtpRecord>();
+  private attempts: { key: string; at: number }[] = [];
 
   async insertAccount(r: AccountRecord) { this.accounts.set(r.id, { ...r }); }
   async updateAccount(r: AccountRecord) { this.accounts.set(r.id, { ...r }); }
@@ -27,10 +29,36 @@ export class InMemoryAccountRepository implements AccountRepository {
   async deleteSessionsOfAccount(accountId: string) {
     for (const [h, s] of this.sessions) if (s.accountId === accountId) this.sessions.delete(h);
   }
-  async insertReset(r: ResetRecord) { this.resets.set(r.tokenHash, { ...r }); }
-  async findReset(h: string) { const r = this.resets.get(h); return r && { ...r }; }
-  async deleteResetsOfAccount(accountId: string) {
-    for (const [h, r] of this.resets) if (r.accountId === accountId) this.resets.delete(h);
+  async insertOtp(r: OtpRecord) { this.otps.set(r.id, { ...r }); }
+  async updateOtp(r: OtpRecord) { this.otps.set(r.id, { ...r }); }
+  async latestOtp(email: string, purpose: OtpPurpose) {
+    let latest: OtpRecord | undefined;
+    // Insertion order breaks ties, like the id order in Postgres would not: the newest row wins.
+    for (const r of this.otps.values()) if (r.email === email && r.purpose === purpose && (!latest || r.createdAt >= latest.createdAt)) latest = r;
+    return latest && { ...latest };
+  }
+  async voidOtps(email: string, purpose: OtpPurpose, at: number) {
+    for (const r of this.otps.values()) if (r.email === email && r.purpose === purpose && r.usedAt === undefined) r.usedAt = at;
+  }
+  async countOtpsSince(by: { email: string } | { ipHash: string }, since: number) {
+    let n = 0;
+    for (const r of this.otps.values()) {
+      if (r.createdAt < since) continue;
+      if ('email' in by ? r.email === by.email : r.ipHash === by.ipHash) n++;
+    }
+    return n;
+  }
+  async deleteOtpsOf(email: string) {
+    for (const [id, r] of this.otps) if (r.email === email) this.otps.delete(id);
+  }
+  async recordAttempt(key: string, at: number) { this.attempts.push({ key, at }); }
+  async attemptsSince(key: string, since: number) {
+    return this.attempts.filter((a) => a.key === key && a.at >= since).map((a) => a.at).sort((x, y) => x - y);
+  }
+  async clearAttempts(key: string) { this.attempts = this.attempts.filter((a) => a.key !== key); }
+  async purgeAuthDataBefore(before: number) {
+    for (const [id, r] of this.otps) if (r.createdAt < before) this.otps.delete(id);
+    this.attempts = this.attempts.filter((a) => a.at >= before);
   }
 }
 
@@ -41,12 +69,23 @@ export class InMemoryAvatarStorage implements AvatarStorage {
   async remove(key: string) { this.files.delete(key); }
 }
 
-/** Keeps sent mail in memory (tests) and, if `echo` is set, prints it for local runs. No real email is sent. */
+/**
+ * Keeps sent mail in memory (tests). Used when no mail server is configured: it says so on the console but never
+ * prints a code. For local browser tests only, `fileSink` appends each mail as a JSON line to a file.
+ */
 export class OutboxMailer implements Mailer {
-  readonly sent: { email: string; token: string }[] = [];
-  constructor(private readonly echo?: (line: string) => void) {}
-  async sendPasswordReset(email: string, token: string) {
-    this.sent.push({ email, token });
-    this.echo?.(`[DEV mailer] reset password for ${email}: token=${token}`);
+  readonly sent: { email: string; code?: string; purpose?: OtpPurpose; alreadyRegistered?: boolean }[] = [];
+  constructor(
+    private readonly echo?: (line: string) => void,
+    private readonly fileSink?: (line: string) => void,
+  ) {}
+  async sendCode(email: string, code: string, purpose: OtpPurpose) {
+    this.sent.push({ email, code, purpose });
+    this.echo?.(`[mail] chưa cấu hình GMAIL_USER/GMAIL_APP_PASSWORD: mã ${purpose === 'REGISTER' ? 'đăng ký' : 'đặt lại mật khẩu'} không được gửi.`);
+    this.fileSink?.(JSON.stringify({ email, code, purpose }));
+  }
+  async sendAlreadyRegistered(email: string) {
+    this.sent.push({ email, alreadyRegistered: true });
+    this.fileSink?.(JSON.stringify({ email, alreadyRegistered: true }));
   }
 }

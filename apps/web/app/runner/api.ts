@@ -52,6 +52,7 @@ export interface Profile {
   email: string;
   displayName: string;
   hasAvatar: boolean;
+  role?: 'RUNNER';
 }
 
 export interface SessionSummary {
