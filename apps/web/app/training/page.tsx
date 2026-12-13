@@ -1,7 +1,7 @@
-import { TrainingPage } from '../runner/training-page';
+import { TodayPage } from '../runner/today-page';
 
-export const metadata = { title: 'Lịch tập · RunCheer' };
+export const metadata = { title: 'Bài tập hôm nay · RunCheer' };
 
 export default function Page() {
-  return <TrainingPage />;
+  return <TodayPage />;
 }

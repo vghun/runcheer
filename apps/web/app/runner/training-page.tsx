@@ -15,12 +15,16 @@ import {
   workoutTypeInfo,
   WORKOUT_STATUS_LABEL,
   WORKOUT_TYPES,
+  workoutSteps,
+  type AssignedWorkout,
   type IsoDate,
   type Workout,
   type WorkoutStatus,
   type WorkoutType,
 } from '@runcheer/geo-core';
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
+import Link from 'next/link';
+import { AssignedActions, kmText, MyGroups, Sheet, statusLabel, StepsList, toneStyle } from './plan-ui';
 import { RunnerShell, useRunner } from './runner-shell';
 
 type View = 'week' | 'month';
@@ -33,7 +37,7 @@ const typeStyle = (type: WorkoutType) => {
   return { '--wt': t.color, '--wt-ink': t.ink } as CSSProperties;
 };
 
-/** The Runner's training plan: a week or a month, add, edit, delete, mark done. */
+/** /training/plan: the whole calendar, a week or a month. Own workouts: add, edit, delete, mark done; coach workouts: mark and reply. */
 export function TrainingPage() {
   return (
     <RunnerShell active="training">
@@ -48,6 +52,8 @@ function TrainingCalendar() {
   const [anchor, setAnchor] = useState<IsoDate>(today);
   const [selected, setSelected] = useState<IsoDate>(today);
   const [workouts, setWorkouts] = useState<Workout[]>();
+  const [assigned, setAssigned] = useState<AssignedWorkout[]>([]);
+  const [openAssigned, setOpenAssigned] = useState<string>();
   const [error, setError] = useState<string>();
   const [editing, setEditing] = useState<{ workout?: Workout; date: IsoDate }>();
   const now = today();
@@ -58,8 +64,9 @@ function TrainingCalendar() {
 
   const load = useCallback(async () => {
     try {
-      const r = await call<{ workouts: Workout[] }>(`/training?from=${from}&to=${to}`);
+      const r = await call<{ workouts: Workout[]; assigned?: AssignedWorkout[] }>(`/training?from=${from}&to=${to}`);
       setWorkouts(r.workouts);
+      setAssigned(r.assigned ?? []);
       setError(undefined);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Không tải được lịch tập.');
@@ -76,6 +83,23 @@ function TrainingCalendar() {
     for (const w of workouts ?? []) map.set(w.date, [...(map.get(w.date) ?? []), w]);
     return map;
   }, [workouts]);
+  const assignedByDay = useMemo(() => {
+    const map = new Map<IsoDate, AssignedWorkout[]>();
+    for (const w of assigned) map.set(w.date, [...(map.get(w.date) ?? []), w]);
+    return map;
+  }, [assigned]);
+  const updateAssigned = (w: AssignedWorkout) => setAssigned((list) => list.map((x) => (x.id === w.id ? w : x)));
+  const opened = assigned.find((w) => w.id === openAssigned);
+  const dayItems = (day: IsoDate) => (
+    <>
+      {(assignedByDay.get(day) ?? []).map((w) => (
+        <AssignedCard key={w.id} workout={w} today={now} onOpen={() => setOpenAssigned(w.id)} />
+      ))}
+      {(byDay.get(day) ?? []).map((w) => (
+        <WorkoutCard key={w.id} workout={w} today={now} onOpen={() => setEditing({ workout: w, date: w.date })} onStatus={(s) => void setStatus(w, s)} />
+      ))}
+    </>
+  );
 
   const move = (step: number) => {
     const next = view === 'week' ? addDays(anchor, 7 * step) : addMonths(anchor, step);
@@ -104,14 +128,21 @@ function TrainingCalendar() {
       : `${MONTHS[grid.month - 1]} ${grid.year}`;
 
   // Totals for the period shown (only what the Runner entered; nothing estimated).
-  const inPeriod = (workouts ?? []).filter((w) => view === 'week' || w.date.slice(0, 7) === anchor.slice(0, 7));
-  const plannedKm = inPeriod.reduce((sum, w) => sum + (w.distanceMeters ?? (w.intervals ? w.intervals.reps * w.intervals.repMeters : 0)), 0) / 1000;
-  const done = inPeriod.filter((w) => w.status === 'DONE').length;
+  const inView = (date: IsoDate) => view === 'week' || date.slice(0, 7) === anchor.slice(0, 7);
+  const inPeriod = (workouts ?? []).filter((w) => inView(w.date));
+  const assignedInPeriod = assigned.filter((w) => inView(w.date));
+  // Own workouts: the km the Runner entered; coach workouts: the km the coach wrote.
+  const plannedKm =
+    inPeriod.reduce((sum, w) => sum + (w.distanceMeters ?? (w.intervals ? w.intervals.reps * w.intervals.repMeters : 0)), 0) / 1000 +
+    assignedInPeriod.reduce((sum, w) => sum + (w.plannedKm ?? 0), 0);
+  const done = inPeriod.filter((w) => w.status === 'DONE').length + assignedInPeriod.filter((w) => w.status === 'DONE').length;
+  const count = inPeriod.length + assignedInPeriod.length;
 
   return (
     <div className="rn-page tr-page">
       <div className="rn-top">
         <div>
+          <Link href="/training" className="rn-back">← Bài hôm nay</Link>
           <span className="eyebrow">Kế hoạch của bạn</span>
           <h1 className="rn-h1">Lịch tập</h1>
         </div>
@@ -140,7 +171,7 @@ function TrainingCalendar() {
         </div>
         {workouts && (
           <span className="tr-total">
-            <b>{plannedKm.toLocaleString('vi-VN', { maximumFractionDigits: 1 })}</b> km theo kế hoạch · <b>{done}</b>/{inPeriod.length} buổi hoàn thành
+            <b>{plannedKm.toLocaleString('vi-VN', { maximumFractionDigits: 1 })}</b> km theo kế hoạch · <b>{done}</b>/{count} buổi hoàn thành
           </span>
         )}
       </div>
@@ -150,16 +181,14 @@ function TrainingCalendar() {
       {view === 'week' ? (
         <ol className="tr-week" aria-busy={!workouts}>
           {week.map((day) => (
-            <li key={day} className={`tr-day${day === now ? ' today' : ''}${day < now ? ' past' : ''}${(byDay.get(day) ?? []).length === 0 ? ' empty' : ''}`}>
+            <li key={day} className={`tr-day${day === now ? ' today' : ''}${day < now ? ' past' : ''}${(byDay.get(day) ?? []).length + (assignedByDay.get(day) ?? []).length === 0 ? ' empty' : ''}`}>
               <div className="tr-day-head">
                 <span>{weekdayShort(day)}</span>
                 <b>{shortDate(day)}</b>
                 {day === now && <em>Hôm nay</em>}
               </div>
               <div className="tr-day-body">
-                {(byDay.get(day) ?? []).map((w) => (
-                  <WorkoutCard key={w.id} workout={w} today={now} onOpen={() => setEditing({ workout: w, date: w.date })} onStatus={(s) => void setStatus(w, s)} />
-                ))}
+                {dayItems(day)}
                 <button type="button" className="tr-add" onClick={() => setEditing({ date: day })} aria-label={`Thêm buổi tập ngày ${shortDate(day)}`}>
                   + Thêm
                 </button>
@@ -175,6 +204,8 @@ function TrainingCalendar() {
             ))}
             {grid.weeks.flat().map((day) => {
               const list = byDay.get(day) ?? [];
+              const fromCoach = assignedByDay.get(day) ?? [];
+              const total = list.length + fromCoach.length;
               const outside = day.slice(0, 7) !== anchor.slice(0, 7);
               return (
                 <button
@@ -182,17 +213,22 @@ function TrainingCalendar() {
                   key={day}
                   className={`tr-cell${outside ? ' out' : ''}${day === now ? ' today' : ''}${day === selected ? ' sel' : ''}`}
                   onClick={() => setSelected(day)}
-                  aria-label={`${shortDate(day)}: ${list.length ? `${list.length} buổi tập` : 'chưa có buổi tập'}`}
+                  aria-label={`${shortDate(day)}: ${total ? `${total} buổi tập` : 'chưa có buổi tập'}`}
                   aria-pressed={day === selected}
                 >
                   <span className="tr-cell-n">{Number(day.slice(8))}</span>
                   <span className="tr-cell-items">
-                    {list.slice(0, 3).map((w) => (
+                    {fromCoach.slice(0, 3).map((w) => (
+                      <span key={w.id} className={`tr-chip st-${displayStatus(w, now).toLowerCase()}`} style={toneStyle(w.title)}>
+                        <span>{w.title}</span>
+                      </span>
+                    ))}
+                    {list.slice(0, Math.max(0, 3 - fromCoach.length)).map((w) => (
                       <span key={w.id} className={`tr-chip st-${displayStatus(w, now).toLowerCase()}`} style={typeStyle(w.type)}>
                         <span>{workoutTypeInfo(w.type).label}</span>
                       </span>
                     ))}
-                    {list.length > 3 && <span className="tr-more">+{list.length - 3}</span>}
+                    {total > 3 && <span className="tr-more">+{total - 3}</span>}
                   </span>
                 </button>
               );
@@ -205,13 +241,26 @@ function TrainingCalendar() {
               {selected === now && <em>Hôm nay</em>}
             </div>
             <div className="tr-day-body">
-              {(byDay.get(selected) ?? []).map((w) => (
-                <WorkoutCard key={w.id} workout={w} today={now} onOpen={() => setEditing({ workout: w, date: w.date })} onStatus={(s) => void setStatus(w, s)} />
-              ))}
+              {dayItems(selected)}
               <button type="button" className="tr-add" onClick={() => setEditing({ date: selected })}>+ Thêm buổi tập</button>
             </div>
           </section>
         </>
+      )}
+
+      <MyGroups />
+
+      {opened && (
+        <Sheet title={opened.title} onClose={() => setOpenAssigned(undefined)}>
+          <div className="pl-sheet-meta">
+            <b>{weekdayShort(opened.date)} {shortDate(opened.date)}</b>
+            {opened.plannedKm !== undefined && <span>· {kmText(opened.plannedKm)} dự kiến</span>}
+            <span>· HLV {opened.group.coachName}, nhóm {opened.group.name}</span>
+          </div>
+          <StepsList steps={workoutSteps(opened.detail)} />
+          <AssignedActions workout={opened} onChange={updateAssigned} />
+          <p className="rn-hint">Bài do HLV giao: chỉ HLV sửa được nội dung. Bạn đánh dấu và gửi phản hồi.</p>
+        </Sheet>
       )}
 
       {editing && (
@@ -246,6 +295,22 @@ function WorkoutCard({ workout, today, onOpen, onStatus }: { workout: Workout; t
         ) : (
           <button type="button" className="tr-tick" onClick={() => onStatus('DONE')} aria-label="Đánh dấu hoàn thành" title="Đánh dấu hoàn thành">✓</button>
         )}
+      </div>
+    </div>
+  );
+}
+
+function AssignedCard({ workout, today, onOpen }: { workout: AssignedWorkout; today: IsoDate; onOpen: () => void }) {
+  const shown = displayStatus(workout, today);
+  return (
+    <div className={`tr-card pl-card st-${shown.toLowerCase()}`} style={toneStyle(workout.title)}>
+      <button type="button" className="tr-card-main" onClick={onOpen}>
+        <span className="pl-coach">HLV · {workout.group.name}</span>
+        <span className="tr-card-type">{workout.title}{workout.plannedKm !== undefined && workout.plannedKm > 0 ? ` · ${kmText(workout.plannedKm)}` : ''}</span>
+        {workout.detail && <span className="tr-card-desc">{workout.detail}</span>}
+      </button>
+      <div className="tr-card-side">
+        <span className={`tr-status st-${shown.toLowerCase()}`}>{statusLabel(workout.status, workout.date, today)}</span>
       </div>
     </div>
   );

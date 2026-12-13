@@ -114,6 +114,12 @@ function CodeField({ email, purpose, sent, onResent, code, setCode }: {
   );
 }
 
+/** Where to go after signing in: a path on this site given as ?next=, else the races page. */
+function nextPath(params: URLSearchParams | null): string {
+  const next = params?.get('next') ?? '';
+  return next.startsWith('/') && !next.startsWith('//') ? next : '/runs';
+}
+
 export function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
@@ -133,7 +139,7 @@ export function LoginForm() {
         }
         throw err;
       }
-      router.replace('/runs');
+      router.replace(nextPath(params));
     });
   }
 
@@ -156,7 +162,7 @@ export function LoginForm() {
         {error && <p className="rn-err" role="alert">{error}</p>}
         <SubmitButton busy={busy} busyLabel="Đang đăng nhập…">Đăng nhập</SubmitButton>
       </form>
-      <Link href="/register" className="au-switch">
+      <Link href={params?.get('next') ? `/register?next=${encodeURIComponent(params.get('next')!)}` : '/register'} className="au-switch">
         Chưa có tài khoản? <b>Đăng ký</b> <span>· bằng Gmail</span>
       </Link>
     </AuthFrame>
@@ -165,7 +171,8 @@ export function LoginForm() {
 
 export function RegisterForm() {
   const router = useRouter();
-  const verifyEmail = useSearchParams().get('verify') ?? '';
+  const registerParams = useSearchParams();
+  const verifyEmail = registerParams.get('verify') ?? '';
   const { busy, error, setError, run } = useSubmit();
   const [email, setEmail] = useState(verifyEmail);
   const [password, setPassword] = useState('');
@@ -191,7 +198,7 @@ export function RegisterForm() {
     void run(async () => {
       const r = await api<{ token: string; expiresAt: number }>('/auth/verify', { method: 'POST', json: { email, code } });
       storeAuth({ token: r.token, expiresAt: r.expiresAt });
-      router.replace('/runs');
+      router.replace(nextPath(registerParams));
     });
   }
 

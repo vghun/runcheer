@@ -27,7 +27,7 @@ export function useRunner(): RunnerContext {
 }
 
 /** Page frame for signed-in screens. Without a valid sign-in it goes to /login. */
-export function RunnerShell({ children, active }: { children: ReactNode; active: 'runs' | 'new' | 'history' | 'training' | 'account' }) {
+export function RunnerShell({ children, active }: { children: ReactNode; active: 'runs' | 'new' | 'history' | 'training' | 'coach' | 'account' }) {
   const router = useRouter();
   const [token, setToken] = useState<string>();
   const [profile, setProfile] = useState<Profile>();
@@ -41,7 +41,8 @@ export function RunnerShell({ children, active }: { children: ReactNode; active:
   useEffect(() => {
     const stored = readStoredToken();
     // Never signed in (or the stored sign-in expired): plain sign-in page, no "expired" notice.
-    if (!stored) return router.replace('/login');
+    // Never signed in: sign-in page, then back here (an invite link /join/… keeps working).
+    if (!stored) return router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
     setToken(stored);
     api<{ profile: Profile }>('/me', { token: stored })
       .then((r) => setProfile(r.profile))
@@ -110,6 +111,7 @@ export function RunnerShell({ children, active }: { children: ReactNode; active:
               <Link href="/runs" className={active === 'runs' ? 'on' : ''}>Race của bạn</Link>
               <Link href="/runs/new" className={active === 'new' ? 'on' : ''}>Tạo race</Link>
               <Link href="/training" className={active === 'training' ? 'on' : ''}>Lịch tập</Link>
+              <Link href="/coach" className={active === 'coach' ? 'on' : ''}>Nhóm</Link>
               <Link href="/history" className={active === 'history' ? 'on' : ''}>Lịch sử</Link>
               <Link href="/account" className={active === 'account' ? 'on' : ''}>Tài khoản</Link>
               <Link href="/">Xem tuyến</Link>
