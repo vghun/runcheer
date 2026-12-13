@@ -1,13 +1,34 @@
-import { useCallback, useEffect, useState } from 'react';
+import { StatusBar } from 'expo-status-bar';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import { ApiError, createShareLink, listShareLinks, regenerateShareLink, revokeShareLink, type ShareLink, type ShareScope } from '../api';
 import { runStore } from '../storage';
-import { Brand } from '../brand';
-import { PHOTOS, PhotoBanner } from '../photos';
+import { PHOTOS, PhotoCredit, PhotoHeader } from '../photos';
 import { colors, fonts, s } from '../theme';
+import { BackButton, Button, Dot, SectionTitle } from '../ui';
 
 const when = (ms: number) => new Date(ms).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
-const scopeText = (l: ShareLink) => (l.scope.kind === 'ALL_SESSIONS' ? 'Mọi buổi chạy của bạn' : 'Một buổi chạy');
+const scopeText = (scope: ShareScope | ShareLink['scope']) => (scope.kind === 'ALL_SESSIONS' ? 'Mọi buổi chạy của bạn' : scope.kind === 'SESSION' ? 'Một buổi chạy' : 'Một race');
+const HEADER = 250;
+
+/** "Make a link for …" button. */
+function Option({ icon, title, sub, onPress, disabled }: { icon: ReactNode; title: string; sub: string; onPress: () => void; disabled?: boolean }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 22, backgroundColor: colors.sf, borderWidth: pressed ? 1.5 : 1, borderColor: pressed ? colors.ink : colors.line, opacity: disabled ? 0.6 : 1 })}
+    >
+      <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: colors.sf2, alignItems: 'center', justifyContent: 'center' }}>{icon}</View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={{ fontFamily: fonts.semi, fontSize: 15, color: colors.ink }}>{title}</Text>
+        <Text style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.mut }}>{sub}</Text>
+      </View>
+      <Text style={{ fontFamily: fonts.body, fontSize: 22, color: colors.mut }}>+</Text>
+    </Pressable>
+  );
+}
 
 /**
  * FR-051 on the phone: make a link for the family, send it, revoke it. The server shows a link's address
@@ -83,53 +104,82 @@ export function ShareScreen({ onBack, onSignedOut }: { onBack: () => void; onSig
     }
   }
 
+  const photo = PHOTOS.roadSilhouettes;
+
   return (
-    <ScrollView style={s.screen}>
-      <Pressable onPress={onBack}><Text style={[s.link, { marginBottom: 16 }]}>← Quay lại</Text></Pressable>
-      <Brand />
-      <PhotoBanner photo={PHOTOS.roadSilhouettes} height={160} />
-      <Text style={s.h1}>Chia sẻ cho người thân</Text>
-      <Text style={s.p}>Người thân mở liên kết là xem được vị trí của bạn, không cần đăng nhập. Chỉ gửi cho người bạn tin; bạn thu hồi được bất cứ lúc nào.</Text>
-
-      {fresh ? (
-        <Text style={[s.card, { borderColor: colors.accent }]} selectable>
-          <Text style={{ color: colors.text, fontFamily: fonts.bold }}>Liên kết mới{'\n'}</Text>
-          <Text style={{ color: colors.accent }}>{fresh.url}{'\n'}</Text>
-          <Text style={{ color: colors.muted, fontSize: 12 }}>Chỉ hiện một lần. Mất thì bấm "Tạo lại" ở dưới.</Text>
-        </Text>
-      ) : null}
-      {fresh ? (
-        <Pressable style={s.btn} onPress={() => void send(fresh.url)}><Text style={s.btnText}>Gửi liên kết</Text></Pressable>
-      ) : null}
-
-      <Pressable style={[s.btn, s.btnGhost, busy && { opacity: 0.6 }]} disabled={busy} onPress={() => void create({ kind: 'ALL_SESSIONS' })}>
-        <Text style={s.btnGhostText}>Tạo liên kết cho mọi buổi chạy</Text>
-      </Pressable>
-      {sessionId ? (
-        <Pressable style={[s.btn, s.btnGhost, busy && { opacity: 0.6 }]} disabled={busy} onPress={() => void create({ kind: 'SESSION', sessionId })}>
-          <Text style={s.btnGhostText}>Tạo liên kết chỉ cho buổi đang chạy</Text>
-        </Pressable>
-      ) : null}
-      {error ? <Text style={s.err}>{error}</Text> : null}
-
-      <Text style={[s.label, { marginTop: 26 }]}>LIÊN KẾT CỦA BẠN</Text>
-      {!links ? <ActivityIndicator color={colors.accent} style={{ marginTop: 14 }} /> : null}
-      {links?.length === 0 ? <Text style={s.p}>Chưa có liên kết nào.</Text> : null}
-      {links?.map((l) => (
-        <View key={l.id} style={[s.card, { marginTop: 8 }]}>
-          <Text style={{ color: colors.text, fontFamily: fonts.semi }}>{scopeText(l)}</Text>
-          <Text style={{ color: l.status === 'ACTIVE' ? colors.ok : colors.muted, fontFamily: fonts.body, fontSize: 12, marginTop: 4 }}>
-            {l.status === 'ACTIVE' ? 'Đang hiệu lực' : `Đã thu hồi ${l.revokedAt ? when(l.revokedAt) : ''}`} · tạo {when(l.createdAt)}
-          </Text>
-          {l.status === 'ACTIVE' ? (
-            <View style={{ flexDirection: 'row', gap: 16, marginTop: 12 }}>
-              <Pressable disabled={busy} onPress={() => void regenerate(l)}><Text style={{ color: colors.accent, fontFamily: fonts.semi }}>Tạo lại</Text></Pressable>
-              <Pressable disabled={busy} onPress={() => revoke(l)}><Text style={{ color: colors.danger, fontFamily: fonts.semi }}>Thu hồi</Text></Pressable>
-            </View>
-          ) : null}
+    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: 44 }}>
+      <StatusBar style="light" />
+      <PhotoHeader photo={photo} height={HEADER}>
+        <View style={{ position: 'absolute', left: 16, top: 58 }}>
+          <BackButton onPress={onBack} tone="glassDark" />
         </View>
-      ))}
-      <Text style={[s.p, { marginTop: 20, marginBottom: 40 }]}>Liên kết của buổi chạy hết hạn 24 giờ sau khi buổi chạy kết thúc.</Text>
+        <PhotoCredit photo={photo} style={{ right: 14, top: 68 }} />
+      </PhotoHeader>
+
+      <View style={{ paddingHorizontal: 18, marginTop: -40, gap: 22 }}>
+        <View style={{ gap: 10 }}>
+          <Text style={{ fontFamily: fonts.display, fontSize: 36, lineHeight: 37, letterSpacing: -1.6, color: colors.ink }} accessibilityRole="header">
+            Chia sẻ cho{'\n'}người thân
+          </Text>
+          <Text style={[s.p, { fontSize: 14.5, lineHeight: 22 }]}>Người thân mở liên kết là xem được vị trí của bạn, không cần đăng nhập. Chỉ gửi cho người bạn tin; thu hồi được bất cứ lúc nào.</Text>
+        </View>
+
+        {fresh ? (
+          <View style={{ borderRadius: 24, padding: 18, gap: 12, backgroundColor: colors.ac }}>
+            <Text style={{ fontFamily: fonts.semi, fontSize: 10.5, letterSpacing: 1.4, color: colors.acInk, opacity: 0.75 }}>LIÊN KẾT MỚI · {scopeText(fresh.scope).toUpperCase()}</Text>
+            <Text selectable style={{ fontFamily: fonts.display, fontSize: 19, lineHeight: 23, letterSpacing: -0.4, color: colors.acInk }}>{fresh.url}</Text>
+            <Button title="Gửi liên kết" tone="inkOnAccent" height={48} onPress={() => void send(fresh.url)} />
+            <Text style={{ fontFamily: fonts.body, fontSize: 12, lineHeight: 17, color: colors.acInk, opacity: 0.8 }}>Chỉ hiện một lần. Mất thì bấm "Tạo lại" ở dưới. Giữ ngón tay lên địa chỉ để sao chép.</Text>
+          </View>
+        ) : null}
+
+        <View style={{ gap: 8 }}>
+          <Option
+            icon={<Text style={{ fontFamily: fonts.body, fontSize: 20, color: colors.ink }}>∞</Text>}
+            title="Mọi buổi chạy của bạn"
+            sub="Liên kết chung, luôn mở buổi đang chạy"
+            disabled={busy}
+            onPress={() => void create({ kind: 'ALL_SESSIONS' })}
+          />
+          {sessionId ? (
+            <Option icon={<Dot color={colors.bad} size={9} />} title="Chỉ buổi đang chạy" sub="Hết hạn 24 giờ sau khi kết thúc" disabled={busy} onPress={() => void create({ kind: 'SESSION', sessionId })} />
+          ) : null}
+          {error ? <Text style={s.err}>{error}</Text> : null}
+        </View>
+
+        <View style={{ gap: 8 }}>
+          <SectionTitle style={{ marginBottom: 0, paddingHorizontal: 4 }}>Liên kết của bạn</SectionTitle>
+          {!links ? <ActivityIndicator color={colors.ink} style={{ marginTop: 8 }} /> : null}
+          {links?.length === 0 ? <Text style={[s.p, { fontSize: 14, paddingHorizontal: 4 }]}>Chưa có liên kết nào.</Text> : null}
+          {links?.map((l) => {
+            const active = l.status === 'ACTIVE';
+            return (
+              <View key={l.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingLeft: 16, paddingRight: 14, borderRadius: 20, backgroundColor: colors.sf, borderWidth: 1, borderColor: colors.line, opacity: active ? 1 : 0.6 }}>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={{ fontFamily: fonts.semi, fontSize: 14.5, color: colors.ink }}>{scopeText(l.scope)}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Dot color={active ? colors.ok : colors.mut} size={6} />
+                    <Text style={{ flexShrink: 1, fontFamily: fonts.body, fontSize: 12, color: colors.mut }}>
+                      {active ? 'Đang hiệu lực' : `Đã thu hồi ${l.revokedAt ? when(l.revokedAt) : ''}`} · tạo {when(l.createdAt)}
+                    </Text>
+                  </View>
+                </View>
+                {active ? (
+                  <View style={{ flexDirection: 'row', gap: 4 }}>
+                    <Pressable disabled={busy} onPress={() => void regenerate(l)} style={({ pressed }) => ({ height: 34, paddingHorizontal: 11, borderRadius: 17, justifyContent: 'center', backgroundColor: pressed ? colors.ac : colors.sf2 })}>
+                      <Text style={{ fontFamily: fonts.semi, fontSize: 12.5, color: colors.ink }}>Tạo lại</Text>
+                    </Pressable>
+                    <Pressable disabled={busy} onPress={() => revoke(l)} style={({ pressed }) => ({ height: 34, paddingHorizontal: 11, borderRadius: 17, justifyContent: 'center', backgroundColor: pressed ? colors.badbg : 'transparent' })}>
+                      <Text style={{ fontFamily: fonts.semi, fontSize: 12.5, color: colors.bad }}>Thu hồi</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
+        <Text style={[s.p, { fontSize: 12.5, lineHeight: 18, paddingHorizontal: 4 }]}>Liên kết của buổi chạy hết hạn 24 giờ sau khi buổi chạy kết thúc.</Text>
+      </View>
     </ScrollView>
   );
 }

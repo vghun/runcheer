@@ -1,5 +1,10 @@
-import { Anton_400Regular } from '@expo-google-fonts/anton';
-import { Archivo_400Regular, Archivo_600SemiBold, Archivo_700Bold } from '@expo-google-fonts/archivo';
+// One import per weight, so only these six font files are bundled with the app.
+import { BeVietnamPro_400Regular } from '@expo-google-fonts/be-vietnam-pro/400Regular';
+import { BeVietnamPro_500Medium } from '@expo-google-fonts/be-vietnam-pro/500Medium';
+import { BeVietnamPro_600SemiBold } from '@expo-google-fonts/be-vietnam-pro/600SemiBold';
+import { BeVietnamPro_700Bold } from '@expo-google-fonts/be-vietnam-pro/700Bold';
+import { BricolageGrotesque_600SemiBold } from '@expo-google-fonts/bricolage-grotesque/600SemiBold';
+import { BricolageGrotesque_700Bold } from '@expo-google-fonts/bricolage-grotesque/700Bold';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
@@ -22,13 +27,20 @@ type Screen =
   | { name: 'run'; displayName: string }
   | { name: 'newRace'; displayName: string }
   | { name: 'race'; raceId: string; displayName: string }
-  /** `back` is where "Quay lại" returns to: the share screen opens from both home and the run screen. */
-  | { name: 'share'; back: 'home' | 'run'; displayName: string };
+  /** `back` is where "Quay lại" returns to: the share screen opens from home, the run screen and a race. */
+  | { name: 'share'; back: 'home' | 'run' | { raceId: string }; displayName: string };
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>({ name: 'boot' });
   // Fonts are bundled with the app (no network); if loading fails the system font is used instead.
-  const [fontsLoaded, fontError] = useFonts({ Anton_400Regular, Archivo_400Regular, Archivo_600SemiBold, Archivo_700Bold });
+  const [fontsLoaded, fontError] = useFonts({
+    BricolageGrotesque_600SemiBold,
+    BricolageGrotesque_700Bold,
+    BeVietnamPro_400Regular,
+    BeVietnamPro_500Medium,
+    BeVietnamPro_600SemiBold,
+    BeVietnamPro_700Bold,
+  });
   const fontsReady = fontsLoaded || fontError !== null;
 
   useEffect(() => {
@@ -51,7 +63,7 @@ export default function App() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <StatusBar style="dark" />
-      {screen.name === 'boot' || !fontsReady ? <ActivityIndicator style={{ flex: 1 }} color={colors.accent} /> : null}
+      {screen.name === 'boot' || !fontsReady ? <ActivityIndicator style={{ flex: 1 }} color={colors.ink} /> : null}
       {fontsReady && screen.name === 'login' ? <LoginScreen onDone={toHomeScreen} onRegister={() => setScreen({ name: 'register' })} /> : null}
       {fontsReady && screen.name === 'register' ? <RegisterScreen onDone={toHomeScreen} onBack={() => setScreen({ name: 'login' })} /> : null}
       {fontsReady && screen.name === 'home' ? (
@@ -64,7 +76,7 @@ export default function App() {
           onSignedOut={signOut}
         />
       ) : null}
-      {fontsReady && screen.name === 'race' ? <RaceDetailScreen raceId={screen.raceId} onBack={() => toHomeScreen(screen.displayName)} onSignedOut={signOut} /> : null}
+      {fontsReady && screen.name === 'race' ? <RaceDetailScreen raceId={screen.raceId} onBack={() => toHomeScreen(screen.displayName)} onShare={() => setScreen({ name: 'share', back: { raceId: screen.raceId }, displayName: screen.displayName })} onSignedOut={signOut} /> : null}
       {fontsReady && screen.name === 'newRace' ? (
         <CreateRaceScreen
           onBack={() => toHomeScreen(screen.displayName)}
@@ -76,7 +88,18 @@ export default function App() {
         <RunScreen onClosed={() => void toHome()} onShare={() => setScreen({ name: 'share', back: 'run', displayName: screen.displayName })} onSignedOut={signOut} />
       ) : null}
       {fontsReady && screen.name === 'share' ? (
-        <ShareScreen onBack={() => setScreen(screen.back === 'home' ? { name: 'home', displayName: screen.displayName } : { name: 'run', displayName: screen.displayName })} onSignedOut={signOut} />
+        <ShareScreen
+          onBack={() =>
+            setScreen(
+              typeof screen.back === 'object'
+                ? { name: 'race', raceId: screen.back.raceId, displayName: screen.displayName }
+                : screen.back === 'home'
+                  ? { name: 'home', displayName: screen.displayName }
+                  : { name: 'run', displayName: screen.displayName },
+            )
+          }
+          onSignedOut={signOut}
+        />
       ) : null}
     </View>
   );

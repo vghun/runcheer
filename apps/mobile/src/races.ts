@@ -52,6 +52,12 @@ export async function raceDetail(id: string): Promise<RaceDetail | undefined> {
   }
 }
 
+/** The copy saved on the phone only (no network): for figures on lists. */
+export async function cachedRaceDetail(id: string): Promise<RaceDetail | undefined> {
+  const raw = await AsyncStorage.getItem(CACHE_PREFIX + id);
+  return raw ? (JSON.parse(raw) as RaceDetail) : undefined;
+}
+
 export const readyOpensAt = (race: Pick<RaceSummary, 'scheduledStartAt'>) => race.scheduledStartAt - 2 * 3_600_000;
 export const canPressReady = (race: Pick<RaceSummary, 'scheduledStartAt'>, now = Date.now()) => canArm(now, race.scheduledStartAt);
 

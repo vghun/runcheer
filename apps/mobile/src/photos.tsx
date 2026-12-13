@@ -1,4 +1,5 @@
-import { Image, Linking, Pressable, Text, View, type ImageSourcePropType } from 'react-native';
+import type { ReactNode } from 'react';
+import { Image, Linking, Pressable, Text, View, type ImageSourcePropType, type StyleProp, type ViewStyle } from 'react-native';
 import { colors, fonts } from './theme';
 
 /**
@@ -13,21 +14,47 @@ export const PHOTOS = {
   shoesShadow: { source: require('../assets/photos/shoes-shadow.jpg') as ImageSourcePropType, by: 'Mathias Reding', page: 'https://unsplash.com/photos/G96xGokbTUM' },
 };
 
-type Photo = (typeof PHOTOS)[keyof typeof PHOTOS];
+export type Photo = (typeof PHOTOS)[keyof typeof PHOTOS];
 
-/** Full-width photo with an optional pill caption and the credit in the corner. */
-export function PhotoBanner({ photo, caption, height = 200 }: { photo: Photo; caption?: string; height?: number }) {
+/**
+ * Darkens the top of a photo (for the buttons and the clock) and fades its bottom into the page, drawn as thin
+ * bands: no gradient library is needed. `fadeFrom` is where the fade to the page starts (0–1).
+ */
+export function PhotoShade({ height, top = 0.45, fadeFrom = 0.55, to = colors.bg }: { height: number; top?: number; fadeFrom?: number; to?: string }) {
+  const bands = 24;
   return (
-    <View style={{ height, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.night, marginBottom: 18 }}>
+    <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }} pointerEvents="none">
+      {Array.from({ length: bands }, (_, i) => {
+        const t = (i + 0.5) / bands;
+        const dark = t < 0.3 ? top * (1 - t / 0.3) : 0;
+        const fade = t > fadeFrom ? (t - fadeFrom) / (1 - fadeFrom) : 0;
+        return (
+          <View key={i} style={{ height: height / bands }}>
+            {dark > 0 ? <View style={{ flex: 1, backgroundColor: `rgba(0,0,0,${dark.toFixed(3)})` }} /> : null}
+            {fade > 0 ? <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: to, opacity: Math.min(1, fade) }} /> : null}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+/** "Ảnh: … / Unsplash", opens the photo's page. */
+export function PhotoCredit({ photo, style }: { photo: Photo; style?: StyleProp<ViewStyle> }) {
+  return (
+    <Pressable onPress={() => void Linking.openURL(photo.page)} hitSlop={8} style={[{ position: 'absolute', backgroundColor: 'rgba(0,0,0,0.35)', borderRadius: 20, paddingHorizontal: 8, paddingVertical: 3 }, style]}>
+      <Text style={{ color: 'rgba(255,255,255,0.85)', fontFamily: fonts.body, fontSize: 10 }}>Ảnh: {photo.by} / Unsplash</Text>
+    </Pressable>
+  );
+}
+
+/** Full-bleed photo at the top of a screen, fading into the page. */
+export function PhotoHeader({ photo, height, children }: { photo: Photo; height: number; children?: ReactNode }) {
+  return (
+    <View style={{ height, overflow: 'hidden', backgroundColor: '#111' }}>
       <Image source={photo.source} style={{ width: '100%', height: '100%' }} resizeMode="cover" accessibilityIgnoresInvertColors />
-      {caption ? (
-        <Text style={{ position: 'absolute', left: 12, top: 12, backgroundColor: colors.text, color: colors.onInk, fontFamily: fonts.bold, fontSize: 10, letterSpacing: 1.6, textTransform: 'uppercase', paddingHorizontal: 11, paddingVertical: 5, borderRadius: 999, overflow: 'hidden' }}>
-          {caption}
-        </Text>
-      ) : null}
-      <Pressable onPress={() => void Linking.openURL(photo.page)} hitSlop={8} style={{ position: 'absolute', right: 8, bottom: 8, backgroundColor: 'rgba(13,13,13,0.55)', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 }}>
-        <Text style={{ color: '#f4f4f2', fontFamily: fonts.body, fontSize: 10 }}>Ảnh: {photo.by} / Unsplash</Text>
-      </Pressable>
+      <PhotoShade height={height} />
+      {children}
     </View>
   );
 }

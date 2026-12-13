@@ -1,11 +1,20 @@
 import { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { login, register } from '../api';
 import { ServerField } from '../server-field';
 import { DEFAULT_SERVER_URL, saveAuth, saveServerUrl } from '../storage';
-import { Brand } from '../brand';
-import { PHOTOS, PhotoBanner } from '../photos';
-import { colors, s } from '../theme';
+import { colors, fonts, s } from '../theme';
+import { BackButton, Button, Field } from '../ui';
+
+/** Hint under the passwords: turns green when met. Only checks what the form already asks for. */
+function Check({ ok, text }: { ok: boolean; text: string }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingHorizontal: 11, borderRadius: 15, backgroundColor: ok ? 'rgba(22,146,76,0.12)' : colors.sf2 }}>
+      <Text style={{ fontFamily: fonts.bold, fontSize: 11, color: ok ? colors.ok : colors.mut }}>{ok ? '✓' : '·'}</Text>
+      <Text style={{ fontFamily: fonts.medium, fontSize: 12, color: ok ? colors.ok : colors.mut }}>{text}</Text>
+    </View>
+  );
+}
 
 /** Sign-up is invite-only: the server accepts only emails the project owner listed, and says so in one fixed sentence. */
 export function RegisterScreen({ onDone, onBack }: { onDone: (displayName: string) => void; onBack: () => void }) {
@@ -39,29 +48,39 @@ export function RegisterScreen({ onDone, onBack }: { onDone: (displayName: strin
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView style={s.screen} keyboardShouldPersistTaps="handled">
-        <Brand />
-        <PhotoBanner photo={PHOTOS.trailSunset} height={170} />
-        <Text style={s.h1}>Đăng ký</Text>
-        <Text style={s.p}>Chỉ dành cho email được mời. Mật khẩu từ 8 ký tự.</Text>
-        <Text style={s.label}>Tên hiển thị (cổ động viên sẽ thấy)</Text>
-        <TextInput style={s.input} value={name} onChangeText={setName} />
-        <Text style={s.label}>Email</Text>
-        <TextInput style={s.input} value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" />
-        <Text style={s.label}>Mật khẩu</Text>
-        <TextInput style={s.input} value={password} onChangeText={setPassword} secureTextEntry />
-        <Text style={s.label}>Nhập lại mật khẩu</Text>
-        <TextInput style={s.input} value={again} onChangeText={setAgain} secureTextEntry />
-        {mismatch ? <Text style={s.warn}>Hai mật khẩu chưa giống nhau.</Text> : null}
-        {error ? <Text style={s.err}>{error}</Text> : null}
-        <Pressable style={[s.btn, busy && { opacity: 0.6 }]} disabled={busy || !name.trim() || !email || !password || !again || !server} onPress={() => void submit()}>
-          {busy ? <ActivityIndicator color={colors.onInk} /> : <Text style={s.btnText}>Tạo tài khoản</Text>}
-        </Pressable>
-        {busy ? <Text style={[s.p, { fontSize: 13, marginTop: 10, textAlign: 'center' }]}>Máy chủ miễn phí có thể đang ngủ: lần đầu chờ tới 1 phút.</Text> : null}
-        <Pressable onPress={onBack} style={{ marginTop: 18, alignItems: 'center' }}>
-          <Text style={s.link}>Đã có tài khoản? Đăng nhập</Text>
-        </Pressable>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 22, paddingTop: 62, paddingBottom: 40, gap: 22 }}>
+        <View style={{ gap: 18 }}>
+          <BackButton onPress={onBack} />
+          <View>
+            <Text style={s.h1} accessibilityRole="header">Đăng ký</Text>
+            <Text style={s.p}>Chỉ dành cho email được mời. Mật khẩu từ 8 ký tự.</Text>
+          </View>
+        </View>
+
+        <View style={{ gap: 12 }}>
+          <Field label="Tên hiển thị" hint="cổ động viên sẽ thấy" value={name} onChangeText={setName} textContentType="name" />
+          <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" textContentType="username" />
+          <Field label="Mật khẩu" value={password} onChangeText={setPassword} secureTextEntry textContentType="newPassword" />
+          <Field label="Nhập lại mật khẩu" value={again} onChangeText={setAgain} secureTextEntry textContentType="newPassword" />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            <Check ok={password.length >= 8} text="Từ 8 ký tự" />
+            <Check ok={again.length > 0 && again === password} text="Hai mật khẩu giống nhau" />
+          </View>
+          {mismatch ? <Text style={[s.warn, { marginTop: 0 }]}>Hai mật khẩu chưa giống nhau.</Text> : null}
+        </View>
+
+        <View style={{ gap: 12 }}>
+          {error ? <Text style={[s.err, { marginTop: 0 }]}>{error}</Text> : null}
+          <Button title={busy ? 'Đang đăng ký…' : 'Đăng ký và đăng nhập'} busy={busy} disabled={!name.trim() || !email || !password || !again || !server} onPress={() => void submit()} />
+          {busy ? <Text style={[s.p, { fontSize: 13, lineHeight: 19, textAlign: 'center' }]}>Máy chủ miễn phí có thể đang ngủ: lần đầu chờ tới 1 phút.</Text> : null}
+          <Pressable onPress={onBack} style={({ pressed }) => [{ padding: 10, borderRadius: 12, alignItems: 'center' }, pressed && { backgroundColor: colors.sf2 }]}>
+            <Text style={{ color: colors.ink, fontFamily: fonts.medium, fontSize: 14 }}>
+              Đã có tài khoản? <Text style={{ color: colors.acTx, fontFamily: fonts.semi }}>Đăng nhập</Text>
+            </Text>
+          </Pressable>
+        </View>
+
         <ServerField value={server} onChange={setServer} />
       </ScrollView>
     </KeyboardAvoidingView>

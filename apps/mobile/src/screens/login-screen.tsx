@@ -1,11 +1,14 @@
+import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { login } from '../api';
+import { Brand } from '../brand';
+import { PHOTOS, PhotoCredit, PhotoShade } from '../photos';
 import { ServerField } from '../server-field';
 import { DEFAULT_SERVER_URL, saveAuth, saveServerUrl } from '../storage';
-import { Brand } from '../brand';
-import { PHOTOS, PhotoBanner } from '../photos';
-import { colors, s } from '../theme';
+import { colors, fonts, s } from '../theme';
+
+const PHOTO_HEIGHT = 340;
 
 export function LoginScreen({ onDone, onRegister }: { onDone: (displayName: string) => void; onRegister: () => void }) {
   const [server, setServer] = useState(DEFAULT_SERVER_URL);
@@ -13,6 +16,8 @@ export function LoginScreen({ onDone, onRegister }: { onDone: (displayName: stri
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [focus, setFocus] = useState<'email' | 'password'>();
+  const photo = PHOTOS.cityRunner;
 
   async function submit() {
     setBusy(true);
@@ -30,26 +35,78 @@ export function LoginScreen({ onDone, onRegister }: { onDone: (displayName: stri
     }
   }
 
+  const disabled = busy || !email || !password || !server;
+
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView style={s.screen} keyboardShouldPersistTaps="handled">
-        <Brand />
-        <PhotoBanner photo={PHOTOS.cityRunner} caption="Người thân xem bạn chạy" height={230} />
-        <Text style={s.h1}>Chạy.{'\n'}Người thân{'\n'}<Text style={{ color: colors.accent }}>dõi theo.</Text></Text>
-        <Text style={s.p}>Đăng nhập bằng tài khoản Runner.</Text>
-        <Text style={s.label}>Email</Text>
-        <TextInput style={s.input} value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" />
-        <Text style={s.label}>Mật khẩu</Text>
-        <TextInput style={s.input} value={password} onChangeText={setPassword} secureTextEntry onSubmitEditing={() => void submit()} />
-        {error ? <Text style={s.err}>{error}</Text> : null}
-        <Pressable style={[s.btn, busy && { opacity: 0.6 }]} disabled={busy || !email || !password || !server} onPress={() => void submit()}>
-          {busy ? <ActivityIndicator color={colors.onInk} /> : <Text style={s.btnText}>Đăng nhập</Text>}
-        </Pressable>
-        {busy ? <Text style={[s.p, { fontSize: 13, marginTop: 10, textAlign: 'center' }]}>Máy chủ miễn phí có thể đang ngủ: lần đầu chờ tới 1 phút.</Text> : null}
-        <Pressable onPress={onRegister} style={{ marginTop: 18, alignItems: 'center' }}>
-          <Text style={s.link}>Chưa có tài khoản? Đăng ký (chỉ email được mời)</Text>
-        </Pressable>
-        <ServerField value={server} onChange={setServer} />
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <StatusBar style="light" />
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
+        <View style={{ height: PHOTO_HEIGHT, overflow: 'hidden', backgroundColor: '#111' }}>
+          <Image source={photo.source} style={{ width: '100%', height: '100%' }} resizeMode="cover" accessibilityIgnoresInvertColors />
+          <PhotoShade height={PHOTO_HEIGHT} />
+          <View style={{ position: 'absolute', left: 20, top: 64 }}>
+            <Brand onDark />
+          </View>
+          <PhotoCredit photo={photo} style={{ right: 14, top: 64 }} />
+        </View>
+
+        <View style={{ paddingHorizontal: 22, marginTop: -56, gap: 22 }}>
+          <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 44, lineHeight: 44, letterSpacing: -2 }} accessibilityRole="header">
+            Chạy.{'\n'}Người thân{'\n'}
+            <Text style={{ color: colors.acTx }}>dõi theo.</Text>
+          </Text>
+
+          <View style={{ gap: 12 }}>
+            <View>
+              <Text style={[s.label, { marginTop: 0 }]}>Email</Text>
+              <TextInput
+                style={[s.input, focus === 'email' && s.inputFocus]}
+                value={email}
+                onChangeText={setEmail}
+                onFocus={() => setFocus('email')}
+                onBlur={() => setFocus(undefined)}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="email-address"
+                textContentType="username"
+              />
+            </View>
+            <View>
+              <Text style={[s.label, { marginTop: 0 }]}>Mật khẩu</Text>
+              <TextInput
+                style={[s.input, focus === 'password' && s.inputFocus]}
+                value={password}
+                onChangeText={setPassword}
+                onFocus={() => setFocus('password')}
+                onBlur={() => setFocus(undefined)}
+                secureTextEntry
+                textContentType="password"
+                onSubmitEditing={() => void submit()}
+              />
+            </View>
+          </View>
+
+          <View style={{ gap: 12 }}>
+            {error ? <Text style={[s.err, { marginTop: 0 }]}>{error}</Text> : null}
+            <Pressable
+              style={({ pressed }) => [s.btn, s.btnAccent, { marginTop: 0, flexDirection: 'row', gap: 10 }, disabled && !busy && { opacity: 0.5 }, pressed && { transform: [{ scale: 0.98 }] }]}
+              disabled={disabled}
+              onPress={() => void submit()}
+              accessibilityRole="button"
+            >
+              {busy ? <ActivityIndicator color={colors.acInk} /> : null}
+              <Text style={s.btnAccentText}>{busy ? 'Đang đăng nhập…' : 'Đăng nhập'}</Text>
+            </Pressable>
+            {busy ? <Text style={[s.p, { fontSize: 13, lineHeight: 19, textAlign: 'center' }]}>Máy chủ miễn phí có thể đang ngủ: lần đầu chờ tới 1 phút.</Text> : null}
+            <Pressable onPress={onRegister} style={({ pressed }) => [{ padding: 10, borderRadius: 12, alignItems: 'center' }, pressed && { backgroundColor: colors.sf2 }]}>
+              <Text style={{ color: colors.ink, fontFamily: fonts.medium, fontSize: 14, textAlign: 'center' }}>
+                Chưa có tài khoản? <Text style={{ color: colors.acTx, fontFamily: fonts.semi }}>Đăng ký</Text> <Text style={{ color: colors.mut }}>· chỉ email được mời</Text>
+              </Text>
+            </Pressable>
+          </View>
+
+          <ServerField value={server} onChange={setServer} />
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );

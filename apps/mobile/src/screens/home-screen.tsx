@@ -1,40 +1,111 @@
 import { createTracker, DEFAULT_RACE_START_CONFIG } from '@runcheer/geo-core';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Text, View } from 'react-native';
 import { ApiError, startSession, type RaceSummary } from '../api';
 import { initialRunState, type RunInfo } from '../engine/types';
 import { askLocationPermissions, startTracking } from '../location';
 import { askNotificationPermission, cancelReadyReminder } from '../notifications';
 import { PickedSummary, pickGpx, type Picked } from '../gpx-pick';
-import { armRace, canPressReady, loadRaces, raceDetail, readyOpensAt } from '../races';
+import { analyzeRaceRoute, armRace, cachedRaceDetail, canPressReady, loadRaces, raceDetail, readyOpensAt } from '../races';
 import { clearAuth, readServerUrl, readToken, saveNewRun } from '../storage';
-import { Brand } from '../brand';
-import { PHOTOS, PhotoBanner } from '../photos';
+import { PHOTOS, PhotoCredit, PhotoShade } from '../photos';
 import { colors, fonts, s } from '../theme';
+import { Button, Card, Chevron, DashedButton, Dot, Field, LockIcon, RoundButton, ShareIcon, Sheet } from '../ui';
 
+const two = (n: number) => String(n).padStart(2, '0');
+const clock = (ms: number) => new Date(ms).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
 const when = (ms: number) => new Date(ms).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+const km = (m: number) => (m / 1000).toFixed(1).replace('.', ',');
+const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
+
+/** "còn 3 ngày", "còn 5 giờ", "còn 20 phút": time left before the scheduled start. */
+function countdown(ms: number, now: number): string {
+  const left = ms - now;
+  if (left <= 0) return 'đã tới giờ';
+  const min = Math.ceil(left / 60_000);
+  if (min < 60) return `còn ${min} phút`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `còn ${h} giờ`;
+  return `còn ${Math.floor(h / 24)} ngày`;
+}
+
+/** When the "Sẵn sàng" button opens, short: "Mở 03:30", or with the date when it is not today. */
+const opensShort = (r: RaceSummary, now: number) => `Mở ${sameDay(readyOpensAt(r), now) ? clock(readyOpensAt(r)) : when(readyOpensAt(r))}`;
+
+const HERO_HEIGHT = 340;
+
+/** The next race: a big black card over a photo, with "Sẵn sàng" and the 3D route. */
+function NextRace({ race, meters, now, busy, onReady, onOpen }: { race: RaceSummary; meters?: number; now: number; busy: boolean; onReady: () => void; onOpen: () => void }) {
+  const photo = PHOTOS.mountainRunner;
+  const open = canPressReady(race, now);
+  const glass = { backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.16)' };
+  return (
+    <View style={{ minHeight: HERO_HEIGHT, borderRadius: 30, overflow: 'hidden', backgroundColor: colors.blk, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 24, shadowOffset: { width: 0, height: 18 } }}>
+      <Image source={photo.source} style={{ position: 'absolute', width: '100%', height: '100%', opacity: 0.62 }} resizeMode="cover" accessibilityIgnoresInvertColors />
+      <PhotoShade height={HERO_HEIGHT} top={0.25} fadeFrom={0.3} to={colors.blk} />
+      <View style={{ flex: 1, padding: 20, justifyContent: 'space-between', minHeight: HERO_HEIGHT }}>
+        <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+          <Text style={[{ fontFamily: fonts.semi, fontSize: 10.5, letterSpacing: 1.4, color: colors.onblk, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 14, overflow: 'hidden' }, glass]}>RACE KẾ TIẾP</Text>
+          <Text style={{ fontFamily: fonts.semi, fontSize: 11.5, color: colors.acInk, backgroundColor: colors.ac, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 14, overflow: 'hidden' }}>{countdown(race.scheduledStartAt, now)}</Text>
+        </View>
+        <View style={{ gap: 14 }}>
+          <Pressable onPress={onOpen} accessibilityRole="button" accessibilityHint="Xem chi tiết và tuyến 3D">
+            <Text style={{ fontFamily: fonts.display, fontSize: 32, lineHeight: 34, letterSpacing: -1.3, color: '#ffffff' }} numberOfLines={3}>{race.name}</Text>
+            <Text style={{ fontFamily: fonts.body, fontSize: 14, color: 'rgba(255,255,255,0.8)', marginTop: 6 }}>
+              {clock(race.scheduledStartAt)} · {new Date(race.scheduledStartAt).toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit' })}
+              {meters !== undefined ? ` · ${km(meters)} km` : ''}
+            </Text>
+          </Pressable>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {open ? (
+              <Button title="Sẵn sàng" busy={busy} onPress={onReady} style={{ flex: 1 }} />
+            ) : (
+              <Pressable onPress={onReady} accessibilityRole="button" style={[{ flex: 1, height: 56, borderRadius: 18, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' }, glass]}>
+                <LockIcon color="rgba(255,255,255,0.8)" />
+                <Text style={{ fontFamily: fonts.semi, fontSize: 15, color: 'rgba(255,255,255,0.9)' }}>Sẵn sàng · {opensShort(race, now).toLowerCase()}</Text>
+              </Pressable>
+            )}
+            <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel="Xem tuyến 3D" style={[{ width: 64, height: 56, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }, glass]}>
+              <Text style={{ fontFamily: fonts.display, fontSize: 17, color: '#ffffff' }}>3D</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+      <PhotoCredit photo={photo} style={{ right: 14, top: 22 }} />
+    </View>
+  );
+}
 
 /**
  * FR-063: races planned on the web or here. On race day, at the start line, "Sẵn sàng" turns GPS on and waits:
  * the race starts on its own when the Runner leaves the line after the scheduled time (or by hand on the run screen).
  */
-function Races({ onArmed, onCreate, onOpen, onSignedOut }: { onArmed: () => void; onCreate: () => void; onOpen: (raceId: string) => void; onSignedOut: () => void }) {
+function Races({ onArmed, onCreate, onOpen, onSignedOut, onFree }: { onArmed: () => void; onCreate: () => void; onOpen: (raceId: string) => void; onSignedOut: () => void; onFree: () => void }) {
   const [races, setRaces] = useState<RaceSummary[]>();
+  const [meters, setMeters] = useState<Record<string, number>>({});
   const [offline, setOffline] = useState(false);
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
+  const [now, setNow] = useState(Date.now());
 
   const load = useCallback(async () => {
     try {
       const r = await loadRaces();
       // Upcoming only, soonest first. A race whose start passed long ago without starting is no longer offered.
-      const now = Date.now();
-      setRaces(
-        r.races
-          .filter((x) => (x.status === 'DRAFT' || x.status === 'SHARED') && now <= x.scheduledStartAt + DEFAULT_RACE_START_CONFIG.autoStartGiveUpMs)
-          .sort((a, b) => a.scheduledStartAt - b.scheduledStartAt),
-      );
+      const at = Date.now();
+      const upcoming = r.races
+        .filter((x) => (x.status === 'DRAFT' || x.status === 'SHARED') && at <= x.scheduledStartAt + DEFAULT_RACE_START_CONFIG.autoStartGiveUpMs)
+        .sort((a, b) => a.scheduledStartAt - b.scheduledStartAt);
+      setRaces(upcoming);
       setOffline(r.offline);
+      setNow(at);
+      // Distance along each route, from the copy on the phone (geo-core, label ROUTE).
+      const dist: Record<string, number> = {};
+      for (const x of upcoming) {
+        const detail = await cachedRaceDetail(x.id).catch(() => undefined);
+        if (detail) dist[x.id] = analyzeRaceRoute(detail).stats.totalDistanceMeters;
+      }
+      setMeters(dist);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return onSignedOut();
       setError(e instanceof Error ? e.message : 'Không tải được danh sách race.');
@@ -43,6 +114,9 @@ function Races({ onArmed, onCreate, onOpen, onSignedOut }: { onArmed: () => void
 
   useEffect(() => {
     void load();
+    // Keep the countdowns and the "Sẵn sàng" lock current while the screen stays open.
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
   }, [load]);
 
   async function ready(race: RaceSummary) {
@@ -69,48 +143,93 @@ function Races({ onArmed, onCreate, onOpen, onSignedOut }: { onArmed: () => void
     }
   }
 
+  const [next, ...rest] = races ?? [];
+
   return (
-    <>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 22 }}>
-        <Text style={s.label}>RACE SẮP TỚI</Text>
-        <Pressable
-          hitSlop={10}
-          disabled={busy !== undefined}
-          onPress={() => {
-            setError(undefined);
-            setRaces(undefined);
-            void load();
-          }}
-        >
-          <Text style={{ color: colors.accent, fontFamily: fonts.semi }}>Tải lại</Text>
-        </Pressable>
-      </View>
-      <Pressable style={s.btn} onPress={onCreate}>
-        <Text style={s.btnText}>+ Tạo race</Text>
-      </Pressable>
-      {races === undefined && !error ? <ActivityIndicator color={colors.accent} /> : null}
-      {races?.length === 0 ? <Text style={s.p}>Chưa có race nào. Bấm "Tạo race" để chọn file GPX và giờ xuất phát.</Text> : null}
-      {offline ? <Text style={s.warn}>Không có mạng: đang dùng bản đã lưu trên máy.</Text> : null}
-      {races?.map((r) => (
-        <View key={r.id} style={s.card}>
-          <Pressable onPress={() => onOpen(r.id)} accessibilityRole="button" accessibilityHint="Xem tuyến 3D">
-            <Text style={{ color: colors.text, fontFamily: fonts.display, fontSize: 24, lineHeight: 28, textTransform: 'uppercase' }}>{r.name}</Text>
-            <Text style={{ color: colors.muted, fontFamily: fonts.body, marginTop: 2 }}>Xuất phát {when(r.scheduledStartAt)}</Text>
-          </Pressable>
-          <Pressable style={[s.btn, s.btnGhost]} onPress={() => onOpen(r.id)}>
-            <Text style={s.btnGhostText}>Xem tuyến 3D</Text>
-          </Pressable>
-          <Pressable style={[s.btn, busy === r.id && { opacity: 0.6 }, !canPressReady(r) && s.btnGhost]} disabled={busy !== undefined} onPress={() => void ready(r)}>
-            {busy === r.id ? (
-              <ActivityIndicator color={colors.onInk} />
-            ) : (
-              <Text style={canPressReady(r) ? s.btnText : s.btnGhostText}>{canPressReady(r) ? 'Sẵn sàng' : `Sẵn sàng (mở từ ${when(readyOpensAt(r))})`}</Text>
-            )}
+    <View style={{ gap: 18 }}>
+      {offline ? <Text style={[s.warn, { marginTop: 0 }]}>Không có mạng: đang dùng bản đã lưu trên máy.</Text> : null}
+      {races === undefined && !error ? (
+        <View style={{ height: HERO_HEIGHT, borderRadius: 30, backgroundColor: colors.sf2, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator color={colors.ink} />
+        </View>
+      ) : null}
+      {next ? (
+        <View style={{ gap: 10 }}>
+          <NextRace race={next} meters={meters[next.id]} now={now} busy={busy === next.id} onReady={() => void ready(next)} onOpen={() => onOpen(next.id)} />
+          <Text style={[s.p, { fontSize: 13, lineHeight: 19, paddingHorizontal: 4 }]}>Ngày race: bấm "Sẵn sàng" ở vạch xuất phát rồi cất máy. Race tự bắt đầu khi bạn rời vạch sau giờ xuất phát.</Text>
+        </View>
+      ) : null}
+      {error ? <Text style={[s.err, { marginTop: 0 }]}>{error}</Text> : null}
+
+      <View style={{ gap: 10 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 2 }}>
+          <Text style={{ flex: 1, fontFamily: fonts.display, fontSize: 20, letterSpacing: -0.6, color: colors.ink }}>
+            Sắp tới {races ? <Text style={{ fontFamily: fonts.body, color: colors.mut }}>{races.length}</Text> : null}
+          </Text>
+          <RoundButton
+            label="Tải lại"
+            tone="sf"
+            size={38}
+            disabled={busy !== undefined}
+            onPress={() => {
+              setError(undefined);
+              setRaces(undefined);
+              void load();
+            }}
+          >
+            <Text style={{ fontFamily: fonts.semi, fontSize: 17, color: colors.ink }}>↻</Text>
+          </RoundButton>
+          <Pressable onPress={onCreate} accessibilityRole="button" style={({ pressed }) => ({ height: 38, paddingHorizontal: 15, borderRadius: 19, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.8 : 1 })}>
+            <Text style={{ fontFamily: fonts.semi, fontSize: 13.5, color: colors.bg }}>+ Tạo race</Text>
           </Pressable>
         </View>
-      ))}
-      {error ? <Text style={s.err}>{error}</Text> : null}
-    </>
+        {races?.length === 0 ? (
+          <View style={{ padding: 18, borderRadius: 22, borderWidth: 1.5, borderStyle: 'dashed', borderColor: 'rgba(18,19,20,0.2)' }}>
+            <Text style={[s.p, { fontSize: 14, lineHeight: 21, textAlign: 'center' }]}>Chưa có race nào. Bấm "+ Tạo race" để chọn file GPX và giờ xuất phát.</Text>
+          </View>
+        ) : null}
+        {rest.length > 0 ? (
+          <Card>
+            {rest.map((r, i) => {
+              const d = new Date(r.scheduledStartAt);
+              return (
+                <Pressable key={r.id} onPress={() => onOpen(r.id)} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14, paddingLeft: 16, paddingRight: 14, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: colors.line, backgroundColor: pressed ? '#f6f6f3' : 'transparent' })}>
+                  <View style={{ width: 46, alignItems: 'center' }}>
+                    <Text style={{ fontFamily: fonts.display, fontSize: 24, lineHeight: 26, letterSpacing: -0.7, color: colors.ink }}>{two(d.getDate())}</Text>
+                    <Text style={{ fontFamily: fonts.semi, fontSize: 10, letterSpacing: 1, color: colors.mut }}>TH{d.getMonth() + 1}</Text>
+                  </View>
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <Text style={{ fontFamily: fonts.semi, fontSize: 15.5, color: colors.ink }} numberOfLines={1}>{r.name}</Text>
+                    <Text style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.mut }} numberOfLines={1}>
+                      {clock(r.scheduledStartAt)}{meters[r.id] !== undefined ? ` · ${km(meters[r.id]!)} km` : ''} · {countdown(r.scheduledStartAt, now)}
+                    </Text>
+                  </View>
+                  {canPressReady(r, now) ? (
+                    <Button title="Sẵn sàng" height={34} busy={busy === r.id} onPress={() => void ready(r)} style={{ paddingHorizontal: 12, borderRadius: 17 }} />
+                  ) : (
+                    <Pressable onPress={() => void ready(r)} accessibilityRole="button" accessibilityLabel={`Sẵn sàng, ${opensShort(r, now)}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, height: 32, paddingHorizontal: 11, borderRadius: 16, backgroundColor: colors.sf2 }}>
+                      <LockIcon />
+                      <Text style={{ fontFamily: fonts.medium, fontSize: 12, color: colors.mut }}>{opensShort(r, now)}</Text>
+                    </Pressable>
+                  )}
+                </Pressable>
+              );
+            })}
+          </Card>
+        ) : null}
+      </View>
+
+      <Pressable onPress={onFree} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 18, borderRadius: 22, backgroundColor: pressed ? '#dedcd4' : colors.sf2 })}>
+        <View style={{ width: 46, height: 46, borderRadius: 15, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ fontFamily: fonts.display, fontSize: 20, color: colors.ink }}>~</Text>
+        </View>
+        <View style={{ flex: 1, gap: 3 }}>
+          <Text style={{ fontFamily: fonts.semi, fontSize: 15.5, color: colors.ink }}>Chạy tự do</Text>
+          <Text style={{ fontFamily: fonts.body, fontSize: 13, lineHeight: 18, color: colors.mut }}>Không có race. Chọn file GPX của tuyến rồi bắt đầu ngay.</Text>
+        </View>
+        <Chevron color={colors.mut} />
+      </Pressable>
+    </View>
   );
 }
 
@@ -119,6 +238,7 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
   const [raceName, setRaceName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [sheet, setSheet] = useState<'none' | 'menu' | 'free'>('none');
 
   async function pick() {
     setError(undefined);
@@ -157,6 +277,7 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
       };
       await saveNewRun(info, initialRunState(createTracker()));
       await startTracking();
+      setSheet('none');
       onStarted();
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
@@ -169,37 +290,74 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
     }
   }
 
+  const initial = (displayName.trim()[0] ?? '?').toUpperCase();
+  const avatar = (size: number) => (
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ fontFamily: fonts.display, fontSize: size * 0.42, color: colors.bg }}>{initial}</Text>
+    </View>
+  );
+
   return (
-    <ScrollView style={s.screen} keyboardShouldPersistTaps="handled">
-      <Brand />
-      <PhotoBanner photo={PHOTOS.mountainRunner} caption="Ngày race" />
-      <Text style={s.h1}>Xin chào,{'\n'}<Text style={{ color: colors.accent }}>{displayName}</Text></Text>
-      <Text style={s.p}>Ngày race, mở app ở vạch xuất phát và bấm "Sẵn sàng" rồi cất điện thoại. Race tự bắt đầu khi bạn rời vạch sau giờ xuất phát.</Text>
-      <Pressable style={[s.btn, s.btnGhost]} onPress={onShare}>
-        <Text style={s.btnGhostText}>Chia sẻ cho người thân</Text>
-      </Pressable>
-      <Races onArmed={onStarted} onCreate={onCreateRace} onOpen={onOpenRace} onSignedOut={onSignedOut} />
-      <View style={s.rule} />
-      <Text style={[s.label, { marginTop: 22 }]}>CHẠY TỰ DO (KHÔNG CÓ RACE)</Text>
-      <Text style={s.p}>Chọn file GPX của tuyến rồi bắt đầu ngay.</Text>
-      <Pressable style={[s.btn, s.btnGhost]} onPress={() => void pick()}>
-        <Text style={s.btnGhostText}>{picked.kind === 'idle' ? 'Chọn file GPX' : 'Chọn file khác'}</Text>
-      </Pressable>
-      <PickedSummary picked={picked} />
-      {picked.kind === 'ready' ? (
-        <>
-          <Text style={s.label}>Tên cuộc chạy</Text>
-          <TextInput style={s.input} value={raceName} onChangeText={setRaceName} />
-          <Pressable style={[s.btn, busy && { opacity: 0.6 }]} disabled={busy} onPress={() => void start()}>
-            {busy ? <ActivityIndicator color={colors.onInk} /> : <Text style={s.btnText}>Bắt đầu chạy</Text>}
-          </Pressable>
-        </>
-      ) : null}
-      {error ? <Text style={s.err}>{error}</Text> : null}
-      <View style={s.rule} />
-      <Pressable style={[s.btn, s.btnGhost, { marginTop: 20, marginBottom: 48 }]} onPress={() => void clearAuth().then(onSignedOut)}>
-        <Text style={s.btnGhostText}>Đăng xuất</Text>
-      </Pressable>
-    </ScrollView>
+    <>
+      <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 60, paddingBottom: 48, gap: 20 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          {avatar(44)}
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.mut }}>Xin chào,</Text>
+            <Text style={{ fontFamily: fonts.display, fontSize: 21, letterSpacing: -0.6, color: colors.ink }} numberOfLines={1}>{displayName}</Text>
+          </View>
+          <RoundButton label="Chia sẻ cho người thân" tone="sf" size={44} onPress={onShare}>
+            <ShareIcon />
+          </RoundButton>
+          <RoundButton label="Tài khoản" tone="sf" size={44} onPress={() => setSheet('menu')}>
+            <View style={{ flexDirection: 'row', gap: 3 }}>
+              <Dot color={colors.ink} size={4} />
+              <Dot color={colors.ink} size={4} />
+              <Dot color={colors.ink} size={4} />
+            </View>
+          </RoundButton>
+        </View>
+
+        <Races onArmed={onStarted} onCreate={onCreateRace} onOpen={onOpenRace} onSignedOut={onSignedOut} onFree={() => setSheet('free')} />
+      </ScrollView>
+
+      <Sheet open={sheet === 'menu'} onClose={() => setSheet('none')}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: 6 }}>
+          {avatar(48)}
+          <Text style={{ flex: 1, fontFamily: fonts.semi, fontSize: 16, color: colors.ink }}>{displayName}</Text>
+        </View>
+        <Pressable
+          onPress={() => {
+            setSheet('none');
+            onShare();
+          }}
+          style={({ pressed }) => ({ height: 52, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 16, backgroundColor: pressed ? colors.sf2 : colors.sf, borderWidth: 1, borderColor: colors.line })}
+        >
+          <Text style={{ fontFamily: fonts.medium, fontSize: 15, color: colors.ink }}>Chia sẻ cho người thân</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => {
+            setSheet('none');
+            void clearAuth().then(onSignedOut);
+          }}
+          style={({ pressed }) => ({ height: 52, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 16, backgroundColor: pressed ? colors.sf2 : colors.sf, borderWidth: 1, borderColor: colors.line })}
+        >
+          <Text style={{ fontFamily: fonts.semi, fontSize: 15, color: colors.bad }}>Đăng xuất</Text>
+        </Pressable>
+      </Sheet>
+
+      <Sheet open={sheet === 'free'} onClose={() => setSheet('none')} title="Chạy tự do">
+        <Text style={[s.p, { fontSize: 13.5, lineHeight: 20 }]}>Chọn file GPX của tuyến rồi bắt đầu ngay, không cần tạo race.</Text>
+        {picked.kind === 'ready' ? <PickedSummary picked={picked} onChange={() => void pick()} /> : <DashedButton onPress={() => void pick()} title="Chọn file GPX" />}
+        {picked.kind === 'rejected' ? <PickedSummary picked={picked} /> : null}
+        {picked.kind === 'ready' ? (
+          <>
+            <Field label="Tên cuộc chạy" value={raceName} onChangeText={setRaceName} />
+            <Button title="Bắt đầu chạy" busy={busy} onPress={() => void start()} />
+          </>
+        ) : null}
+        {error ? <Text style={[s.err, { marginTop: 0 }]}>{error}</Text> : null}
+      </Sheet>
+    </>
   );
 }

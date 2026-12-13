@@ -1,8 +1,7 @@
 import { CHECKPOINT_TYPE_LABELS, DEFAULT_RACE_START_CONFIG } from '@runcheer/geo-core';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { ApiError, updateRace, type RaceDetail } from '../api';
-import { Brand } from '../brand';
 import { ElevationBars } from '../elevation-profile';
 import { PickedSummary, pickGpx, type Picked } from '../gpx-pick';
 import { formatDay, formatTime, pickFromMs, startAt, startProblem, type StartPick } from '../race-time';
@@ -11,38 +10,70 @@ import { Route3DView } from '../route-3d-view';
 import { StartTimePicker } from '../start-picker';
 import { runStore } from '../storage';
 import { colors, fonts, s } from '../theme';
+import { BackButton, Button, Card, Chevron, DashedButton, Dot, Field, SectionTitle, ShareIcon, Sheet, SourceTag } from '../ui';
 
 const km = (m: number) => `${(m / 1000).toFixed(2).replace('.', ',')}`;
 const clock = (ms: number) => new Date(ms).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-const STATUS: Record<RaceDetail['status'], string> = { DRAFT: 'Chưa chia sẻ', SHARED: 'Đã chia sẻ', LIVE: 'Đang chạy', FINISHED: 'Đã chạy' };
+const STATUS: Record<RaceDetail['status'], { text: string; dot: string }> = {
+  DRAFT: { text: 'Chưa chia sẻ', dot: colors.mut },
+  SHARED: { text: 'Đã chia sẻ', dot: colors.ok },
+  LIVE: { text: 'Đang chạy', dot: colors.bad },
+  FINISHED: { text: 'Đã chạy', dot: colors.ink },
+};
 /** Height of the elevation panel over the map, so the 3D page frames the route above it. */
 const PROFILE_INSET = 110;
+const MAP_HEIGHT = 440;
 
 function Figure({ label, value, unit }: { label: string; value: string; unit: string }) {
   return (
-    <View style={{ flex: 1 }}>
-      <Text style={{ color: colors.nightMuted, fontFamily: fonts.bold, fontSize: 10, letterSpacing: 1.4 }}>{label}</Text>
-      <Text style={{ color: colors.onInk, fontFamily: fonts.display, fontSize: 32, lineHeight: 38 }}>
+    <View style={{ flex: 1, gap: 4 }}>
+      <Text style={{ color: colors.blkmut, fontFamily: fonts.medium, fontSize: 11, letterSpacing: 1.1 }}>{label}</Text>
+      <Text style={{ color: colors.onblk, fontFamily: fonts.display, fontSize: 30, lineHeight: 32, letterSpacing: -1.2 }}>
         {value}
-        <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.nightMuted }}> {unit}</Text>
+        <Text style={{ fontFamily: fonts.body, fontSize: 12, color: colors.blkmut, letterSpacing: 0 }}> {unit}</Text>
       </Text>
     </View>
   );
 }
 
-function Fact({ children }: { children: ReactNode }) {
+type Step = { at: string; title: string; sub: string; dot: string };
+
+/** Race-day timeline: when "Sẵn sàng" opens, the earliest automatic start, the start. */
+function Timeline({ steps }: { steps: Step[] }) {
   return (
-    <View style={{ flexDirection: 'row', gap: 10, paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-      <View style={{ width: 8, height: 2, backgroundColor: colors.accent, marginTop: 10 }} />
-      <Text style={[s.p, { flex: 1, marginTop: 0, fontSize: 14 }]}>{children}</Text>
+    <View>
+      {steps.map((t, i) => (
+        <View key={t.title} style={{ flexDirection: 'row', gap: 10, minHeight: 56 }}>
+          <Text style={{ width: 58, fontFamily: fonts.display, fontSize: 17, letterSpacing: -0.4, color: colors.ink, paddingTop: 1 }}>{t.at}</Text>
+          <View style={{ width: 18, alignItems: 'center' }}>
+            <View style={{ width: 13, height: 13, borderRadius: 7, marginTop: 4, backgroundColor: t.dot, borderWidth: 3, borderColor: colors.bg }} />
+            {i < steps.length - 1 ? <View style={{ flex: 1, width: 1.5, backgroundColor: colors.line, marginTop: 3 }} /> : null}
+          </View>
+          <View style={{ flex: 1, gap: 2, paddingBottom: 14 }}>
+            <Text style={{ fontFamily: fonts.semi, fontSize: 14.5, color: colors.ink }}>{t.title}</Text>
+            <Text style={{ fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.mut }}>{t.sub}</Text>
+          </View>
+        </View>
+      ))}
     </View>
   );
 }
 
 function Toggle({ text, onPress }: { text: string; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} hitSlop={8} accessibilityRole="button" style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, borderWidth: 1.5, borderColor: colors.text, backgroundColor: '#fff' }}>
-      <Text style={{ fontFamily: fonts.bold, fontSize: 10, letterSpacing: 1.2, color: colors.text }}>{text}</Text>
+    <Pressable onPress={onPress} hitSlop={8} accessibilityRole="button" style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12, backgroundColor: colors.sf2 }}>
+      <Text style={{ fontFamily: fonts.semi, fontSize: 10.5, letterSpacing: 1, color: colors.ink }}>{text}</Text>
+    </Pressable>
+  );
+}
+
+/** One "Điều chỉnh" row: what can be changed, its current value, a chevron. */
+function EditRow({ label, value, onPress, first }: { label: string; value: string; onPress: () => void; first?: boolean }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 15, paddingHorizontal: 16, borderTopWidth: first ? 0 : 1, borderTopColor: colors.line, backgroundColor: pressed ? '#f6f6f3' : 'transparent' })}>
+      <Text style={{ flex: 1, fontFamily: fonts.medium, fontSize: 14.5, color: colors.ink }}>{label}</Text>
+      <Text style={{ maxWidth: 150, fontFamily: fonts.body, fontSize: 13, color: colors.mut }} numberOfLines={1}>{value}</Text>
+      <Chevron size={7} color={colors.mut} />
     </Pressable>
   );
 }
@@ -51,7 +82,7 @@ function Toggle({ text, onPress }: { text: string; onPress: () => void }) {
  * A race before race day: 3D route with the elevation profile on the map, what is set (start time, when "Sẵn sàng"
  * opens, figures from the GPX: ROUTE), checkpoints, and changes (name, start time, GPX) until it starts.
  */
-export function RaceDetailScreen({ raceId, onBack, onSignedOut }: { raceId: string; onBack: () => void; onSignedOut?: () => void }) {
+export function RaceDetailScreen({ raceId, onBack, onShare, onSignedOut }: { raceId: string; onBack: () => void; onShare?: () => void; onSignedOut?: () => void }) {
   const [race, setRace] = useState<RaceDetail | null>();
   const [armedHere, setArmedHere] = useState(false);
   const [profileOpen, setProfileOpen] = useState(true);
@@ -101,31 +132,48 @@ export function RaceDetailScreen({ raceId, onBack, onSignedOut }: { raceId: stri
     }
   }
 
+  function edit(what: 'time' | 'gpx' | 'name') {
+    if (!race) return;
+    setSaved(undefined);
+    setError(undefined);
+    if (what === 'time') setStart(pickFromMs(race.scheduledStartAt));
+    if (what === 'gpx') setPicked({ kind: 'idle' });
+    if (what === 'name') setName(race.name);
+    setEditing(what);
+  }
+
+  function closeSheet() {
+    setEditing('none');
+    setError(undefined);
+  }
+
   const editable = race?.status === 'DRAFT' || race?.status === 'SHARED';
   const cfg = DEFAULT_RACE_START_CONFIG;
   const elevation = route?.stats.elevation;
   const hasProfile = elevation !== undefined && elevation.status !== 'UNAVAILABLE';
   const problem = start ? startProblem(start, now) : undefined;
 
-  return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView style={s.screen} keyboardShouldPersistTaps="handled">
-        <Pressable onPress={onBack} hitSlop={8}>
-          <Text style={[s.link, { marginBottom: 16 }]}>← Quay lại</Text>
-        </Pressable>
-        <Brand />
-        {race === undefined ? <ActivityIndicator color={colors.accent} style={{ marginTop: 40 }} /> : null}
-        {race === null ? <Text style={s.err}>Chưa có bản race này trên máy. Cần mạng một lần để tải về.</Text> : null}
-        {race && route ? (
-          <>
-            <Text style={s.eyebrow}>RACE · {STATUS[race.status].toUpperCase()}</Text>
-            <Text style={s.h1}>{race.name}</Text>
-            <Text style={s.p}>Xuất phát {formatTime(pickFromMs(race.scheduledStartAt))} · {formatDay(pickFromMs(race.scheduledStartAt).day, now)}</Text>
+  const steps: Step[] = [];
+  if (race) {
+    const at = race.scheduledStartAt;
+    if (editable) {
+      steps.push({ at: clock(at - cfg.armWindowBeforeMs), title: 'Mở nút "Sẵn sàng"', sub: `${cfg.armWindowBeforeMs / 3_600_000} giờ trước giờ xuất phát. Bấm ở khu xuất phát rồi cất máy.`, dot: colors.mut });
+      steps.push({ at: clock(at - cfg.earlyStartToleranceMs), title: 'Tự bắt đầu sớm nhất', sub: `Đứng ở vạch (≤ ${cfg.startZoneMeters} m quanh điểm đầu tuyến) rồi chạy ${cfg.departureMeters} m dọc tuyến.`, dot: colors.ink });
+    }
+    steps.push({ at: clock(at), title: 'Xuất phát dự kiến', sub: formatDay(pickFromMs(at).day, now), dot: colors.ac });
+    if (race.startedAt !== undefined) steps.push({ at: clock(race.startedAt), title: 'Bắt đầu thật', sub: race.startedBy === 'AUTO_GPS' ? 'Tự động theo GPS.' : 'Bấm tay.', dot: colors.ok });
+  }
 
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 48 }}>
+        <View style={{ height: MAP_HEIGHT, backgroundColor: colors.sf2 }}>
+          {race && route ? (
             <Route3DView
+              flush
               points={route.analyzed.points}
               checkpoints={race.checkpoints}
-              height={480}
+              height={MAP_HEIGHT}
               bottomInset={hasProfile ? PROFILE_INSET : 0}
               overlay={
                 hasProfile && elevation ? (
@@ -133,120 +181,140 @@ export function RaceDetailScreen({ raceId, onBack, onSignedOut }: { raceId: stri
                     <ElevationBars compact profile={elevation.profile} total={route.stats.totalDistanceMeters} right={<Toggle text="ẨN" onPress={() => setProfileOpen(false)} />} />
                   ) : (
                     <View style={{ alignItems: 'flex-start' }}>
-                      <Toggle text="HIỆN ĐỘ CAO" onPress={() => setProfileOpen(true)} />
+                      <Pressable onPress={() => setProfileOpen(true)} style={{ paddingHorizontal: 12, paddingVertical: 9, borderRadius: 14, backgroundColor: 'rgba(242,241,236,0.9)' }}>
+                        <Text style={{ fontFamily: fonts.semi, fontSize: 10.5, letterSpacing: 1, color: colors.ink }}>HIỆN ĐỘ CAO</Text>
+                      </Pressable>
                     </View>
                   )
                 ) : undefined
               }
             />
-
-            <View style={[s.card, s.band, { flexDirection: 'row' }]}>
-              <Figure label="CỰ LY" value={km(route.stats.totalDistanceMeters)} unit="km" />
-              {elevation?.status === 'AVAILABLE' ? (
-                <>
-                  <Figure label="D+" value={String(Math.round(elevation.gainMeters))} unit="m" />
-                  <Figure label="D-" value={String(Math.round(elevation.lossMeters))} unit="m" />
-                </>
-              ) : null}
-            </View>
-            <Text style={[s.p, { fontSize: 12, marginTop: 6 }]}>
-              Số liệu tính từ file GPX (ROUTE).
-              {elevation?.status === 'UNRELIABLE' ? ' Độ cao trong file không đáng tin, không hiển thị D+/D-.' : ''}
-              {elevation?.status === 'UNAVAILABLE' ? ' Không có dữ liệu độ cao.' : ''} Địa hình 3D chỉ để minh hoạ.
-            </Text>
-
-            <Text style={[s.label, { marginTop: 24 }]}>Đã đặt trước race</Text>
-            <Fact>Xuất phát dự kiến {clock(race.scheduledStartAt)}, {formatDay(pickFromMs(race.scheduledStartAt).day, now)}.</Fact>
-            {editable ? (
-              <>
-                <Fact>Nút "Sẵn sàng" mở từ {clock(race.scheduledStartAt - cfg.armWindowBeforeMs)} ({cfg.armWindowBeforeMs / 3_600_000} giờ trước giờ xuất phát).</Fact>
-                <Fact>Tự bắt đầu sớm nhất {clock(race.scheduledStartAt - cfg.earlyStartToleranceMs)}: đứng ở vạch (≤ {cfg.startZoneMeters} m quanh điểm đầu tuyến) rồi chạy {cfg.departureMeters} m dọc tuyến.</Fact>
-              </>
-            ) : null}
-            {race.startedAt !== undefined ? <Fact>Bắt đầu thật lúc {clock(race.startedAt)} {race.startedBy === 'AUTO_GPS' ? '(tự động theo GPS)' : '(bấm tay)'}.</Fact> : null}
-            <Fact>{race.checkpoints.length} checkpoint · cổ động viên: {race.status === 'DRAFT' ? 'chưa có liên kết (tạo ở mục Chia sẻ hoặc trên web)' : 'đã có liên kết'}.</Fact>
-
-            <Text style={[s.label, { marginTop: 24 }]}>Checkpoint ({race.checkpoints.length})</Text>
-            {race.checkpoints.length === 0 ? <Text style={s.p}>Tuyến này chưa có checkpoint.</Text> : null}
-            {race.checkpoints.map((c) => (
-              <View key={c.id} style={{ flexDirection: 'row', alignItems: 'baseline', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-                <Text style={{ width: 70, fontFamily: fonts.display, fontSize: 20, color: colors.text }}>{km(c.distanceMeters)}</Text>
-                <Text style={{ flex: 1, fontFamily: fonts.semi, fontSize: 15, color: colors.text }}>
-                  {c.name}
-                  <Text style={{ fontFamily: fonts.body, fontSize: 12, color: colors.muted }}>  {CHECKPOINT_TYPE_LABELS[c.type]}</Text>
-                </Text>
+          ) : (
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>{race === undefined ? <ActivityIndicator color={colors.ink} /> : null}</View>
+          )}
+          <View style={{ position: 'absolute', left: 16, right: 16, top: 58, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }} pointerEvents="box-none">
+            <BackButton onPress={onBack} tone="glass" />
+            {race ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 13, paddingVertical: 10, borderRadius: 20, backgroundColor: 'rgba(242,241,236,0.88)' }}>
+                <Dot color={STATUS[race.status].dot} />
+                <Text style={{ fontFamily: fonts.semi, fontSize: 12, color: colors.ink }}>{STATUS[race.status].text}</Text>
               </View>
-            ))}
+            ) : null}
+          </View>
+        </View>
 
-            <Text style={[s.label, { marginTop: 28 }]}>Điều chỉnh</Text>
-            {!editable ? (
-              <Text style={s.p}>Race đã bắt đầu nên không đổi được giờ hay tuyến nữa.</Text>
-            ) : (
-              <>
-                {armedHere ? <Text style={s.warn}>Máy này đang "Sẵn sàng" cho race này. Sửa xong hãy huỷ chờ rồi bấm "Sẵn sàng" lại để dùng giờ và tuyến mới.</Text> : null}
-                {editing === 'none' ? (
-                  <View style={{ gap: 10 }}>
-                    <Pressable style={[s.btn, s.btnGhost]} onPress={() => { setStart(pickFromMs(race.scheduledStartAt)); setEditing('time'); setSaved(undefined); }}>
-                      <Text style={s.btnGhostText}>Đổi giờ xuất phát</Text>
-                    </Pressable>
-                    <Pressable style={[s.btn, s.btnGhost]} onPress={() => { setPicked({ kind: 'idle' }); setEditing('gpx'); setSaved(undefined); void chooseGpx(); }}>
-                      <Text style={s.btnGhostText}>Đổi file GPX</Text>
-                    </Pressable>
-                    <Pressable style={[s.btn, s.btnGhost]} onPress={() => { setName(race.name); setEditing('name'); setSaved(undefined); }}>
-                      <Text style={s.btnGhostText}>Đổi tên race</Text>
-                    </Pressable>
+        <View style={{ paddingHorizontal: 18, paddingTop: 24, gap: 26 }}>
+          {race === null ? <Text style={[s.err, { marginTop: 0 }]}>Chưa có bản race này trên máy. Cần mạng một lần để tải về.</Text> : null}
+          {race && route ? (
+            <>
+              <View style={{ gap: 8 }}>
+                <Text style={{ fontFamily: fonts.display, fontSize: 34, lineHeight: 36, letterSpacing: -1.5, color: colors.ink }} accessibilityRole="header">{race.name}</Text>
+                <Text style={{ fontFamily: fonts.body, fontSize: 14.5, color: colors.mut }}>Xuất phát {formatTime(pickFromMs(race.scheduledStartAt))} · {formatDay(pickFromMs(race.scheduledStartAt).day, now)}</Text>
+              </View>
+
+              <View style={{ gap: 8 }}>
+                <View style={{ flexDirection: 'row', borderRadius: 22, backgroundColor: colors.blk, paddingHorizontal: 18, paddingTop: 18, paddingBottom: 16 }}>
+                  <Figure label="CỰ LY" value={km(route.stats.totalDistanceMeters)} unit="km" />
+                  {elevation?.status === 'AVAILABLE' ? (
+                    <>
+                      <Figure label="D+" value={String(Math.round(elevation.gainMeters))} unit="m" />
+                      <Figure label="D-" value={String(Math.round(elevation.lossMeters))} unit="m" />
+                    </>
+                  ) : null}
+                </View>
+                <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start', paddingHorizontal: 4 }}>
+                  <SourceTag label="ROUTE" />
+                  <Text style={{ flex: 1, fontFamily: fonts.body, fontSize: 12, lineHeight: 18, color: colors.mut }}>
+                    Số liệu tính từ file GPX.
+                    {elevation?.status === 'UNRELIABLE' ? ' Độ cao trong file không đáng tin, không hiển thị D+/D-.' : ''}
+                    {elevation?.status === 'UNAVAILABLE' ? ' Không có dữ liệu độ cao.' : ''} Địa hình 3D chỉ để minh hoạ.
+                  </Text>
+                </View>
+              </View>
+
+              <View>
+                <SectionTitle>Ngày race</SectionTitle>
+                <Timeline steps={steps} />
+                {armedHere && editable ? <Text style={[s.warn, { marginTop: 4 }]}>Máy này đang "Sẵn sàng" cho race này. Sửa xong hãy huỷ chờ rồi bấm "Sẵn sàng" lại để dùng giờ và tuyến mới.</Text> : null}
+              </View>
+
+              {onShare ? (
+                <Pressable onPress={onShare} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 22, backgroundColor: colors.sf, borderWidth: 1, borderColor: colors.line, transform: [{ translateY: pressed ? 1 : 0 }] })}>
+                  <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: colors.ac, alignItems: 'center', justifyContent: 'center' }}>
+                    <ShareIcon color={colors.acInk} />
+                  </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={{ fontFamily: fonts.semi, fontSize: 15, color: colors.ink }}>Cổ động viên</Text>
+                    <Text style={{ fontFamily: fonts.body, fontSize: 12.5, lineHeight: 17, color: colors.mut }}>
+                      {race.status === 'DRAFT' ? 'Race chưa có liên kết riêng (tạo trên web). Gửi liên kết chung cho người thân.' : 'Race đã có liên kết. Quản lý liên kết của bạn.'}
+                    </Text>
+                  </View>
+                  <Chevron color={colors.mut} />
+                </Pressable>
+              ) : null}
+
+              <View>
+                <SectionTitle count={race.checkpoints.length}>Checkpoint</SectionTitle>
+                {race.checkpoints.length === 0 ? <Text style={[s.p, { fontSize: 14 }]}>Tuyến này chưa có checkpoint.</Text> : null}
+                {race.checkpoints.map((c) => (
+                  <View key={c.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, paddingHorizontal: 4, borderBottomWidth: 1, borderBottomColor: colors.line }}>
+                    <Text style={{ width: 56, fontFamily: fonts.display, fontSize: 19, letterSpacing: -0.4, color: colors.ink }}>{km(c.distanceMeters)}</Text>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={{ fontFamily: fonts.semi, fontSize: 14.5, color: colors.ink }}>{c.name}</Text>
+                      <Text style={{ fontFamily: fonts.body, fontSize: 12, color: colors.mut }}>{CHECKPOINT_TYPE_LABELS[c.type]}</Text>
+                    </View>
+                  </View>
+                ))}
+              </View>
+
+              <View>
+                <SectionTitle>Điều chỉnh</SectionTitle>
+                {!editable ? (
+                  <Text style={[s.p, { fontSize: 14 }]}>Race đã bắt đầu nên không đổi được giờ hay tuyến nữa.</Text>
+                ) : (
+                  <Card>
+                    <EditRow first label="Giờ xuất phát" value={formatTime(pickFromMs(race.scheduledStartAt))} onPress={() => edit('time')} />
+                    <EditRow label="Tuyến GPX" value={`${km(route.stats.totalDistanceMeters)} km`} onPress={() => edit('gpx')} />
+                    <EditRow label="Tên race" value={race.name} onPress={() => edit('name')} />
+                  </Card>
+                )}
+                {saved ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12, paddingHorizontal: 4 }}>
+                    <Dot color={colors.ok} />
+                    <Text style={{ fontFamily: fonts.medium, fontSize: 13.5, color: colors.ink }}>{saved}</Text>
                   </View>
                 ) : null}
+                {error && editing === 'none' ? <Text style={s.err}>{error}</Text> : null}
+              </View>
+            </>
+          ) : null}
+        </View>
+      </ScrollView>
 
-                {editing === 'time' && start ? (
-                  <>
-                    <StartTimePicker value={start} onChange={setStart} now={now} />
-                    {problem ? <Text style={s.err}>{problem}</Text> : null}
-                    <Pressable style={[s.btn, s.btnRed, (busy || problem !== undefined) && { opacity: 0.4 }]} disabled={busy || problem !== undefined} onPress={() => void save({ scheduledStartAt: startAt(start) }, `Đã đổi giờ xuất phát sang ${formatTime(start)}.`)}>
-                      {busy ? <ActivityIndicator color={colors.onInk} /> : <Text style={s.btnText}>Lưu giờ {formatTime(start)}</Text>}
-                    </Pressable>
-                  </>
-                ) : null}
+      <Sheet open={editing === 'time'} onClose={closeSheet} title="Đổi giờ xuất phát">
+        {start ? <StartTimePicker value={start} onChange={setStart} now={now} /> : null}
+        {problem ? <Text style={[s.err, { marginTop: 0 }]}>{problem}</Text> : null}
+        {error ? <Text style={[s.err, { marginTop: 0 }]}>{error}</Text> : null}
+        {start ? <Button title={`Lưu giờ ${formatTime(start)}`} busy={busy} disabled={problem !== undefined} onPress={() => void save({ scheduledStartAt: startAt(start) }, `Đã đổi giờ xuất phát sang ${formatTime(start)}.`)} /> : null}
+      </Sheet>
 
-                {editing === 'gpx' ? (
-                  <>
-                    <Pressable style={[s.btn, s.btnGhost]} onPress={() => void chooseGpx()}>
-                      <Text style={s.btnGhostText}>{picked.kind === 'idle' ? 'Chọn file GPX' : 'Chọn file khác'}</Text>
-                    </Pressable>
-                    <PickedSummary picked={picked} />
-                    {picked.kind === 'ready' ? (
-                      <>
-                        <Text style={[s.p, { fontSize: 13 }]}>Tuyến cũ {km(route.stats.totalDistanceMeters)} km. Checkpoint của race sẽ thay bằng checkpoint trong file mới.</Text>
-                        <Pressable style={[s.btn, s.btnRed, busy && { opacity: 0.4 }]} disabled={busy} onPress={() => void save({ ...picked.payload }, 'Đã đổi tuyến.')}>
-                          {busy ? <ActivityIndicator color={colors.onInk} /> : <Text style={s.btnText}>Dùng tuyến này</Text>}
-                        </Pressable>
-                      </>
-                    ) : null}
-                  </>
-                ) : null}
-
-                {editing === 'name' ? (
-                  <>
-                    <TextInput style={s.input} value={name} onChangeText={setName} maxLength={200} placeholder="Tên race" placeholderTextColor={colors.muted} />
-                    <Pressable style={[s.btn, s.btnRed, (busy || !name.trim()) && { opacity: 0.4 }]} disabled={busy || !name.trim()} onPress={() => void save({ name: name.trim() }, 'Đã đổi tên race.')}>
-                      {busy ? <ActivityIndicator color={colors.onInk} /> : <Text style={s.btnText}>Lưu tên</Text>}
-                    </Pressable>
-                  </>
-                ) : null}
-
-                {editing !== 'none' ? (
-                  <Pressable onPress={() => { setEditing('none'); setError(undefined); }} hitSlop={8} style={{ marginTop: 12, alignSelf: 'center' }}>
-                    <Text style={s.link}>Huỷ</Text>
-                  </Pressable>
-                ) : null}
-              </>
-            )}
-            {saved ? <Text style={[s.p, { color: colors.text, fontFamily: fonts.semi }]}>{saved}</Text> : null}
-            {error ? <Text style={s.err}>{error}</Text> : null}
-            <View style={{ height: 48 }} />
+      <Sheet open={editing === 'gpx'} onClose={closeSheet} title="Đổi file GPX">
+        {picked.kind === 'ready' ? <PickedSummary picked={picked} onChange={() => void chooseGpx()} oldMeters={route?.stats.totalDistanceMeters} /> : <DashedButton onPress={() => void chooseGpx()} title="Chọn file GPX" />}
+        {picked.kind === 'rejected' ? <PickedSummary picked={picked} /> : null}
+        {error ? <Text style={[s.err, { marginTop: 0 }]}>{error}</Text> : null}
+        {picked.kind === 'ready' ? (
+          <>
+            <Text style={[s.p, { fontSize: 13, lineHeight: 19 }]}>Checkpoint của race sẽ thay bằng checkpoint trong file mới.</Text>
+            <Button title="Dùng tuyến này" busy={busy} onPress={() => void save({ ...picked.payload }, 'Đã đổi tuyến.')} />
           </>
         ) : null}
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </Sheet>
+
+      <Sheet open={editing === 'name'} onClose={closeSheet} title="Đổi tên race">
+        <Field value={name} onChangeText={setName} maxLength={200} placeholder="Tên race" />
+        {error ? <Text style={[s.err, { marginTop: 0 }]}>{error}</Text> : null}
+        <Button title="Lưu tên" busy={busy} disabled={!name.trim()} onPress={() => void save({ name: name.trim() }, 'Đã đổi tên race.')} />
+      </Sheet>
+    </View>
   );
 }

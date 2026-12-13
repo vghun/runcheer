@@ -1,49 +1,54 @@
 import { StyleSheet } from 'react-native';
 
-/** Same tokens as the web (apps/web/app/globals.css): paper, ink, one red accent, hairline rules. */
+/**
+ * Same tokens as the web (apps/web/app/globals.css) and the "RunCheer App" design: warm paper page, white
+ * rounded surfaces, near-black ink, one lime accent. Lime is a fill (buttons, the runner's dot); text in the
+ * accent colour uses `acTx`, which stays readable on the light page. Errors use `bad`, never the accent.
+ */
 export const colors = {
-  bg: '#f4f4f2',
-  card: '#ffffff',
-  text: '#0d0d0d',
-  muted: '#6e6e6a',
-  accent: '#e3261c',
-  danger: '#e3261c',
-  ok: '#1f7a46',
-  border: '#dcdcd8',
-  night: '#121212',
-  nightMuted: '#9a9a96',
-  onInk: '#ffffff',
+  bg: '#f2f1ec',
+  sf: '#ffffff',
+  sf2: '#e8e6df',
+  ink: '#121314',
+  mut: '#6a6964',
+  line: 'rgba(18,19,20,0.09)',
+  blk: '#141517',
+  onblk: '#f4f3ee',
+  blkmut: '#a3a29c',
+  ac: '#cdf23f',
+  acInk: '#121314',
+  acTx: '#4a6a00',
+  ok: '#16924c',
+  bad: '#e0383e',
+  warnbg: '#fbf1cf',
+  badbg: '#fdeced',
 };
 
 /**
  * Font family names as registered by useFonts in App.tsx. Each weight is its own family:
  * never combine these with fontWeight (iOS would fall back to the system font).
+ * Bricolage Grotesque: headlines and big numbers. Be Vietnam Pro: text, labels, buttons. Both have Vietnamese glyphs.
  */
 export const fonts = {
-  display: 'Anton_400Regular',
-  body: 'Archivo_400Regular',
-  semi: 'Archivo_600SemiBold',
-  bold: 'Archivo_700Bold',
+  display: 'BricolageGrotesque_600SemiBold',
+  displayBold: 'BricolageGrotesque_700Bold',
+  body: 'BeVietnamPro_400Regular',
+  medium: 'BeVietnamPro_500Medium',
+  semi: 'BeVietnamPro_600SemiBold',
+  bold: 'BeVietnamPro_700Bold',
 };
 
 export const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg, paddingHorizontal: 20, paddingTop: 60 },
-  eyebrow: { color: colors.text, fontFamily: fonts.bold, fontSize: 12, letterSpacing: 2, textTransform: 'uppercase', marginBottom: 14 },
-  h1: { color: colors.text, fontFamily: fonts.display, fontSize: 40, lineHeight: 44, textTransform: 'uppercase', marginBottom: 8 },
-  p: { color: colors.muted, fontFamily: fonts.body, fontSize: 15, lineHeight: 22 },
-  label: { color: colors.text, fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1.6, textTransform: 'uppercase', marginTop: 16, marginBottom: 6 },
-  input: { backgroundColor: colors.card, color: colors.text, fontFamily: fonts.body, borderRadius: 6, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 14, paddingVertical: 13, fontSize: 16 },
-  btn: { backgroundColor: colors.text, borderRadius: 999, minHeight: 52, paddingVertical: 15, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center', marginTop: 16 },
-  btnGhost: { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: colors.text },
-  btnRed: { backgroundColor: colors.accent },
-  btnText: { color: colors.onInk, fontFamily: fonts.bold, fontSize: 14, letterSpacing: 1.4, textTransform: 'uppercase' },
-  btnGhostText: { color: colors.text, fontFamily: fonts.bold, fontSize: 14, letterSpacing: 1.4, textTransform: 'uppercase', textAlign: 'center' },
-  card: { backgroundColor: colors.card, borderRadius: 8, padding: 16, marginTop: 14, borderWidth: 1, borderColor: colors.border, fontFamily: fonts.body, lineHeight: 21 },
-  /** Black contrast block, like the web's .sp-band. */
-  band: { backgroundColor: colors.night, borderColor: colors.night },
-  big: { color: colors.text, fontFamily: fonts.display, fontSize: 52, lineHeight: 58 },
-  err: { color: colors.danger, fontFamily: fonts.semi, fontSize: 14, marginTop: 12, lineHeight: 20 },
-  warn: { color: colors.text, fontFamily: fonts.body, fontSize: 13, marginTop: 10, lineHeight: 19, borderLeftWidth: 3, borderLeftColor: colors.accent, paddingLeft: 10 },
-  link: { color: colors.accent, fontFamily: fonts.semi },
-  rule: { height: 1, backgroundColor: colors.border, marginTop: 28 },
+  h1: { color: colors.ink, fontFamily: fonts.display, fontSize: 40, lineHeight: 42, letterSpacing: -1.6, marginBottom: 8 },
+  p: { color: colors.mut, fontFamily: fonts.body, fontSize: 15, lineHeight: 23 },
+  label: { color: colors.mut, fontFamily: fonts.medium, fontSize: 13, marginTop: 14, marginBottom: 7 },
+  input: { height: 54, backgroundColor: colors.sf, color: colors.ink, fontFamily: fonts.body, borderRadius: 16, borderWidth: 1.5, borderColor: colors.line, paddingHorizontal: 16, fontSize: 16 },
+  inputFocus: { borderColor: colors.ink },
+  btn: { backgroundColor: colors.ink, borderRadius: 18, minHeight: 56, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center', marginTop: 16 },
+  /** Main action of a screen: the accent fill with dark text. */
+  btnAccent: { backgroundColor: colors.ac, shadowColor: colors.ac, shadowOpacity: 0.6, shadowRadius: 12, shadowOffset: { width: 0, height: 8 }, elevation: 3 },
+  btnAccentText: { color: colors.acInk, fontFamily: fonts.semi, fontSize: 16 },
+  err: { color: colors.bad, fontFamily: fonts.medium, fontSize: 14, marginTop: 12, lineHeight: 20 },
+  warn: { color: colors.ink, fontFamily: fonts.body, fontSize: 13, marginTop: 10, lineHeight: 19, backgroundColor: colors.warnbg, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 11, overflow: 'hidden' },
+  link: { color: colors.acTx, fontFamily: fonts.semi },
 });

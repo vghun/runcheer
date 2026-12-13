@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
-import { colors, fonts, s } from './theme';
+import { colors, s } from './theme';
 
 /** The web app that serves the 3D map page (apps/web/app/embed/route-3d). Dot access so Expo inlines it. */
 export const WEB_URL = process.env.EXPO_PUBLIC_WEB_URL ?? 'https://runcheer.vercel.app';
@@ -27,6 +27,7 @@ export function Route3DView({
   height = 440,
   overlay,
   bottomInset = 0,
+  flush = false,
 }: {
   points: readonly LatLon[];
   checkpoints: ReadonlyArray<LatLon & { name: string; type?: string }>;
@@ -35,6 +36,8 @@ export function Route3DView({
   overlay?: ReactNode;
   /** Pixels covered by the overlay, so the page frames the route above it. */
   bottomInset?: number;
+  /** Edge to edge at the top of a screen: no rounded frame. */
+  flush?: boolean;
 }) {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);
@@ -48,7 +51,7 @@ export function Route3DView({
   useEffect(() => setState('loading'), [routeKey]);
 
   return (
-    <View style={{ height, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, marginTop: 14 }}>
+    <View style={flush ? { height, overflow: 'hidden', backgroundColor: colors.sf2 } : { height, borderRadius: 28, overflow: 'hidden', backgroundColor: colors.sf2, borderWidth: 1, borderColor: colors.line, marginTop: 14 }}>
       <WebView
         key={`${attempt}:${routeKey}`}
         source={{ uri: `${WEB_URL}/embed/route-3d` }}
@@ -70,12 +73,12 @@ export function Route3DView({
         scrollEnabled={false}
         style={{ backgroundColor: colors.bg }}
       />
-      {state === 'ready' && overlay ? <View style={{ position: 'absolute', left: 8, right: 8, bottom: 34 }}>{overlay}</View> : null}
+      {state === 'ready' && overlay ? <View style={{ position: 'absolute', left: 12, right: 12, bottom: 34 }}>{overlay}</View> : null}
       {state !== 'ready' ? (
-        <View style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg, padding: 24 }}>
+        <View style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.sf2, padding: 24 }}>
           {state === 'loading' ? (
             <>
-              <ActivityIndicator color={colors.accent} />
+              <ActivityIndicator color={colors.ink} />
               <Text style={[s.p, { marginTop: 10, textAlign: 'center' }]}>Đang dựng bản đồ 3D…</Text>
             </>
           ) : (
@@ -89,7 +92,7 @@ export function Route3DView({
                 style={{ marginTop: 12 }}
                 hitSlop={8}
               >
-                <Text style={{ color: colors.accent, fontFamily: fonts.semi }}>Thử lại</Text>
+                <Text style={s.link}>Thử lại</Text>
               </Pressable>
             </>
           )}
