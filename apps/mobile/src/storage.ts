@@ -1,3 +1,4 @@
+import { currentServerUrl } from './server-url';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import type { RunInfo, RunState, RunStore } from './engine/types';
@@ -49,15 +50,15 @@ export async function clearAuth(): Promise<void> {
 }
 
 /**
- * The hosted API (Render). Sign-in and sign-up use it unless the Runner opens "Máy chủ khác"
- * (e.g. http://192.168.1.20:3001 to test against a computer on the same Wi-Fi).
+ * The hosted API (Vercel, Seoul, since 13/12/2026). Sign-in and sign-up use it unless the Runner opens
+ * "Máy chủ khác" (e.g. http://192.168.1.20:3001 to test against a computer on the same Wi-Fi).
  * EXPO_PUBLIC_API_URL overrides it at build time; dot access is required for Expo to inline it.
  */
-export const DEFAULT_SERVER_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://runcheer-api.onrender.com';
+export const DEFAULT_SERVER_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://runcheer-api.vercel.app';
 
-/** The address saved at the last sign-in; runs and share links keep using it. */
+/** The address saved at the last sign-in; runs and share links keep using it. A saved old host is moved to the current one. */
 export async function readServerUrl(): Promise<string> {
-  return (await AsyncStorage.getItem(SERVER_KEY)) ?? DEFAULT_SERVER_URL;
+  return currentServerUrl(await AsyncStorage.getItem(SERVER_KEY), DEFAULT_SERVER_URL);
 }
 
 export async function saveServerUrl(url: string): Promise<void> {

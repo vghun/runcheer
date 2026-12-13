@@ -3,7 +3,7 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 import { DEFAULT_SERVER_URL } from './storage';
 import { colors, fonts, s } from './theme';
 
-/** "runcheer-api.onrender.com" from "https://runcheer-api.onrender.com". */
+/** "runcheer-api.vercel.app" from "https://runcheer-api.vercel.app". */
 const shortHost = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/+$/, '') || '—';
 
 /**

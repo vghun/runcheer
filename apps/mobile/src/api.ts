@@ -1,10 +1,14 @@
 import type { Workout } from '@runcheer/geo-core';
 import type { Checkpoint, UpdatePayload } from '@runcheer/geo-core';
 import type { FetchOutcome, RemoteMessage, RunInfo, StartOp, UploadOutcome, Uploader } from './engine/types';
-import { readServerUrl, readToken } from './storage';
+import { currentServerUrl } from './server-url';
+import { DEFAULT_SERVER_URL, readServerUrl, readToken } from './storage';
+
+/** A run started before the API moved still carries the old host: send to the current one. */
+const host = (url: string) => currentServerUrl(url, DEFAULT_SERVER_URL);
 
 const TIMEOUT_MS = 15_000;
-/** Sign-in and sign-up wait longer: the free Render server sleeps and takes 30–50 s to wake up. */
+/** Sign-in and sign-up wait longer than other calls: a server that slept (Vercel cold start, or a computer on the Wi-Fi) can be slow to answer. */
 const WAKE_TIMEOUT_MS = 70_000;
 
 export class ApiError extends Error {
@@ -45,7 +49,8 @@ async function errorOf(res: Response): Promise<ApiError> {
 }
 
 /** For screens: throws ApiError (server said no) or a plain Error (no connection). */
-async function call<T>(serverUrl: string, path: string, init: { method: string; token?: string; json?: unknown; timeoutMs?: number }): Promise<T> {
+async function call<T>(server: string, path: string, init: { method: string; token?: string; json?: unknown; timeoutMs?: number }): Promise<T> {
+  const serverUrl = host(server);
   let res: Response;
   try {
     res = await request(`${serverUrl}${path}`, init);
@@ -208,26 +213,26 @@ export const startSession = (serverUrl: string, token: string, body: unknown) =>
 /** The Uploader the run engine uses, over HTTP. It maps every answer to something the engine knows how to handle. */
 export const httpUploader: Uploader = {
   async sendUpdate(info: Pick<RunInfo, 'sessionId' | 'serverUrl'>, payload: UpdatePayload): Promise<UploadOutcome> {
-    return post(`${info.serverUrl}/sessions/${info.sessionId}/updates`, payload);
+    return post(`${host(info.serverUrl)}/sessions/${info.sessionId}/updates`, payload);
   },
   async confirmCheckpoint(info: Pick<RunInfo, 'sessionId' | 'serverUrl'>, checkpointId: string, confirmed: boolean, at: number): Promise<UploadOutcome> {
-    const url = `${info.serverUrl}/sessions/${info.sessionId}/checkpoints/${encodeURIComponent(checkpointId)}/confirm`;
+    const url = `${host(info.serverUrl)}/sessions/${info.sessionId}/checkpoints/${encodeURIComponent(checkpointId)}/confirm`;
     // 404 here means "no such checkpoint" as often as "no such session": refuse this tap, the next update finds a gone session.
     return post(url, confirmed ? { confirmedAt: at } : undefined, confirmed ? 'POST' : 'DELETE', true);
   },
   async endSession(info: Pick<RunInfo, 'sessionId' | 'serverUrl'>): Promise<UploadOutcome> {
-    return post(`${info.serverUrl}/sessions/${info.sessionId}/end`, undefined);
+    return post(`${host(info.serverUrl)}/sessions/${info.sessionId}/end`, undefined);
   },
   async startRace(info: Pick<RunInfo, 'sessionId' | 'serverUrl'> & { raceId: string }, op: StartOp): Promise<UploadOutcome> {
-    const url = `${info.serverUrl}/races/${encodeURIComponent(info.raceId)}/start`;
+    const url = `${host(info.serverUrl)}/races/${encodeURIComponent(info.raceId)}/start`;
     // 404 (race deleted) and 409 (started on another phone, or another run is live) will never change: say why.
     return post(url, { sessionId: info.sessionId, startedAt: op.startedAt, startedBy: op.startedBy }, 'POST', true, true);
   },
   async fetchRaceMessages(info: Pick<RunInfo, 'serverUrl'> & { raceId: string }): Promise<FetchOutcome> {
-    return getMessages(`${info.serverUrl}/races/${encodeURIComponent(info.raceId)}/messages`);
+    return getMessages(`${host(info.serverUrl)}/races/${encodeURIComponent(info.raceId)}/messages`);
   },
   async fetchInstantMessages(info: Pick<RunInfo, 'sessionId' | 'serverUrl'>, after: number | undefined): Promise<FetchOutcome> {
-    return getMessages(`${info.serverUrl}/sessions/${info.sessionId}/messages${after !== undefined ? `?after=${Math.floor(after)}` : ''}`);
+    return getMessages(`${host(info.serverUrl)}/sessions/${info.sessionId}/messages${after !== undefined ? `?after=${Math.floor(after)}` : ''}`);
   },
 };
 
