@@ -1,0 +1,52 @@
+import { cumulativeDistancesMeters } from '../route-metrics/cumulative-distance';
+import { pointAtDistance } from '../route-metrics/pick-point';
+import type { LatLon } from '../shared/haversine';
+import { formatPace } from './pace';
+import type { RunSummary } from './run-summary';
+
+export type KmMarkTone = 'FAST' | 'SLOW' | 'NORMAL' | 'NO_DATA';
+
+export interface KmMark extends LatLon {
+  /** 1 for the end of the first km. */
+  index: number;
+  /** "Km 3 · 5:12" or "Km 3 · không đủ dữ liệu". */
+  label: string;
+  tone: KmMarkTone;
+}
+
+export interface RunMap {
+  /** The part of the route covered, from the start to the furthest progress (ESTIMATED). */
+  done: LatLon[];
+  /** At the end of each km covered (the last one at the furthest point when it is shorter). */
+  marks: KmMark[];
+}
+
+/**
+ * Where a finished run went, for a map: the route up to the furthest progress, and a mark at the end of each
+ * km with its pace. Drawn on the GPX route from estimated progress (ESTIMATED), not from a raw GPS trace,
+ * which is not kept.
+ */
+export function runMap(route: readonly LatLon[], summary: Pick<RunSummary, 'distanceMeters' | 'splits' | 'fastestIndex' | 'slowestIndex'>): RunMap {
+  if (route.length < 2 || summary.distanceMeters <= 0) return { done: [], marks: [] };
+  const dist = cumulativeDistancesMeters(route);
+  const withDist = route.map((p, i) => ({ lat: p.lat, lon: p.lon, distanceMeters: dist[i]! }));
+  const end = Math.min(summary.distanceMeters, dist[dist.length - 1]!);
+
+  const done: LatLon[] = [];
+  for (const p of withDist) {
+    if (p.distanceMeters >= end) break;
+    done.push({ lat: p.lat, lon: p.lon });
+  }
+  const tip = pointAtDistance(withDist, end);
+  if (tip) done.push(tip);
+
+  const marks: KmMark[] = [];
+  for (const sp of summary.splits) {
+    const at = pointAtDistance(withDist, Math.min(sp.toMeters, end));
+    if (!at) continue;
+    const tone: KmMarkTone = sp.status !== 'OK' || !sp.pace ? 'NO_DATA' : sp.index === summary.fastestIndex ? 'FAST' : sp.index === summary.slowestIndex ? 'SLOW' : 'NORMAL';
+    const pace = sp.pace ? formatPace(sp.pace).replace(' /km', '') : undefined;
+    marks.push({ ...at, index: sp.index, tone, label: pace ? `Km ${sp.index} · ${pace}` : `Km ${sp.index} · không đủ dữ liệu` });
+  }
+  return { done: done.length >= 2 ? done : [], marks };
+}

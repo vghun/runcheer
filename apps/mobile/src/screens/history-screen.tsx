@@ -1,8 +1,9 @@
-import { DEFAULT_RACE_START_CONFIG, formatPace, runSummary, type KmSplit, type RunSummary } from '@runcheer/geo-core';
-import { useCallback, useEffect, useState } from 'react';
+import { DEFAULT_RACE_START_CONFIG, formatPace, runMap, runSummary, type KmSplit, type RunSummary } from '@runcheer/geo-core';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { ApiError, deleteRace, deleteSession, getRunResult, listRaces, listSessions, type RaceSummary, type SessionSummary } from '../api';
 import { loadRaces } from '../races';
+import { Route3DView } from '../route-3d-view';
 import { clearAuth } from '../storage';
 import { colors, fonts, s } from '../theme';
 import { BackButton, Button, Card, Chevron, SourceTag } from '../ui';
@@ -182,6 +183,7 @@ function RunResult({ row, onBack, onDelete, busy }: { row: Row; onBack: () => vo
   const fastest = known.length ? Math.min(...known) : 0;
   const span = known.length ? Math.max(Math.max(...known) - fastest, 1) : 1;
   const H = 130;
+  const map = useMemo(() => (result.route && result.route.points.length >= 2 ? runMap(result.route.points, summary) : undefined), [result, summary]);
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 60, paddingBottom: 48, gap: 16 }}>
@@ -214,6 +216,15 @@ function RunResult({ row, onBack, onDelete, busy }: { row: Row; onBack: () => vo
           <SourceTag label="ESTIMATED" onDark />
         </View>
       </View>
+
+      {result.route && map ? (
+        <View style={{ gap: 8 }}>
+          <Route3DView points={result.route.points} checkpoints={result.checkpoints ?? []} run={map} height={380} />
+          <Text style={{ fontFamily: fonts.body, fontSize: 12, lineHeight: 17, color: colors.mut }}>
+            Đoạn xanh là phần tuyến đã chạy; mỗi mốc là cuối một km kèm pace (xanh: nhanh nhất, đỏ: chậm nhất). Vẽ trên tuyến GPX từ tiến độ ước tính, đường GPS thô không được lưu. Cần mạng để tải bản đồ.
+          </Text>
+        </View>
+      ) : null}
 
       <Card style={{ padding: 16, gap: 10 }}>
         <Text style={{ fontFamily: fonts.semi, fontSize: 15, color: colors.ink }}>Biểu đồ pace</Text>

@@ -1,6 +1,6 @@
 'use client';
 
-import type { LatLon } from '@runcheer/geo-core';
+import type { KmMark, LatLon } from '@runcheer/geo-core';
 import { useEffect, useState } from 'react';
 import { RouteMap3D, type Checkpoint3D } from '../../route-map-3d';
 
@@ -10,6 +10,8 @@ export interface Route3DInput {
   checkpoints?: Checkpoint3D[];
   /** Pixels at the bottom covered by the app's own elevation panel: the route is framed above them. */
   bottomInset?: number;
+  /** A finished run (history): covered part and km marks, worked out in the app by geo-core `runMap`. */
+  run?: { done: LatLon[]; marks: KmMark[] };
 }
 
 declare global {
@@ -44,5 +46,6 @@ export function Route3D() {
   }, []);
 
   if (!input) return <div className="r3-root full"><div className="r3-status">Đang chờ tuyến…</div></div>;
-  return <RouteMap3D points={input.points} checkpoints={input.checkpoints ?? []} fullScreen bottomInset={typeof input.bottomInset === 'number' ? Math.max(0, Math.min(400, input.bottomInset)) : 0} onReady={() => tell({ type: 'ready' })} onError={(message) => tell({ type: 'error', message })} />;
+  const run = input.run && Array.isArray(input.run.done) && Array.isArray(input.run.marks) ? input.run : undefined;
+  return <RouteMap3D points={input.points} checkpoints={input.checkpoints ?? []} {...(run ? { run } : {})} fullScreen bottomInset={typeof input.bottomInset === 'number' ? Math.max(0, Math.min(400, input.bottomInset)) : 0} onReady={() => tell({ type: 'ready' })} onError={(message) => tell({ type: 'error', message })} />;
 }

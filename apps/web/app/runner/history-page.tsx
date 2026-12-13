@@ -1,9 +1,10 @@
 'use client';
 
-import { formatPace, runSummary, type KmSplit, type ProgressSample, type RunSummary } from '@runcheer/geo-core';
+import { formatPace, runMap, runSummary, type KmSplit, type LatLon, type ProgressSample, type RunSummary } from '@runcheer/geo-core';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { SectionHead } from '../chrome';
+import { RouteMap3D } from '../route-map-3d';
 import { clock } from '../spectator/splits';
 import { RunnerShell, useRunner } from './runner-shell';
 
@@ -20,6 +21,9 @@ interface RunResult {
   session: SessionSummary;
   routeName?: string;
   samples: ProgressSample[];
+  /** Sent by API versions from 13/12/2026 on. */
+  route?: { points: LatLon[] };
+  checkpoints?: Array<LatLon & { name: string; type?: string }>;
 }
 
 const km = (meters: number, digits = 2) => (meters / 1000).toLocaleString('vi-VN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -133,6 +137,18 @@ function RunResultView({ sessionId }: { sessionId: string }) {
         </div>
         <p className="sp-legend"><EstTag /> Tính dọc tuyến GPX từ tiến độ ước tính. Tổng thời gian tính tới lúc tới điểm xa nhất, không gồm lúc đứng chờ trước khi bấm Kết thúc.</p>
       </section>
+
+      {result.route && result.route.points.length >= 2 ? (
+        <section className="sp-section">
+          <SectionHead eyebrow="Đã chạy" title="Bản đồ" aside={<EstTag />} />
+          <RouteMap3D
+            points={result.route.points}
+            checkpoints={(result.checkpoints ?? []).map((c) => ({ name: c.name, lat: c.lat, lon: c.lon, ...(c.type ? { type: c.type } : {}) }))}
+            run={runMap(result.route.points, summary)}
+          />
+          <p className="sp-legend">Đoạn xanh là phần tuyến đã chạy, mỗi mốc là cuối một km kèm pace (xanh: nhanh nhất, đỏ: chậm nhất). Vẽ trên tuyến GPX từ tiến độ ước tính; đường GPS thô không được lưu.</p>
+        </section>
+      ) : null}
 
       <section className="sp-section">
         <SectionHead eyebrow="Từng km" title="Biểu đồ pace" aside={<EstTag />} />

@@ -2,7 +2,7 @@
 
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './route-map-3d.css';
-import { cumulativeDistancesMeters, haversineMeters, pointAtDistance, type LatLon } from '@runcheer/geo-core';
+import { cumulativeDistancesMeters, haversineMeters, pointAtDistance, type KmMark, type LatLon } from '@runcheer/geo-core';
 import type { Map as MapLibreMap, Marker } from 'maplibre-gl';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
@@ -31,6 +31,8 @@ interface Props {
   checkpoints?: readonly Checkpoint3D[];
   /** The Runner: matched onto the route (ESTIMATED, red dot) and the raw GPS reading (GPS, diamond). */
   runner?: { matched?: LatLon; raw?: LatLon };
+  /** A finished run: the covered part of the route and a mark at each km with its pace (ESTIMATED, geo-core `runMap`). */
+  run?: { done: readonly LatLon[]; marks: readonly KmMark[] };
   /** Fill the window (the page embedded in the app) instead of the usual map box. */
   fullScreen?: boolean;
   /** Laid over the bottom of the map (the elevation profile). */
@@ -57,7 +59,7 @@ function el(className: string, text = '', title = ''): HTMLElement {
 }
 
 /** MapLibre GL JS with 3D terrain: the route draped on the hills, start/finish, checkpoints and the Runner. */
-export function RouteMap3D({ points, checkpoints = [], runner, fullScreen, overlay, bottomInset = 0, onReady, onError }: Props) {
+export function RouteMap3D({ points, checkpoints = [], runner, run, fullScreen, overlay, bottomInset = 0, onReady, onError }: Props) {
   const insetRef = useRef(bottomInset);
   insetRef.current = bottomInset;
   const pad = () => ({ top: 60, left: 50, right: 50, bottom: 50 + insetRef.current });
@@ -65,7 +67,7 @@ export function RouteMap3D({ points, checkpoints = [], runner, fullScreen, overl
   const mapRef = useRef<MapLibreMap | null>(null);
   const routeRef = useRef<Array<LatLon & { distanceMeters: number }>>([]);
   const flyRef = useRef<number | null>(null);
-  const markers = useRef<{ fly?: Marker; matched?: Marker; raw?: Marker; cps: Marker[] }>({ cps: [] });
+  const markers = useRef<{ fly?: Marker; matched?: Marker; raw?: Marker; cps: Marker[]; kms: Marker[] }>({ cps: [], kms: [] });
   const cbRef = useRef({ onReady, onError });
   cbRef.current = { onReady, onError };
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -133,7 +135,7 @@ export function RouteMap3D({ points, checkpoints = [], runner, fullScreen, overl
       cancelled = true;
       if (flyRef.current !== null) cancelAnimationFrame(flyRef.current);
       flyRef.current = null;
-      markers.current = { cps: [] };
+      markers.current = { cps: [], kms: [] };
       mapRef.current?.remove();
       mapRef.current = null;
     };
@@ -151,6 +153,28 @@ export function RouteMap3D({ points, checkpoints = [], runner, fullScreen, overl
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkpointKey, status]);
+
+  // A finished run: covered part of the route in the accent colour, and the km marks with their pace.
+  const runKey = useMemo(() => (run ? JSON.stringify([run.done.length, run.done.at(-1), run.marks]) : ''), [run]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || status !== 'ready') return;
+    void import('maplibre-gl').then(({ Marker }) => {
+      for (const m of markers.current.kms) m.remove();
+      markers.current.kms = [];
+      const data = { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: (run?.done ?? []).map((p) => [p.lon, p.lat]) } };
+      const source = map.getSource('done') as { setData?: (d: unknown) => void } | undefined;
+      if (source?.setData) source.setData(data);
+      else if (run && run.done.length >= 2) {
+        map.addSource('done', { type: 'geojson', data });
+        map.addLayer({ id: 'done-line', type: 'line', source: 'done', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#cdf23f', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4, 16, 8] } });
+      }
+      markers.current.kms = (run?.marks ?? []).map((k) =>
+        new Marker({ element: el(`r3-km ${k.tone.toLowerCase()}`, k.label.replace('Km ', '').replace(' · không đủ dữ liệu', ' · ?'), k.label) }).setLngLat([k.lon, k.lat]).addTo(map),
+      );
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runKey, status]);
 
   // The Runner, when there is one.
   useEffect(() => {

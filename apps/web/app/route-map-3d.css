@@ -22,3 +22,9 @@
 .r3-tools { flex-wrap: nowrap; gap: 6px; }
 .r3-tools button { padding: 0 11px; font-size: 10px; letter-spacing: .1em; white-space: nowrap; }
 .r3-root:not(.full) + .r3-note { position: static; display: inline-block; margin-top: 8px; padding: 0; background: none; color: var(--mute, #6a6964); font-size: .78rem; }
+
+/* Km marks of a finished run: "3 · 5:12". Fastest in the accent colour, slowest red, no data dashed. */
+.r3-km { padding: 3px 7px; border-radius: 999px; background: #121314; color: #f4f3ee; font: 600 11px/1.2 var(--f-body, system-ui); white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.3); font-variant-numeric: tabular-nums; }
+.r3-km.fast { background: #cdf23f; color: #121314; box-shadow: 0 0 0 1.5px #121314, 0 2px 8px rgba(0,0,0,.3); }
+.r3-km.slow { background: #e0383e; color: #fff; }
+.r3-km.no_data { background: #f4f3ee; color: #6a6964; outline: 1.5px dashed #6a6964; }

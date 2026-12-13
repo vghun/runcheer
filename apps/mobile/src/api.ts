@@ -135,7 +135,14 @@ export const listSessions = () => authed<{ sessions: SessionSummary[] }>('/sessi
 export const deleteSession = (id: string) => authed<{ ok: true }>(`/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
 /** One own run with its progress samples; pace per km is worked out on the phone by geo-core (ESTIMATED). */
 export const getRunResult = (id: string) =>
-  authed<{ session: SessionSummary; routeName?: string; samples: Array<{ time: number; progressMeters: number }> }>(`/sessions/${encodeURIComponent(id)}/result`, { method: 'GET' });
+  authed<{
+    session: SessionSummary;
+    routeName?: string;
+    samples: Array<{ time: number; progressMeters: number }>;
+    /** Sent by API versions from 13/12/2026 on. */
+    route?: { points: Array<{ lat: number; lon: number }> };
+    checkpoints?: Array<{ name: string; lat: number; lon: number; type?: string }>;
+  }>(`/sessions/${encodeURIComponent(id)}/result`, { method: 'GET' });
 
 /** Training calendar: the Runner's own plan (days YYYY-MM-DD). */
 export const listWorkouts = (from: string, to: string) => authed<{ workouts: Workout[] }>(`/training?from=${from}&to=${to}`, { method: 'GET' });

@@ -1,6 +1,6 @@
 import type { SessionDirectory, SessionInfo } from '../share-links/types.js';
 import { parseStartInput, parseUpdateInput } from './validate.js';
-import type { CheckpointData, SampleData, SessionRecord, SessionRepository, SessionsConfig, StartedBy, StartOptions } from './types.js';
+import type { CheckpointData, RouteData, SampleData, SessionRecord, SessionRepository, SessionsConfig, StartedBy, StartOptions } from './types.js';
 
 export const DEFAULT_SESSIONS_CONFIG: SessionsConfig = {
   maxRoutePoints: 50_000,
@@ -181,10 +181,21 @@ export class SessionsService implements SessionDirectory {
   }
 
   /** One of the Runner's own runs with its progress samples, to look back on it (pace per km is worked out by geo-core on the page). */
-  async getResult(runnerId: string, sessionId: string): Promise<SessionResult<{ session: SessionSummary; routeName?: string; samples: SampleData[] }>> {
+  /** One own run for the result page: its samples, and the route and checkpoints so the phone or web can draw it. */
+  async getResult(
+    runnerId: string,
+    sessionId: string,
+  ): Promise<SessionResult<{ session: SessionSummary; routeName?: string; samples: SampleData[]; route: RouteData; checkpoints: CheckpointData[] }>> {
     const record = await this.owned(runnerId, sessionId);
     if (!record) return NOT_FOUND;
-    return { ok: true, session: summary(record), ...(record.route.name ? { routeName: record.route.name } : {}), samples: record.samples };
+    return {
+      ok: true,
+      session: summary(record),
+      ...(record.route.name ? { routeName: record.route.name } : {}),
+      samples: record.samples,
+      route: record.route,
+      checkpoints: record.checkpoints,
+    };
   }
 
   async listForRunner(runnerId: string): Promise<SessionSummary[]> {
