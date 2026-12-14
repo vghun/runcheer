@@ -112,6 +112,28 @@ export class AccountsController {
     return this.reply(res, await this.accounts.removeAvatar(await this.accountId(req)));
   }
 
+  /** Cover photo of the home screen: raw image bytes, like the avatar. */
+  @Put('me/cover')
+  async setCover(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const bytes = Buffer.isBuffer(req.body) ? new Uint8Array(req.body) : new Uint8Array();
+    return this.reply(res, await this.accounts.setCover(await this.accountId(req), bytes, Date.now()));
+  }
+
+  @Get('me/cover')
+  async getCover(@Req() req: Request, @Res() res: Response) {
+    const cover = await this.accounts.getCover(await this.accountId(req));
+    if (!cover) return void res.status(404).json({ message: 'Chưa có ảnh bìa.' });
+    res.setHeader('Content-Type', cover.contentType);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.end(Buffer.from(cover.bytes));
+  }
+
+  @Delete('me/cover')
+  async removeCover(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return this.reply(res, await this.accounts.removeCover(await this.accountId(req)));
+  }
+
   /** Body: `{ "password": "..." }`. Erases the account and the Runner's data. */
   @Delete('me')
   @HttpCode(204)

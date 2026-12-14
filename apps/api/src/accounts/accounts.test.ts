@@ -244,6 +244,39 @@ describe('accounts: profile (name + avatar)', () => {
   });
 });
 
+describe('accounts: cover photo', () => {
+  it('stores a cover apart from the avatar, replaces it and goes back to the default', async () => {
+    const p = await registered();
+    await service.setAvatar(p.id, PNG, T0);
+    expect(await service.setCover(p.id, PNG, T0 + 5)).toMatchObject({ ok: true, profile: { hasAvatar: true, hasCover: true, coverUpdatedAt: T0 + 5 } });
+    expect(avatars.files.size).toBe(2);
+    await service.setCover(p.id, PNG, T0 + 6);
+    expect(avatars.files.size).toBe(2);
+    expect((await service.getCover(p.id))?.contentType).toBe('image/png');
+    const removed = await service.removeCover(p.id);
+    expect(removed).toMatchObject({ ok: true, profile: { hasAvatar: true, hasCover: false } });
+    expect(removed.ok && 'coverUpdatedAt' in removed.profile).toBe(false);
+    expect(avatars.files.size).toBe(1);
+    expect(await service.getCover(p.id)).toBeUndefined();
+  });
+
+  it('refuses a non-image and an oversized cover', async () => {
+    const p = await registered();
+    expect(await service.setCover(p.id, new TextEncoder().encode('<svg onload=alert(1)>'), T0)).toMatchObject({ error: 'INVALID_AVATAR', message: 'Ảnh bìa phải là PNG, JPEG hoặc WebP.' });
+    const big = new Uint8Array(2 * 1024 * 1024 + 1);
+    big.set(PNG);
+    expect(await service.setCover(p.id, big, T0)).toMatchObject({ error: 'INVALID_AVATAR' });
+    expect(avatars.files.size).toBe(0);
+  });
+
+  it('deleting the account deletes the cover file', async () => {
+    const p = await registered();
+    await service.setCover(p.id, PNG, T0);
+    expect(await service.deleteAccount(p.id, 'matkhau-dai', T0 + MIN)).toEqual({ ok: true });
+    expect(avatars.files.size).toBe(0);
+  });
+});
+
 describe('accounts: forgot password by code', () => {
   it('mails a code, resets the password and ends every session', async () => {
     await registered();

@@ -9,6 +9,10 @@ interface AccountRow {
   avatar_content_type: string | null;
   avatar_storage_key: string | null;
   avatar_updated_at: string | number | null;
+  /** Migration 009; absent before it ran. */
+  cover_content_type?: string | null;
+  cover_storage_key?: string | null;
+  cover_updated_at?: string | number | null;
   created_at: string | number;
   verified_at: string | number | null;
   role: string;
@@ -58,6 +62,13 @@ function toAccount(r: AccountRow): AccountRecord {
       updatedAt: Number(r.avatar_updated_at),
     };
   }
+  if (r.cover_storage_key && r.cover_content_type && r.cover_updated_at !== null && r.cover_updated_at !== undefined) {
+    account.cover = {
+      contentType: r.cover_content_type as NonNullable<AccountRecord['cover']>['contentType'],
+      storageKey: r.cover_storage_key,
+      updatedAt: Number(r.cover_updated_at),
+    };
+  }
   return account;
 }
 
@@ -75,8 +86,10 @@ export class PgAccountRepository implements AccountRepository {
 
   async updateAccount(a: AccountRecord): Promise<void> {
     await this.db.query(
-      `update accounts set email=$2, password_hash=$3, display_name=$4, avatar_content_type=$5, avatar_storage_key=$6, avatar_updated_at=$7, verified_at=$8 where id=$1`,
-      [a.id, a.email, a.passwordHash, a.displayName, a.avatar?.contentType ?? null, a.avatar?.storageKey ?? null, a.avatar?.updatedAt ?? null, a.verifiedAt ?? null],
+      `update accounts set email=$2, password_hash=$3, display_name=$4, avatar_content_type=$5, avatar_storage_key=$6, avatar_updated_at=$7, verified_at=$8,
+         cover_content_type=$9, cover_storage_key=$10, cover_updated_at=$11 where id=$1`,
+      [a.id, a.email, a.passwordHash, a.displayName, a.avatar?.contentType ?? null, a.avatar?.storageKey ?? null, a.avatar?.updatedAt ?? null, a.verifiedAt ?? null,
+        a.cover?.contentType ?? null, a.cover?.storageKey ?? null, a.cover?.updatedAt ?? null],
     );
   }
 

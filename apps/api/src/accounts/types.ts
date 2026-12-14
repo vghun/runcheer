@@ -12,6 +12,8 @@ export interface AccountRecord {
   passwordHash: string;
   displayName: string;
   avatar?: Avatar;
+  /** Cover photo of the home screen (web /runs, app home). Same private storage as the avatar. */
+  cover?: Avatar;
   createdAt: number;
   /** When the emailed code was entered. Absent: registered but not activated, cannot sign in. */
   verifiedAt?: number;
@@ -124,6 +126,8 @@ export interface AccountsConfig {
   maxFailedLoginsPerIp: number;
   displayNameMaxLength: number;
   avatarMaxBytes: number;
+  /** Proposed: the web and the app shrink the photo to 1600 px JPEG first (a few hundred KB). */
+  coverMaxBytes: number;
 }
 
 export type AccountError =
@@ -148,6 +152,10 @@ export interface Profile {
   email: string;
   displayName: string;
   hasAvatar: boolean;
+  /** Absent from API versions before the cover photo. */
+  hasCover?: boolean;
+  /** Changes with each new cover, so screens reload it. */
+  coverUpdatedAt?: number;
   role: Role;
 }
 

@@ -36,6 +36,7 @@ export const DEFAULT_ACCOUNTS_CONFIG: AccountsConfig = {
   maxFailedLoginsPerIp: 30,
   displayNameMaxLength: 40,
   avatarMaxBytes: 2 * 1024 * 1024,
+  coverMaxBytes: 2 * 1024 * 1024,
 };
 
 const MSG = {
@@ -268,6 +269,43 @@ export class AccountsService {
     return { ok: true, profile: toProfile(account) };
   }
 
+  /** Cover photo: same checks and same private storage as the avatar (PNG/JPEG/WebP read from the bytes). */
+  async setCover(accountId: string, bytes: Uint8Array, now: number): Promise<Result<{ profile: Profile }>> {
+    const account = await this.repo.findAccountById(accountId);
+    if (!account) return { ok: false, error: 'NOT_SIGNED_IN', message: MSG.notSignedIn };
+    if (bytes.length === 0 || bytes.length > this.config.coverMaxBytes) {
+      return { ok: false, error: 'INVALID_AVATAR', message: `Ảnh bìa tối đa ${Math.floor(this.config.coverMaxBytes / 1024 / 1024)} MB.` };
+    }
+    const contentType = sniffImageType(bytes);
+    if (!contentType) return { ok: false, error: 'INVALID_AVATAR', message: 'Ảnh bìa phải là PNG, JPEG hoặc WebP.' };
+    const storageKey = `covers/${account.id}/${generateToken()}`;
+    await this.avatars.put(storageKey, bytes, contentType);
+    const previous = account.cover;
+    account.cover = { contentType, storageKey, updatedAt: now };
+    await this.repo.updateAccount(account);
+    if (previous) await this.avatars.remove(previous.storageKey);
+    return { ok: true, profile: toProfile(account) };
+  }
+
+  /** Only the owner reads their cover. */
+  async getCover(accountId: string): Promise<{ bytes: Uint8Array; contentType: string } | undefined> {
+    const account = await this.repo.findAccountById(accountId);
+    return account?.cover ? this.avatars.get(account.cover.storageKey) : undefined;
+  }
+
+  /** Back to the default photo. */
+  async removeCover(accountId: string): Promise<Result<{ profile: Profile }>> {
+    const account = await this.repo.findAccountById(accountId);
+    if (!account) return { ok: false, error: 'NOT_SIGNED_IN', message: MSG.notSignedIn };
+    if (account.cover) {
+      const key = account.cover.storageKey;
+      delete account.cover;
+      await this.repo.updateAccount(account);
+      await this.avatars.remove(key);
+    }
+    return { ok: true, profile: toProfile(account) };
+  }
+
   /**
    * Needs the password again. Erases the Runner's data through every cleaner first (CLAUDE.md rule 8);
    * if one fails the error propagates and the account is kept, so nothing is left half-deleted unnoticed.
@@ -280,6 +318,7 @@ export class AccountsService {
     }
     for (const cleaner of this.cleaners) await cleaner.deleteAllDataOf(accountId, now);
     if (account.avatar) await this.avatars.remove(account.avatar.storageKey);
+    if (account.cover) await this.avatars.remove(account.cover.storageKey);
     await this.repo.deleteSessionsOfAccount(accountId);
     await this.repo.deleteOtpsOf(account.email);
     await this.repo.clearAttempts(`email:${account.email}`);
@@ -401,5 +440,13 @@ export class AccountsService {
 }
 
 function toProfile(a: AccountRecord): Profile {
-  return { id: a.id, email: a.email, displayName: a.displayName, hasAvatar: Boolean(a.avatar), role: a.role };
+  return {
+    id: a.id,
+    email: a.email,
+    displayName: a.displayName,
+    hasAvatar: Boolean(a.avatar),
+    hasCover: Boolean(a.cover),
+    ...(a.cover ? { coverUpdatedAt: a.cover.updatedAt } : {}),
+    role: a.role,
+  };
 }

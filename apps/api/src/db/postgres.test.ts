@@ -104,7 +104,7 @@ const count = async (table: string) => Number((await db.query<{ n: string | numb
 describe('database: schema and migrations', () => {
   it('applies each migration once', async () => {
     expect(await runMigrations(db)).toEqual([]);
-    expect(await count('schema_migrations')).toBe(8);
+    expect(await count('schema_migrations')).toBe(9);
   });
 
   it('turns row level security on for every table, so the public Supabase key reads nothing', async () => {
@@ -141,6 +141,7 @@ describe('database: accounts survive a restart', () => {
     const login = await restarted.accounts.login('runner@gmail.com', 'matkhau-dai', T0 + 3000);
     if (!login.ok) throw new Error(login.message);
     await restarted.accounts.setAvatar(id, PNG, T0);
+    await restarted.accounts.setCover(id, PNG, T0 + 7);
     await restarted.accounts.updateDisplayName(id, 'Hùng Chạy');
 
     const second = boot(first.avatars); // restart
@@ -148,6 +149,8 @@ describe('database: accounts survive a restart', () => {
     expect(await second.accounts.authenticate(login.token, T0 + 3000 + 24 * HOUR)).toMatchObject({ ok: false });
     expect(await second.accounts.getProfile(id)).toMatchObject({ ok: true, profile: { displayName: 'Hùng Chạy', hasAvatar: true, email: 'runner@gmail.com', role: 'RUNNER' } });
     expect((await second.accounts.getAvatar(id))?.contentType).toBe('image/png');
+    expect(await second.accounts.getProfile(id)).toMatchObject({ ok: true, profile: { hasCover: true, coverUpdatedAt: T0 + 7 } });
+    expect((await second.accounts.getCover(id))?.contentType).toBe('image/png');
 
     // Failed sign-ins are counted in the database, so a restart does not reset the lock.
     for (let i = 0; i < 5; i++) await second.accounts.login('runner@gmail.com', 'sai', T0 + HOUR);
