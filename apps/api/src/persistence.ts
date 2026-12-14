@@ -27,6 +27,9 @@ import { PgPlanDaysRepository } from './training/plan-days-pg.js';
 import { InMemoryFollowsRepository } from './follows/in-memory.js';
 import { PgFollowsRepository } from './follows/pg-repository.js';
 import type { FollowsRepository } from './follows/types.js';
+import { InMemoryCertificateRepository } from './certificates/in-memory.js';
+import { PgCertificateRepository } from './certificates/pg-repository.js';
+import type { CertificateRepository } from './certificates/types.js';
 
 export interface Persistence {
   accounts: AccountRepository;
@@ -39,6 +42,8 @@ export interface Persistence {
   planDays: PlanDaysRepository;
   coaching: CoachingRepository;
   follows: FollowsRepository;
+  /** Certificates (migration 013). */
+  certificates: CertificateRepository;
   avatars: AvatarStorage;
   /** Where data lives, for the start-up message. */
   description: string;
@@ -70,6 +75,7 @@ export async function createPersistence(config: AppConfig, log: (line: string) =
       planDays: new InMemoryPlanDaysRepository(),
       coaching: new InMemoryCoachingRepository(),
       follows: new InMemoryFollowsRepository(),
+      certificates: new InMemoryCertificateRepository(),
       avatars,
       description,
       onModuleDestroy: async () => undefined,
@@ -96,6 +102,7 @@ export async function createPersistence(config: AppConfig, log: (line: string) =
     planDays: new PgPlanDaysRepository(db),
     coaching: new PgCoachingRepository(db),
     follows: new PgFollowsRepository(db),
+    certificates: new PgCertificateRepository(db),
     avatars,
     description,
     onModuleDestroy: () => db.close(),

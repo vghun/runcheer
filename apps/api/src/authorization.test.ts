@@ -5,6 +5,7 @@ import { InMemorySessionRepository, SessionsService } from './sessions/index.js'
 import { InMemoryShareLinkRepository, ShareLinksService } from './share-links/index.js';
 import { CoachingService, InMemoryCoachingRepository } from './coaching/index.js';
 import { InMemoryTrainingRepository, TrainingService } from './training/index.js';
+import { CertificatesService, InMemoryCertificateRepository } from './certificates/index.js';
 
 /**
  * Each Runner sees and changes only their own data; the server checks it on every call (owner decision
@@ -61,6 +62,21 @@ describe('authorization: Runner B cannot read, change or delete Runner A\'s data
     expect(await sessions.getResult('A', id)).toMatchObject({ ok: true, session: { id, status: 'ENDED' }, samples: [] });
     expect(await sessions.deleteSession('B', id)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
     expect(await sessions.listForRunner('A')).toHaveLength(1);
+  });
+
+  it('certificates', async () => {
+    const certs = new CertificatesService(new InMemoryCertificateRepository(), sessions, async () => [], async () => 'A', () => `c${++seq}`);
+    const run = await sessions.start('A', { raceName: 'Chạy', route, checkpoints }, T0);
+    if (!run.ok) throw new Error(run.message);
+    await sessions.end('A', run.session.id, T0 + 3);
+    expect(await certs.create('B', run.session.id, { kind: 'RUN' }, T0 + 4)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    const c = await certs.create('A', run.session.id, { kind: 'RUN' }, T0 + 4);
+    if (!c.ok) throw new Error(c.message);
+    expect(await certs.list('B')).toEqual([]);
+    expect(await certs.revoke('B', c.certificate.id, T0 + 5)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    expect(await certs.regenerate('B', c.certificate.id)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    expect(await certs.remove('B', c.certificate.id)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    expect(await certs.list('A')).toHaveLength(1);
   });
 
   it('share links', async () => {

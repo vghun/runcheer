@@ -26,6 +26,7 @@ import { runMigrations } from './migrate.js';
 import { FollowsCleaner, FollowsService, PgFollowsRepository } from '../follows/index.js';
 import { PlanDaysService } from '../training/plan-days.js';
 import { PgPlanDaysRepository } from '../training/plan-days-pg.js';
+import { CertificatesCleaner, CertificatesService, PgCertificateRepository } from '../certificates/index.js';
 
 /** Real PostgreSQL (PGlite, in this process) so the SQL and the schema are tested for real, with no server. */
 function pgliteDb(pg: PGlite): Db {
@@ -79,7 +80,16 @@ function boot(avatars = new InMemoryAvatarStorage(), mailer = new OutboxMailer()
     },
     { record: (k, at) => accountRepo.recordAttempt(k, at), since: (k, since) => accountRepo.attemptsSince(k, since) },
   );
-  const accounts = new AccountsService(accountRepo, hasher, avatars, mailer, [new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races), new TrainingCleaner(training, planDays), new CoachingCleaner(coaching), new FollowsCleaner(follows)], randomUUID, 'test-secret');
+  const msgRepo = new PgMessageRepository(db);
+  const certificates = new CertificatesService(
+    new PgCertificateRepository(db),
+    sessions,
+    async (runnerId, sessionId, raceId) => [...(await msgRepo.listBySession(sessionId)), ...(raceId ? await msgRepo.listByRace(raceId) : [])].filter((m) => m.runnerId === runnerId),
+    async (id) => (await accountRepo.findAccountById(id))?.displayName,
+    randomUUID,
+  );
+  sessions.onDelete((id) => certificates.deleteForSession(id));
+  const accounts = new AccountsService(accountRepo, hasher, avatars, mailer, [new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races), new TrainingCleaner(training, planDays), new CoachingCleaner(coaching), new FollowsCleaner(follows), new CertificatesCleaner(certificates)], randomUUID, 'test-secret');
   const spectator = new SpectatorService(
     links,
     sessions,
@@ -89,10 +99,10 @@ function boot(avatars = new InMemoryAvatarStorage(), mailer = new OutboxMailer()
     },
     races,
   );
-  const messages = new MessagesService(new PgMessageRepository(db), (t, n) => spectator.resolveTarget(t, n), races, sessions, randomUUID, voices);
+  const messages = new MessagesService(msgRepo, (t, n) => spectator.resolveTarget(t, n), races, sessions, randomUUID, voices);
   races.onDelete((id, runner) => messages.deleteForRace(id, runner));
   sessions.onDelete((id, runner) => messages.deleteForSession(id, runner));
-  return { sessions, links, races, accounts, spectator, avatars, mailer, messages, training, planDays, coaching, follows };
+  return { sessions, links, races, accounts, spectator, avatars, mailer, messages, training, planDays, coaching, follows, certificates };
 }
 
 beforeEach(async () => {
@@ -116,7 +126,7 @@ const count = async (table: string) => Number((await db.query<{ n: string | numb
 describe('database: schema and migrations', () => {
   it('applies each migration once', async () => {
     expect(await runMigrations(db)).toEqual([]);
-    expect(await count('schema_migrations')).toBe(12);
+    expect(await count('schema_migrations')).toBe(13);
   });
 
   it('turns row level security on for every table, so the public Supabase key reads nothing', async () => {
@@ -124,7 +134,7 @@ describe('database: schema and migrations', () => {
       `select c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
        where n.nspname = 'public' and c.relkind = 'r' and c.relname <> 'schema_migrations'`,
     );
-    expect(rows.map((r) => r.relname).sort()).toEqual(['accounts', 'assignment_targets', 'auth_attempts', 'auth_sessions', 'coach_assignments', 'coach_groups', 'coach_members', 'email_otps', 'follows', 'messages', 'personal_plan_days', 'profile_codes', 'races', 'run_sessions', 'session_metrics', 'session_samples', 'share_links', 'training_workouts']);
+    expect(rows.map((r) => r.relname).sort()).toEqual(['accounts', 'assignment_targets', 'auth_attempts', 'auth_sessions', 'certificates', 'coach_assignments', 'coach_groups', 'coach_members', 'email_otps', 'follows', 'messages', 'personal_plan_days', 'profile_codes', 'races', 'run_sessions', 'session_metrics', 'session_samples', 'share_links', 'training_workouts']);
     expect(rows.every((r) => r.relrowsecurity)).toBe(true);
   });
 
@@ -532,5 +542,34 @@ describe('database: personal plan pasted by the Runner (migration 011)', () => {
 
     expect(await b.accounts.deleteAccount(id, 'matkhau-dai', T0 + 3)).toMatchObject({ ok: true });
     expect(await count('personal_plan_days')).toBe(0);
+  });
+});
+
+describe('database: certificates (migration 013)', () => {
+  it('keeps a certificate across a restart; deleting the run or the account deletes it', async () => {
+    const a = boot();
+    const id = (await activated(a)).profile.id;
+    const points = Array.from({ length: 13 }, (_, i) => ({ time: T0 - 3 * HOUR + i * 30_000, distanceMeters: i * 100, lat: 21 + i * 0.0009, lon: 105, heartRate: 150 }));
+    const activity = { format: 'TCX', source: 'GARMIN', startedAt: T0 - 3 * HOUR, timerSeconds: 360, distanceMeters: 1200, distanceFromPositions: false, points };
+    const run = await a.sessions.importRun(id, { activity }, T0);
+    if (!run.ok) throw new Error(run.message);
+    const c = await a.certificates.create(id, run.session.id, { kind: 'PR', effortKey: '1K', route: { from: 3, to: 9 } }, T0);
+    if (!c.ok) throw new Error(c.message);
+    await expect(db.query(`update certificates set effort_key=null where id=$1`, [c.certificate.id])).rejects.toThrow();
+
+    const b = boot(); // restart
+    const open = await b.certificates.publicView(c.token);
+    expect(open).toMatchObject({ ok: true, certificate: { kind: 'PR', effortKey: '1K', runnerName: 'Hùng', signatures: { names: [], others: 0 } } });
+    if (open.ok) expect(open.certificate.path?.distances).toEqual([300, 400, 500, 600, 700, 800, 900]);
+    expect(await b.certificates.list(id)).toHaveLength(1);
+    expect(await b.certificates.list('not-a-uuid')).toEqual([]);
+
+    await b.sessions.deleteSession(id, run.session.id);
+    expect(await count('certificates')).toBe(0);
+    const run2 = await b.sessions.importRun(id, { activity: { ...activity, startedAt: T0 - 6 * HOUR, points: points.map((p) => ({ ...p, time: p.time - 3 * HOUR })) } }, T0);
+    if (!run2.ok) throw new Error(run2.message);
+    expect((await b.certificates.create(id, run2.session.id, { kind: 'RUN' }, T0)).ok).toBe(true);
+    expect(await b.accounts.deleteAccount(id, 'matkhau-dai', T0 + 1)).toMatchObject({ ok: true });
+    expect(await count('certificates')).toBe(0);
   });
 });
