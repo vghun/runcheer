@@ -16,3 +16,4 @@ export type { LatLon } from './shared/haversine';
 export * from './messages';
 export * from './calendar';
 export * from './activity-import';
+export * from './share-image';
