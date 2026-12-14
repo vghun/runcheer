@@ -28,6 +28,7 @@
 /* Source tag: solid = ROUTE / GPS, dashed = ESTIMATED, filled = CONFIRMED by the Runner. */
 .sp-tag { display: inline-block; margin-left: 8px; padding: 4px 6px; border: 1px solid currentColor; border-radius: 6px; font-family: var(--f-body); font-style: normal; font-size: 9.5px; font-weight: 600; letter-spacing: .1em; line-height: 1; vertical-align: middle; white-space: nowrap; }
 .sp-tag.est { border-style: dashed; }
+.sp-tag.file { background: var(--ac); border-color: var(--ac); color: var(--acInk); }
 .sp-tag.ok { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 .sp-band .sp-tag.ok, .sp-cpc.done .sp-tag.ok { background: var(--onblk); border-color: var(--onblk); color: var(--blk); }
 

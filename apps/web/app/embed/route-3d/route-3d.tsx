@@ -12,6 +12,8 @@ export interface Route3DInput {
   bottomInset?: number;
   /** Pixels at the top covered by the app's back button and the status bar: the map's buttons sit below. */
   topInset?: number;
+  /** A race's planned route, grey under the path run (a run imported from a watch file). */
+  plannedRoute?: LatLon[];
   /** A finished run (history): covered part and km marks, worked out in the app by geo-core `runMap`. */
   run?: { done: LatLon[]; marks: KmMark[] };
 }
@@ -49,5 +51,6 @@ export function Route3D() {
 
   if (!input) return <div className="r3-root full"><div className="r3-status">Đang chờ tuyến…</div></div>;
   const run = input.run && Array.isArray(input.run.done) && Array.isArray(input.run.marks) ? input.run : undefined;
-  return <RouteMap3D points={input.points} checkpoints={input.checkpoints ?? []} {...(run ? { run } : {})} fullScreen bottomInset={typeof input.bottomInset === 'number' ? Math.max(0, Math.min(400, input.bottomInset)) : 0} topInset={typeof input.topInset === 'number' ? Math.max(0, Math.min(300, input.topInset)) : 0} onReady={() => tell({ type: 'ready' })} onError={(message) => tell({ type: 'error', message })} />;
+  const planned = Array.isArray(input.plannedRoute) && input.plannedRoute.length >= 2 ? input.plannedRoute : undefined;
+  return <RouteMap3D points={input.points} checkpoints={input.checkpoints ?? []} {...(run ? { run } : {})} {...(planned ? { plannedRoute: planned } : {})} fullScreen bottomInset={typeof input.bottomInset === 'number' ? Math.max(0, Math.min(400, input.bottomInset)) : 0} topInset={typeof input.topInset === 'number' ? Math.max(0, Math.min(300, input.topInset)) : 0} onReady={() => tell({ type: 'ready' })} onError={(message) => tell({ type: 'error', message })} />;
 }

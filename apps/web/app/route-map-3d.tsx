@@ -34,6 +34,8 @@ interface Props {
   runner?: { matched?: LatLon; raw?: LatLon };
   /** A finished run: the covered part of the route and a mark at each km with its pace (ESTIMATED, geo-core `runMap`). */
   run?: { done: readonly LatLon[]; marks: readonly KmMark[] };
+  /** A race's planned route, drawn grey under the path actually run (a run imported from a watch file). */
+  plannedRoute?: readonly LatLon[];
   /** Fill the window (the page embedded in the app) instead of the usual map box. */
   fullScreen?: boolean;
   /** Laid over the bottom of the map (the elevation profile). */
@@ -62,7 +64,7 @@ function el(className: string, text = '', title = ''): HTMLElement {
 }
 
 /** MapLibre GL JS with 3D terrain: the route draped on the hills, start/finish, checkpoints and the Runner. */
-export function RouteMap3D({ points, checkpoints = [], runner, run, fullScreen, overlay, bottomInset = 0, topInset = 0, onReady, onError }: Props) {
+export function RouteMap3D({ points, checkpoints = [], runner, run, plannedRoute, fullScreen, overlay, bottomInset = 0, topInset = 0, onReady, onError }: Props) {
   const insetRef = useRef(bottomInset);
   insetRef.current = bottomInset;
   const topRef = useRef(topInset);
@@ -80,6 +82,8 @@ export function RouteMap3D({ points, checkpoints = [], runner, run, fullScreen, 
   // The spectator page polls every few seconds and gets new arrays each time: rebuild only when the route changes.
   const pointsRef = useRef(points);
   pointsRef.current = points;
+  const plannedRef = useRef(plannedRoute);
+  plannedRef.current = plannedRoute;
   const routeKey = points.length < 2 ? '' : `${points.length}:${points[0]!.lat},${points[0]!.lon}:${points[points.length - 1]!.lat},${points[points.length - 1]!.lon}`;
   const checkpointKey = useMemo(() => JSON.stringify(checkpoints), [checkpoints]);
 
@@ -97,6 +101,8 @@ export function RouteMap3D({ points, checkpoints = [], runner, run, fullScreen, 
       routeRef.current = points.map((p, i) => ({ lat: p.lat, lon: p.lon, distanceMeters: dist[i]! }));
       const bounds = new maplibregl.LngLatBounds();
       for (const p of points) bounds.extend([p.lon, p.lat]);
+      const planned = plannedRef.current && plannedRef.current.length >= 2 ? plannedRef.current : undefined;
+      for (const p of planned ?? []) bounds.extend([p.lon, p.lat]);
 
       const map = new maplibregl.Map({
         container: ref.current,
@@ -119,6 +125,10 @@ export function RouteMap3D({ points, checkpoints = [], runner, run, fullScreen, 
         map.setSky({ 'sky-color': '#dfe7ee', 'horizon-color': '#f2f1ec', 'fog-color': '#f2f1ec', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.4 });
         const firstSymbol = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
         map.addLayer({ id: 'shade', type: 'hillshade', source: 'dem-shade', paint: { 'hillshade-shadow-color': '#0d0d0d', 'hillshade-highlight-color': '#ffffff', 'hillshade-exaggeration': 0.45 } }, firstSymbol);
+        if (planned) {
+          map.addSource('planned', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: planned.map((p) => [p.lon, p.lat]) } } });
+          map.addLayer({ id: 'planned-line', type: 'line', source: 'planned', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#8f8e88', 'line-opacity': 0.75, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 6, 16, 14] } });
+        }
         map.addSource('route', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: points.map((p) => [p.lon, p.lat]) } } });
         map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5, 16, 11] } });
         map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#121314', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 16, 6] } });
@@ -144,7 +154,7 @@ export function RouteMap3D({ points, checkpoints = [], runner, run, fullScreen, 
       mapRef.current?.remove();
       mapRef.current = null;
     };
-  }, [routeKey, fullScreen]);
+  }, [routeKey, fullScreen, plannedRoute?.length]);
 
   // Checkpoints: filled when CONFIRMED, hollow otherwise (same code as the 2D map and the source tags).
   useEffect(() => {

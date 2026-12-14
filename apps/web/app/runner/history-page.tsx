@@ -1,6 +1,19 @@
 'use client';
 
-import { formatPace, runMap, runSummary, type KmSplit, type LatLon, type ProgressSample, type RunSummary } from '@runcheer/geo-core';
+import {
+  activitySourceLabel,
+  formatPace,
+  runMap,
+  runSummary,
+  storedImportOverview,
+  type KmMetrics,
+  type KmSplit,
+  type LatLon,
+  type MetricSample,
+  type ProgressSample,
+  type RunMap,
+  type RunSummary,
+} from '@runcheer/geo-core';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { SectionHead } from '../chrome';
@@ -8,14 +21,7 @@ import { RouteMap3D } from '../route-map-3d';
 import { clock } from '../spectator/splits';
 import { RunnerShell, useRunner } from './runner-shell';
 
-interface SessionSummary {
-  id: string;
-  raceName?: string;
-  raceId?: string;
-  startedAt: number;
-  endedAt?: number;
-  status: 'LIVE' | 'ENDED';
-}
+import type { SessionSummary } from './api';
 
 interface RunResult {
   session: SessionSummary;
@@ -24,17 +30,76 @@ interface RunResult {
   /** Sent by API versions from 13/12/2026 on. */
   route?: { points: LatLon[] };
   checkpoints?: Array<LatLon & { name: string; type?: string }>;
+  /** A run imported from a watch file (label FILE). */
+  import?: { source: 'GARMIN' | 'STRAVA' | 'OTHER'; device?: string; timerSeconds?: number; distanceMeters: number; routeDistances: number[] };
+  /** Heart rate / cadence: only ever sent to the owner. */
+  metrics?: MetricSample[];
+  /** The planned route of the race an imported run belongs to. */
+  raceRoute?: { points: LatLon[] };
 }
 
-const km = (meters: number, digits = 2) => (meters / 1000).toLocaleString('vi-VN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-const paceText = (secondsPerKm: number) => formatPace({ secondsPerKm }).replace(' /km', '');
-const dateText = (ms: number) => new Date(ms).toLocaleDateString('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' });
-const timeText = (ms: number) => new Date(ms).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
+/** What the history shows for one run: from the app's estimated progress (ESTIMATED) or from a watch file (FILE). */
+interface RunView {
+  file: boolean;
+  /** "Từ Garmin · Forerunner 55" for an imported run. */
+  sourceLabel?: string;
+  distanceMeters: number;
+  durationSeconds?: number;
+  averagePaceSecondsPerKm?: number;
+  summary: RunSummary;
+  metrics?: KmMetrics[];
+  map?: RunMap;
+}
+
+function analyzeRun(result: RunResult): RunView {
+  const points = result.route?.points ?? [];
+  if (result.import) {
+    const o = storedImportOverview({
+      startedAt: result.session.startedAt,
+      samples: result.samples,
+      metrics: result.metrics ?? [],
+      distanceMeters: result.import.distanceMeters,
+      ...(result.import.timerSeconds !== undefined ? { timerSeconds: result.import.timerSeconds } : {}),
+    });
+    const hasMetrics = o.metrics.some((m) => m.avgHeartRate !== undefined || m.avgCadence !== undefined);
+    return {
+      file: true,
+      sourceLabel: activitySourceLabel(result.import.source, result.import.device),
+      distanceMeters: o.distanceMeters,
+      durationSeconds: o.durationSeconds,
+      ...(o.averagePaceSecondsPerKm !== undefined ? { averagePaceSecondsPerKm: o.averagePaceSecondsPerKm } : {}),
+      summary: o.summary,
+      ...(hasMetrics ? { metrics: o.metrics } : {}),
+      ...(points.length >= 2 ? { map: runMap(points, o.summary, result.import.routeDistances) } : {}),
+    };
+  }
+  const summary = runSummary(result.samples, result.session.startedAt);
+  return {
+    file: false,
+    distanceMeters: summary.distanceMeters,
+    ...(summary.durationSeconds !== undefined ? { durationSeconds: summary.durationSeconds } : {}),
+    ...(summary.averagePace ? { averagePaceSecondsPerKm: summary.averagePace.secondsPerKm } : {}),
+    summary,
+    ...(points.length >= 2 ? { map: runMap(points, summary) } : {}),
+  };
+}
+
+export const km = (meters: number, digits = 2) => (meters / 1000).toLocaleString('vi-VN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+export const paceText = (secondsPerKm: number) => formatPace({ secondsPerKm }).replace(' /km', '');
+export const dateText = (ms: number) => new Date(ms).toLocaleDateString('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' });
+export const timeText = (ms: number) => new Date(ms).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
 const titleOf = (r: { session: SessionSummary; routeName?: string }) => r.session.raceName ?? r.routeName ?? 'Buổi chạy';
 
 function EstTag() {
   return <span className="sp-tag est" title="Tính từ tiến độ ước tính dọc tuyến (route matching)">ESTIMATED</span>;
 }
+
+/** FILE: the numbers are the watch's (or the running app's), read from the file the Runner added. */
+export function FileTag({ label }: { label?: string | undefined }) {
+  return <span className="sp-tag file" title="Đọc từ file đồng hồ / ứng dụng chạy mà bạn đã thêm">FILE{label ? ` · ${label.replace(/^Từ /, '')}` : ''}</span>;
+}
+
+const SourceTag = ({ view }: { view: RunView }) => (view.file ? <FileTag label={view.sourceLabel} /> : <EstTag />);
 
 /** Every finished run, newest first, each with distance, time and average pace worked out by geo-core. */
 export function HistoryPage() {
@@ -47,7 +112,7 @@ export function HistoryPage() {
 
 function HistoryList() {
   const { call } = useRunner();
-  const [rows, setRows] = useState<Array<{ result: RunResult; summary: RunSummary }>>();
+  const [rows, setRows] = useState<Array<{ result: RunResult; view: RunView }>>();
   const [error, setError] = useState<string>();
 
   useEffect(() => {
@@ -56,7 +121,7 @@ function HistoryList() {
         const { sessions } = await call<{ sessions: SessionSummary[] }>('/sessions');
         const ended = sessions.filter((s) => s.status === 'ENDED').sort((a, b) => b.startedAt - a.startedAt).slice(0, 50);
         const results = await Promise.all(ended.map((s) => call<RunResult>(`/sessions/${encodeURIComponent(s.id)}/result`)));
-        setRows(results.map((result) => ({ result, summary: runSummary(result.samples, result.session.startedAt) })));
+        setRows(results.map((result) => ({ result, view: analyzeRun(result) })));
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Không tải được lịch sử.');
       }
@@ -66,31 +131,40 @@ function HistoryList() {
   return (
     <>
       <section className="sp-section">
-        <SectionHead eyebrow="Đã chạy" title="Lịch sử race" aside={<EstTag />} />
+        <SectionHead eyebrow="Đã chạy" title="Lịch sử race" aside={<Link href="/history/import" className="sp-btn primary">+ Thêm buổi đã chạy</Link>} />
         {error && <p className="rn-err" role="alert">{error}</p>}
         {!rows && !error && <p className="rn-empty">Đang tải…</p>}
-        {rows && rows.length === 0 && <p className="rn-empty">Chưa có buổi chạy nào kết thúc. Kết quả sẽ hiện ở đây sau mỗi race.</p>}
+        {rows && rows.length === 0 && (
+          <p className="rn-empty">
+            Chưa có buổi chạy nào kết thúc. Kết quả sẽ hiện ở đây sau mỗi race. Buổi đã chạy bằng đồng hồ Garmin hay Strava: <Link href="/history/import">thêm từ file</Link>.
+          </p>
+        )}
         {rows && rows.length > 0 && (
           <ul className="hs-list">
-            {rows.map(({ result, summary }) => (
+            {rows.map(({ result, view }) => (
               <li key={result.session.id}>
                 <Link href={`/history/${result.session.id}`} className="hs-row">
                   <span className="hs-when">
                     <b>{dateText(result.session.startedAt)}</b>
                     <small>{timeText(result.session.startedAt)}</small>
                   </span>
-                  <span className="hs-name">{titleOf(result)}</span>
+                  <span className="hs-name">
+                    {titleOf(result)}
+                    <small className="hs-src">{view.file ? view.sourceLabel : 'Ghi bằng RunCheer · ước tính'}</small>
+                  </span>
                   <span className="hs-nums">
-                    <span><b>{km(summary.distanceMeters)}</b> km</span>
-                    <span><b>{summary.durationSeconds !== undefined ? clock(summary.durationSeconds) : '—'}</b></span>
-                    <span><b>{summary.averagePace ? paceText(summary.averagePace.secondsPerKm) : '—'}</b> /km</span>
+                    <span><b>{km(view.distanceMeters)}</b> km</span>
+                    <span><b>{view.durationSeconds !== undefined ? clock(view.durationSeconds) : '—'}</b></span>
+                    <span><b>{view.averagePaceSecondsPerKm !== undefined ? paceText(view.averagePaceSecondsPerKm) : '—'}</b> /km</span>
                   </span>
                 </Link>
               </li>
             ))}
           </ul>
         )}
-        <p className="sp-legend">Cự ly đo dọc tuyến GPX từ vị trí GPS đã khớp tuyến, không phải quãng GPS thô; có thể khác số trên đồng hồ.</p>
+        <p className="sp-legend">
+          <EstTag /> Buổi ghi bằng RunCheer: cự ly đo dọc tuyến GPX từ vị trí GPS đã khớp tuyến, có thể khác số trên đồng hồ. <FileTag /> Buổi thêm từ file: số của đồng hồ.
+        </p>
       </section>
     </>
   );
@@ -119,8 +193,10 @@ function RunResultView({ sessionId }: { sessionId: string }) {
   if (error) return <section className="sp-section"><p className="rn-err" role="alert">{error}</p><Link href="/history">← Lịch sử race</Link></section>;
   if (!result) return <section className="sp-section"><p className="rn-empty">Đang tải…</p></section>;
 
-  const summary = runSummary(result.samples, result.session.startedAt);
+  const view = analyzeRun(result);
+  const summary = view.summary;
   const live = result.session.status === 'LIVE';
+  const tag = <SourceTag view={view} />;
   return (
     <>
       <section className="sp-section">
@@ -129,35 +205,52 @@ function RunResultView({ sessionId }: { sessionId: string }) {
         <p className="hs-sub">
           {dateText(result.session.startedAt)} · bắt đầu {timeText(result.session.startedAt)}
           {live ? ' · đang chạy' : ''}
+          {view.file ? ` · ${view.sourceLabel}` : ''}
         </p>
         <div className="hs-stats">
-          <div className="hs-stat hs-stat-main"><small>Cự ly</small><b>{km(summary.distanceMeters)}</b><em>km</em></div>
-          <div className="hs-stat"><small>Tổng thời gian</small><b>{summary.durationSeconds !== undefined ? clock(summary.durationSeconds) : '—'}</b></div>
-          <div className="hs-stat"><small>Pace trung bình</small><b>{summary.averagePace ? paceText(summary.averagePace.secondsPerKm) : '—'}</b><em>/km</em></div>
+          <div className="hs-stat hs-stat-main"><small>Cự ly</small><b>{km(view.distanceMeters)}</b><em>km</em></div>
+          <div className="hs-stat"><small>{view.file && result.import?.timerSeconds !== undefined ? 'Thời gian (đồng hồ)' : 'Tổng thời gian'}</small><b>{view.durationSeconds !== undefined ? clock(view.durationSeconds) : '—'}</b></div>
+          <div className="hs-stat"><small>Pace trung bình</small><b>{view.averagePaceSecondsPerKm !== undefined ? paceText(view.averagePaceSecondsPerKm) : '—'}</b><em>/km</em></div>
         </div>
-        <p className="sp-legend"><EstTag /> Tính dọc tuyến GPX từ tiến độ ước tính. Tổng thời gian tính tới lúc tới điểm xa nhất, không gồm lúc đứng chờ trước khi bấm Kết thúc.</p>
+        {view.file ? (
+          <p className="sp-legend">
+            {tag} Số đọc từ file bạn đã thêm. Thời gian là lúc đồng hồ chạy (không tính lúc tạm dừng); pace từng km cũng bỏ các lúc tạm dừng.
+            {result.import?.timerSeconds === undefined ? ' File không có thời gian đồng hồ: tính từ điểm đầu tới điểm cuối.' : ''}
+          </p>
+        ) : (
+          <p className="sp-legend">{tag} Tính dọc tuyến GPX từ tiến độ ước tính. Tổng thời gian tính tới lúc tới điểm xa nhất, không gồm lúc đứng chờ trước khi bấm Kết thúc.</p>
+        )}
       </section>
 
-      {result.route && result.route.points.length >= 2 ? (
+      {result.route && view.map ? (
         <section className="sp-section">
-          <SectionHead eyebrow="Đã chạy" title="Bản đồ" aside={<EstTag />} />
+          <SectionHead eyebrow="Đã chạy" title="Bản đồ" aside={tag} />
           <RouteMap3D
             points={result.route.points}
             checkpoints={(result.checkpoints ?? []).map((c) => ({ name: c.name, lat: c.lat, lon: c.lon, ...(c.type ? { type: c.type } : {}) }))}
-            run={runMap(result.route.points, summary)}
+            run={view.map}
+            {...(result.raceRoute && result.raceRoute.points.length >= 2 ? { plannedRoute: result.raceRoute.points } : {})}
           />
-          <p className="sp-legend">Đoạn xanh là phần tuyến đã chạy, mỗi mốc là cuối một km kèm pace (xanh: nhanh nhất, đỏ: chậm nhất). Vẽ trên tuyến GPX từ tiến độ ước tính; đường GPS thô không được lưu.</p>
+          {view.file ? (
+            <p className="sp-legend">
+              Đường xanh là đường đồng hồ ghi, mỗi mốc là cuối một km theo đồng hồ, kèm pace (xanh: nhanh nhất, đỏ: chậm nhất).
+              {result.raceRoute ? ' Xám: tuyến race đã đặt.' : ''}
+            </p>
+          ) : (
+            <p className="sp-legend">Đoạn xanh là phần tuyến đã chạy, mỗi mốc là cuối một km kèm pace (xanh: nhanh nhất, đỏ: chậm nhất). Vẽ trên tuyến GPX từ tiến độ ước tính; đường GPS thô không được lưu.</p>
+          )}
         </section>
       ) : null}
 
       <section className="sp-section">
-        <SectionHead eyebrow="Từng km" title="Biểu đồ pace" aside={<EstTag />} />
-        <PaceChart summary={summary} />
+        <SectionHead eyebrow="Từng km" title="Biểu đồ pace" aside={tag} />
+        <PaceChart summary={summary} file={view.file} />
       </section>
 
       <section className="sp-section">
-        <SectionHead eyebrow="Từng km" title="Bảng pace" aside={<EstTag />} />
-        <PaceTable summary={summary} live={live} />
+        <SectionHead eyebrow="Từng km" title="Bảng pace" aside={tag} />
+        <PaceTable summary={summary} live={live} file={view.file} {...(view.metrics ? { metrics: view.metrics } : {})} />
+        {view.metrics ? <p className="sp-legend">Nhịp tim và nhịp chân (bước/phút) lấy từ file; chỉ bạn xem được, cổ động viên và HLV không thấy.</p> : null}
       </section>
     </>
   );
@@ -166,7 +259,7 @@ function RunResultView({ sessionId }: { sessionId: string }) {
 const markOf = (s: KmSplit, summary: RunSummary) => (s.index === summary.fastestIndex ? 'fast' : s.index === summary.slowestIndex ? 'slow' : undefined);
 
 /** Columns, one per km: taller is faster (relative to this run). Gaps in the data are shown as gaps. */
-function PaceChart({ summary }: { summary: RunSummary }) {
+function PaceChart({ summary, file = false }: { summary: RunSummary; file?: boolean }) {
   const known = summary.splits.filter((s) => s.pace);
   if (known.length === 0) return <p className="rn-empty">Chưa đủ dữ liệu để vẽ biểu đồ.</p>;
   const paces = known.map((s) => s.pace!.secondsPerKm);
@@ -206,18 +299,22 @@ function PaceChart({ summary }: { summary: RunSummary }) {
         })}
       </svg>
       <p className="sp-legend">
-        <span className="hs-key fast" /> nhanh nhất <span className="hs-key slow" /> chậm nhất · cột cao hơn là km nhanh hơn · ô viền đứt: không đủ dữ liệu (mất GPS)
+        <span className="hs-key fast" /> nhanh nhất <span className="hs-key slow" /> chậm nhất · cột cao hơn là km nhanh hơn · ô viền đứt: không đủ dữ liệu ({file ? 'file thiếu điểm' : 'mất GPS'})
       </p>
     </div>
   );
 }
 
-function PaceTable({ summary, live }: { summary: RunSummary; live: boolean }) {
+export function PaceTable({ summary, live, file = false, metrics }: { summary: RunSummary; live: boolean; file?: boolean; metrics?: KmMetrics[] }) {
+  const byKm = new Map((metrics ?? []).map((m) => [m.index, m]));
+  const hasHr = (metrics ?? []).some((m) => m.avgHeartRate !== undefined);
+  const hasCad = (metrics ?? []).some((m) => m.avgCadence !== undefined);
   if (summary.splits.length === 0) return <p className="rn-empty">Chưa chạy đủ quãng đường để tính pace từng km.</p>;
   return (
+    <div className="hs-table-wrap">
     <table className="hs-table">
       <thead>
-        <tr><th>Km</th><th>Quãng</th><th>Thời gian</th><th>Pace</th></tr>
+        <tr><th>Km</th><th>Quãng</th><th>Thời gian</th><th>Pace</th>{hasHr ? <th>Nhịp tim</th> : null}{hasCad ? <th>Nhịp chân</th> : null}</tr>
       </thead>
       <tbody>
         {summary.splits.map((s) => {
@@ -237,12 +334,15 @@ function PaceTable({ summary, live }: { summary: RunSummary; live: boolean }) {
                   <td><b>{paceText(s.pace.secondsPerKm)}</b> /km</td>
                 </>
               ) : (
-                <td colSpan={2} className="hs-none">Không đủ dữ liệu (mất GPS)</td>
+                <td colSpan={2} className="hs-none">Không đủ dữ liệu ({file ? 'file thiếu điểm' : 'mất GPS'})</td>
               )}
+              {hasHr ? <td>{byKm.get(s.index)?.avgHeartRate !== undefined ? <><b>{byKm.get(s.index)!.avgHeartRate}</b> <small>tối đa {byKm.get(s.index)!.maxHeartRate}</small></> : '—'}</td> : null}
+              {hasCad ? <td>{byKm.get(s.index)?.avgCadence ?? '—'}</td> : null}
             </tr>
           );
         })}
       </tbody>
     </table>
+    </div>
   );
 }

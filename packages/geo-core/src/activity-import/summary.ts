@@ -183,3 +183,31 @@ export function activitySourceLabel(source: ActivitySource, device?: string): st
   const base = source === 'GARMIN' ? 'Từ Garmin' : source === 'STRAVA' ? 'Từ Strava' : 'Từ file';
   return device ? `${base} · ${device}` : base;
 }
+
+/**
+ * The overview of an imported run as stored by the server (samples = time and the watch's distance, heart rate and
+ * cadence apart): the same numbers as the preview before it was sent. Web and phone call this; no second formula.
+ */
+export function storedImportOverview(input: {
+  startedAt: number;
+  samples: readonly ProgressSample[];
+  metrics?: readonly MetricSample[];
+  timerSeconds?: number;
+  distanceMeters: number;
+}): ActivityOverview {
+  const byTime = new Map((input.metrics ?? []).map((m) => [m.time, m]));
+  return activityOverview({
+    startedAt: input.startedAt,
+    distanceMeters: input.distanceMeters,
+    ...(input.timerSeconds !== undefined ? { timerSeconds: input.timerSeconds } : {}),
+    points: input.samples.map((s) => {
+      const m = byTime.get(s.time);
+      return {
+        time: s.time,
+        distanceMeters: s.progressMeters,
+        ...(m?.heartRate !== undefined ? { heartRate: m.heartRate } : {}),
+        ...(m?.cadence !== undefined ? { cadence: m.cadence } : {}),
+      };
+    }),
+  });
+}

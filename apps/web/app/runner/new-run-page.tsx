@@ -1,6 +1,6 @@
 'use client';
 
-import { classifyCheckpoints, prepareSessionRoute, type PreparedRoute } from '@runcheer/geo-core';
+import { classifyCheckpoints, prepareSessionRoute, readActivityFile, type PreparedRoute } from '@runcheer/geo-core';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
@@ -11,7 +11,11 @@ import { RouteMap3D } from '../route-map-3d';
 import { RunnerShell, useRunner } from './runner-shell';
 
 type Ready = Extract<PreparedRoute, { status: 'READY' }>;
-type Picked = { kind: 'idle' } | { kind: 'rejected'; fileName: string; errors: { message: string }[] } | ({ kind: 'ready'; fileName: string } & Ready);
+type Picked =
+  | { kind: 'idle' }
+  /** A run already done (watch file): it belongs to the history, not to a new race. */
+  | { kind: 'activity'; fileName: string; startedAt: number; distanceMeters: number }
+  | { kind: 'rejected'; fileName: string; errors: { message: string }[] } | ({ kind: 'ready'; fileName: string } & Ready);
 
 import { newId } from '../new-id';
 
@@ -30,8 +34,13 @@ function NewRun() {
 
   async function onFile(file: File) {
     setError(undefined);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const read = readActivityFile(file.name, bytes);
+    if (read.kind === 'ACTIVITY') {
+      return setPicked({ kind: 'activity', fileName: file.name, startedAt: read.activity.startedAt, distanceMeters: read.activity.distanceMeters });
+    }
     // No DEM adapter is wired up yet: a GPX without elevation is sent as "no elevation data", never filled in.
-    const prepared = await prepareSessionRoute(new Uint8Array(await file.arrayBuffer()), { makeId: newId });
+    const prepared = await prepareSessionRoute(bytes, { makeId: newId });
     if (prepared.status === 'REJECTED') return setPicked({ kind: 'rejected', fileName: file.name, errors: prepared.errors });
     setRaceName((cur) => cur || (prepared.route.name ?? ''));
     setPicked({ kind: 'ready', fileName: file.name, ...prepared });
@@ -84,6 +93,23 @@ function NewRun() {
           <span>hoặc kéo thả vào đây · .gpx</span>
           {fileInput}
         </label>
+      )}
+
+      {picked.kind === 'activity' && (
+        <div className="nr-hint" role="alert">
+          <b>
+            File này là buổi đã chạy ngày {new Date(picked.startedAt).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' })},{' '}
+            {(picked.distanceMeters / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} km · {picked.fileName}
+          </b>
+          <span>Tạo race dùng file tuyến của race sắp tới. Buổi đã chạy thì thêm vào Lịch sử để xem pace từng km và bản đồ.</span>
+          <div className="rn-actions">
+            <Link href="/history/import" className="sp-btn primary">Thêm vào Lịch sử</Link>
+            <label className="sp-btn rn-file">
+              Chọn file khác
+              {fileInput}
+            </label>
+          </div>
+        </div>
       )}
 
       {picked.kind === 'rejected' && (

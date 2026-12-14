@@ -234,3 +234,22 @@ describe('runMap with the watch distance', () => {
     expect(line.lon).toBeCloseTo(lonAt(1000), 5);
   });
 });
+
+describe('storedImportOverview', () => {
+  it('gives the same numbers from the stored run as from the file before it was sent', async () => {
+    const { storedImportOverview } = await import('.');
+    const a = activityOf(readActivityFile('a.tcx', file(tcxActivity())));
+    const sent = thinActivity(a);
+    const before = activityOverview(sent);
+    const after = storedImportOverview({
+      startedAt: sent.startedAt,
+      samples: sent.points.map((p) => ({ time: p.time, progressMeters: p.distanceMeters })),
+      metrics: sent.points.map((p) => ({ time: p.time, heartRate: p.heartRate!, cadence: p.cadence! })),
+      timerSeconds: sent.timerSeconds!,
+      distanceMeters: sent.distanceMeters,
+    });
+    expect(after.summary).toEqual(before.summary);
+    expect(after.metrics).toEqual(before.metrics);
+    expect(after.durationSeconds).toBe(before.durationSeconds);
+  });
+});

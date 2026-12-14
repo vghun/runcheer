@@ -42,6 +42,8 @@ export class ApiError extends Error {
     readonly status: number,
     message: string,
     readonly code?: string,
+    /** The whole error body (e.g. the run already in the history for a DUPLICATE import). */
+    readonly data?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -62,6 +64,9 @@ export interface SessionSummary {
   startedAt: number;
   endedAt?: number;
   status: 'LIVE' | 'ENDED';
+  /** FILE: added afterwards from a watch file. Absent from API versions before 14/12/2026 (= APP). */
+  source?: 'APP' | 'FILE';
+  imported?: { source: 'GARMIN' | 'STRAVA' | 'OTHER'; device?: string; distanceMeters: number; timerSeconds?: number };
 }
 
 export interface ShareLink {
@@ -122,14 +127,16 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
   if (!res.ok) {
     let message = 'Có lỗi xảy ra. Hãy thử lại.';
     let code: string | undefined;
+    let body: Record<string, unknown> | undefined;
     try {
       const data = (await res.json()) as { message?: unknown; error?: unknown };
+      body = data as Record<string, unknown>;
       if (typeof data.message === 'string') message = data.message;
       if (typeof data.error === 'string') code = data.error;
     } catch {
       /* no JSON body */
     }
-    throw new ApiError(res.status, message, code);
+    throw new ApiError(res.status, message, code, body);
   }
   if (options.blob) return (await res.blob()) as T;
   if (res.status === 204) return undefined as T;
