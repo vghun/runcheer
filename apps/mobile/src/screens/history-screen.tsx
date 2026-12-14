@@ -10,13 +10,13 @@ import { colors, fonts, s } from '../theme';
 import { BackButton, Button, Card, Chevron, DashedButton, SourceTag } from '../ui';
 import { ImportRunScreen } from './import-run-screen';
 
-interface Row {
+export interface Row {
   result: RunResultData;
   view: RunView;
 }
 
-const titleOf = (r: RunResultData) => r.session.raceName ?? r.routeName ?? 'Buổi chạy';
-const Tag = ({ view, onDark }: { view: RunView; onDark?: boolean }) =>
+export const titleOf = (r: RunResultData) => r.session.raceName ?? r.routeName ?? 'Buổi chạy';
+export const Tag = ({ view, onDark }: { view: RunView; onDark?: boolean }) =>
   view.file ? <SourceTag label="FILE" text={fileTagText(view.sourceLabel)} {...(onDark ? { onDark } : {})} /> : <SourceTag label="ESTIMATED" {...(onDark ? { onDark } : {})} />;
 
 /** Race history: finished runs, newest first; tap one for its result. */
@@ -133,25 +133,7 @@ export function HistoryScreen({ onBack, onSignedOut }: { onBack: () => void; onS
       {rows && rows.length === 0 ? (
         <Text style={[s.p, { padding: 18, borderRadius: 20, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.line }]}>Chưa có buổi chạy nào kết thúc. Kết quả sẽ hiện ở đây sau mỗi race, hoặc thêm buổi đã chạy bằng đồng hồ từ file.</Text>
       ) : null}
-      {rows?.map((row) => (
-        <Pressable key={row.result.session.id} onPress={() => setOpen(row)} accessibilityRole="button" style={({ pressed }) => [{ transform: [{ scale: pressed ? 0.99 : 1 }] }]}>
-          <Card style={{ padding: 16, gap: 10 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontFamily: fonts.display, fontSize: 19, letterSpacing: -0.4, color: colors.ink }} numberOfLines={1}>{titleOf(row.result)}</Text>
-                <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.mut }}>{day(row.result.session.startedAt)} · {hm(row.result.session.startedAt)}</Text>
-              </View>
-              <Chevron />
-            </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18 }}>
-              <Num value={km(row.view.distanceMeters)} unit="km" />
-              <Num value={row.view.durationSeconds !== undefined ? clock(row.view.durationSeconds) : '—'} />
-              <Num value={row.view.averagePaceSecondsPerKm !== undefined ? pace(row.view.averagePaceSecondsPerKm) : '—'} unit="/km" />
-            </View>
-            <Tag view={row.view} />
-          </Card>
-        </Pressable>
-      ))}
+      {rows?.map((row) => <RunCard key={row.result.session.id} row={row} onPress={() => setOpen(row)} />)}
       <Text style={{ fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.mut }}>
         ESTIMATED: cự ly đo dọc tuyến GPX từ vị trí GPS đã khớp tuyến, không phải quãng GPS thô; có thể khác số trên đồng hồ. FILE: số đọc từ file đồng hồ bạn đã thêm.
       </Text>
@@ -176,7 +158,30 @@ export function HistoryScreen({ onBack, onSignedOut }: { onBack: () => void; onS
   );
 }
 
-function Num({ value, unit }: { value: string; unit?: string }) {
+/** One finished run in a list: name, day, distance, time, pace and its source label. */
+export function RunCard({ row, onPress }: { row: Row; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [{ transform: [{ scale: pressed ? 0.99 : 1 }] }]}>
+      <Card style={{ padding: 16, gap: 10 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: fonts.display, fontSize: 19, letterSpacing: -0.4, color: colors.ink }} numberOfLines={1}>{titleOf(row.result)}</Text>
+            <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.mut }}>{day(row.result.session.startedAt)} · {hm(row.result.session.startedAt)}</Text>
+          </View>
+          <Chevron />
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18 }}>
+          <Num value={km(row.view.distanceMeters)} unit="km" />
+          <Num value={row.view.durationSeconds !== undefined ? clock(row.view.durationSeconds) : '—'} />
+          <Num value={row.view.averagePaceSecondsPerKm !== undefined ? pace(row.view.averagePaceSecondsPerKm) : '—'} unit="/km" />
+        </View>
+        <Tag view={row.view} />
+      </Card>
+    </Pressable>
+  );
+}
+
+export function Num({ value, unit }: { value: string; unit?: string }) {
   return (
     <Text style={{ fontFamily: fonts.displayBold, fontSize: 18, color: colors.ink }}>
       {value}
@@ -185,8 +190,11 @@ function Num({ value, unit }: { value: string; unit?: string }) {
   );
 }
 
-/** One run: totals, the map, a column chart (taller = faster), and the table of each km. */
-function RunResult({ row, onBack, onDelete, busy }: { row: Row; onBack: () => void; onDelete: () => void; busy: boolean }) {
+/**
+ * One run: totals, the map, a column chart (taller = faster), and the table of each km.
+ * Without `onDelete` it is someone else's run seen by a follower: read only.
+ */
+export function RunResult({ row, onBack, onDelete, busy = false, owner }: { row: Row; onBack: () => void; onDelete?: () => void; busy?: boolean; owner?: string }) {
   const { result, view } = row;
   const summary = view.summary;
   const planned = result.raceRoute && result.raceRoute.points.length >= 2 ? result.raceRoute.points : undefined;
@@ -196,7 +204,7 @@ function RunResult({ row, onBack, onDelete, busy }: { row: Row; onBack: () => vo
       <BackButton onPress={onBack} />
       <View>
         <Text style={[s.h1, { marginBottom: 4 }]} accessibilityRole="header">{titleOf(result)}</Text>
-        <Text style={s.p}>{day(result.session.startedAt)} · bắt đầu {hm(result.session.startedAt)}{view.file ? ` · ${view.sourceLabel}` : ''}</Text>
+        <Text style={s.p}>{owner ? `${owner} · ` : ''}{day(result.session.startedAt)} · bắt đầu {hm(result.session.startedAt)}{view.file ? ` · ${view.sourceLabel}` : ''}</Text>
       </View>
 
       <View style={{ backgroundColor: colors.blk, borderRadius: 24, padding: 18, gap: 4 }}>
@@ -238,10 +246,10 @@ function RunResult({ row, onBack, onDelete, busy }: { row: Row; onBack: () => vo
       <PaceTable summary={summary} file={view.file} metrics={view.metrics} />
       <Text style={{ fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.mut }}>
         {view.file
-          ? `Số đọc từ file bạn đã thêm. ${view.timerFromDevice ? 'Thời gian là lúc đồng hồ chạy (không tính lúc tạm dừng); pace từng km cũng bỏ các lúc tạm dừng.' : 'File không có thời gian đồng hồ: tính từ điểm đầu tới điểm cuối.'}${view.metrics ? ' Tim: nhịp tim trung bình; Bước: nhịp chân (bước/phút). Chỉ bạn xem được, cổ động viên và HLV không thấy.' : ''}`
+          ? `Số đọc từ file ${onDelete ? 'bạn đã thêm' : 'đồng hồ'}. ${view.timerFromDevice ? 'Thời gian là lúc đồng hồ chạy (không tính lúc tạm dừng); pace từng km cũng bỏ các lúc tạm dừng.' : 'File không có thời gian đồng hồ: tính từ điểm đầu tới điểm cuối.'}${view.metrics ? ' Tim: nhịp tim trung bình; Bước: nhịp chân (bước/phút). Chỉ bạn xem được, cổ động viên và HLV không thấy.' : ''}`
           : 'Tính dọc tuyến GPX từ tiến độ ước tính. Tổng thời gian tính tới lúc tới điểm xa nhất, không gồm lúc đứng chờ trước khi bấm Kết thúc. Đoạn cuối ngắn hơn 1 km tính pace theo đúng quãng thực.'}
       </Text>
-      <Button title={result.session.raceId ? 'Xoá race và buổi chạy' : 'Xoá buổi chạy'} tone="soft" busy={busy} onPress={onDelete} />
+      {onDelete ? <Button title={result.session.raceId ? 'Xoá race và buổi chạy' : 'Xoá buổi chạy'} tone="soft" busy={busy} onPress={onDelete} /> : null}
     </ScrollView>
   );
 }

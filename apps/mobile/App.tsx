@@ -14,6 +14,7 @@ import { HomeScreen } from './src/screens/home-screen';
 import { RaceDetailScreen } from './src/screens/race-detail-screen';
 import { ForgotPasswordScreen } from './src/screens/forgot-password-screen';
 import { HistoryScreen } from './src/screens/history-screen';
+import { PeopleScreen, PersonScreen } from './src/screens/people-screen';
 import { CoachGroupScreen, CoachListScreen } from './src/screens/coach-screen';
 import { TrainingTodayScreen } from './src/screens/training-today-screen';
 import { TrainingScreen } from './src/screens/training-screen';
@@ -32,6 +33,8 @@ type Screen =
   | { name: 'forgot'; serverUrl: string }
   | { name: 'profile'; displayName: string }
   | { name: 'history'; displayName: string }
+  | { name: 'people'; displayName: string }
+  | { name: 'person'; personId: string; displayName: string }
   | { name: 'today'; displayName: string }
   | { name: 'training'; displayName: string }
   | { name: 'coach'; displayName: string }
@@ -102,6 +105,10 @@ export default function App() {
         />
       ) : null}
       {fontsReady && screen.name === 'history' ? <HistoryScreen onBack={() => toHomeScreen(screen.displayName)} onSignedOut={signOut} /> : null}
+      {fontsReady && screen.name === 'people' ? (
+        <PeopleScreen onBack={() => toHomeScreen(screen.displayName)} onOpenPerson={(personId) => setScreen({ name: 'person', personId, displayName: screen.displayName })} onSignedOut={signOut} />
+      ) : null}
+      {fontsReady && screen.name === 'person' ? <PersonScreen personId={screen.personId} onBack={() => setScreen({ name: 'people', displayName: screen.displayName })} onSignedOut={signOut} /> : null}
       {fontsReady && screen.name === 'today' ? (
         <TrainingTodayScreen
           onBack={() => toHomeScreen(screen.displayName)}
@@ -134,6 +141,7 @@ export default function App() {
           onProfile={() => setScreen({ name: 'profile', displayName: screen.displayName })}
           onHistory={() => setScreen({ name: 'history', displayName: screen.displayName })}
           onTraining={() => setScreen({ name: 'today', displayName: screen.displayName })}
+          onPeople={() => setScreen({ name: 'people', displayName: screen.displayName })}
           onSignedOut={signOut}
         />
       ) : null}

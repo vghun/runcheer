@@ -1,7 +1,7 @@
 import { createTracker, daysBetween, DEFAULT_RACE_START_CONFIG, localDate, raceCountdown, type RaceCountdown } from '@runcheer/geo-core';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Text, View } from 'react-native';
-import { ApiError, avatarSource, coverSource, getMe, startSession, type RaceSummary } from '../api';
+import { ApiError, avatarSource, coverSource, getMe, listFollows, startSession, type RaceSummary } from '../api';
 import { StatusBar } from 'expo-status-bar';
 import { CoverPhoto } from '../cover';
 import { initialRunState, type RunInfo } from '../engine/types';
@@ -254,11 +254,17 @@ function CountdownBanner({ countdown }: { countdown: RaceCountdown }) {
 }
 
 /** A shortcut on the home screen (history, training plan). */
-function Tile({ title, sub, onPress }: { title: string; sub: string; onPress: () => void }) {
+function Tile({ title, sub, onPress, badge = 0 }: { title: string; sub: string; onPress: () => void; badge?: number }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ flex: 1, padding: 14, gap: 4, borderRadius: 20, backgroundColor: pressed ? colors.sf2 : colors.sf, borderWidth: 1, borderColor: colors.line })}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={badge > 0 ? `${title}, ${badge} lời mời mới` : title} style={({ pressed }) => ({ flex: 1, padding: 14, gap: 4, borderRadius: 20, backgroundColor: pressed ? colors.sf2 : colors.sf, borderWidth: 1, borderColor: colors.line })}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Text style={{ fontFamily: fonts.semi, fontSize: 15, color: colors.ink }}>{title}</Text>
+        {badge > 0 ? (
+          <View style={{ minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, backgroundColor: colors.ac, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ fontFamily: fonts.bold, fontSize: 11.5, color: colors.acInk }}>{badge > 99 ? '99+' : badge}</Text>
+          </View>
+        ) : null}
+        <View style={{ flex: 1 }} />
         <Chevron />
       </View>
       <Text style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.mut }}>{sub}</Text>
@@ -266,7 +272,7 @@ function Tile({ title, sub, onPress }: { title: string; sub: string; onPress: ()
   );
 }
 
-export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, onShare, onProfile, onHistory, onTraining, onSignedOut }: { displayName: string; onStarted: () => void; onCreateRace: () => void; onOpenRace: (raceId: string) => void; onShare: () => void; onProfile: () => void; onHistory: () => void; onTraining: () => void; onSignedOut: () => void }) {
+export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, onShare, onProfile, onHistory, onTraining, onPeople, onSignedOut }: { displayName: string; onStarted: () => void; onCreateRace: () => void; onOpenRace: (raceId: string) => void; onShare: () => void; onProfile: () => void; onHistory: () => void; onTraining: () => void; onPeople: () => void; onSignedOut: () => void }) {
   const [picked, setPicked] = useState<Picked>({ kind: 'idle' });
   const [raceName, setRaceName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -276,6 +282,8 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
   const [photo, setPhoto] = useState<{ uri: string; headers: Record<string, string> }>();
   /** undefined while asking; null: the default photo. */
   const [cover, setCover] = useState<{ uri: string; headers: Record<string, string> } | null>();
+  /** Follow requests waiting for an answer (0 when offline). */
+  const [requests, setRequests] = useState(0);
   // The avatar is loaded each time the home screen opens (also after the profile screen changed it).
   // Without network the initial stays: the photo is a nice-to-have, never a reason to show an error.
   useEffect(() => {
@@ -289,6 +297,8 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
           setPhoto(src);
           setCover(cv ?? null);
         }
+        const follows = await listFollows().catch(() => undefined);
+        if (live && follows) setRequests(follows.requests.length);
       } catch {
         // Offline: the default photo.
         if (live) setCover(null);
@@ -395,6 +405,9 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <Tile title="Lịch tập" sub="Bài hôm nay, lịch, nhóm HLV" onPress={onTraining} />
           <Tile title="Lịch sử race" sub="Kết quả, pace từng km" onPress={onHistory} />
+        </View>
+        <View style={{ flexDirection: 'row', marginTop: -10 }}>
+          <Tile title="Bạn chạy" sub="Theo dõi nhau, xem hồ sơ và lịch sử race" onPress={onPeople} badge={requests} />
         </View>
         {countdown ? <CountdownBanner countdown={countdown} /> : null}
 

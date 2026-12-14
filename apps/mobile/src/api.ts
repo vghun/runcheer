@@ -143,8 +143,9 @@ export const listSessions = () => authed<{ sessions: SessionSummary[] }>('/sessi
 /** A finished run and everything recorded in it; its links go too. */
 export const deleteSession = (id: string) => authed<{ ok: true }>(`/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
 /** One own run with its progress samples; pace per km is worked out on the phone by geo-core (ESTIMATED). */
-export const getRunResult = (id: string) =>
-  authed<{
+export const getRunResult = (id: string) => authed<RunResultBody>(`/sessions/${encodeURIComponent(id)}/result`, { method: 'GET' });
+
+export interface RunResultBody {
     session: SessionSummary;
     routeName?: string;
     samples: Array<{ time: number; progressMeters: number }>;
@@ -157,7 +158,7 @@ export const getRunResult = (id: string) =>
     metrics?: Array<{ time: number; heartRate?: number; cadence?: number }>;
     /** The planned route of the race an imported run belongs to. */
     raceRoute?: { points: Array<{ lat: number; lon: number }> };
-  }>(`/sessions/${encodeURIComponent(id)}/result`, { method: 'GET' });
+}
 
 /**
  * A finished run read from a watch file on the phone (thinned by geo-core; never the file itself).
@@ -255,7 +256,48 @@ export async function avatarSource(version: number): Promise<{ uri: string; head
   return { uri: `${await readServerUrl()}/me/avatar?v=${version}`, headers: { Authorization: `Bearer ${token}` } };
 }
 
-export const listShareLinks = () => authed<{ links: ShareLink[] }>('/share-links', { method: 'GET' });
+/** Following each other: a person seen by others shows only the display name and photos, never the email. */
+export interface PersonCard {
+  id: string;
+  displayName: string;
+  hasAvatar: boolean;
+}
+export type Relation = 'SELF' | 'NONE' | 'PENDING' | 'ACCEPTED';
+export interface PersonProfile extends PersonCard {
+  hasCover: boolean;
+  coverUpdatedAt?: number;
+  followerCount: number;
+  followingCount: number;
+}
+export interface FollowLists {
+  requests: Array<PersonCard & { at: number }>;
+  followers: Array<PersonCard & { since: number }>;
+  following: Array<PersonCard & { status: 'PENDING' | 'ACCEPTED'; at: number }>;
+}
+/** The own profile code and its link (`WEB_BASE_URL/u/<code>`); renewing makes the old one stop working. */
+export const myProfileCode = () => authed<{ code: string; url: string }>('/me/profile-code', { method: 'GET' });
+export const renewProfileCode = () => authed<{ code: string; url: string }>('/me/profile-code', { method: 'POST' });
+export const previewPerson = (code: string) => authed<{ person: PersonCard; relation: Relation }>(`/people/code/${enc(code)}`, { method: 'GET' });
+export const requestFollow = (code: string) => authed<{ person: PersonCard; relation: Relation }>('/follows', { method: 'POST', json: { code } });
+export const listFollows = () => authed<FollowLists>('/follows', { method: 'GET' });
+/** Cancel a request or stop following. */
+export const unfollow = (userId: string) => authed<{ ok: true }>(`/follows/${enc(userId)}`, { method: 'DELETE' });
+export const acceptFollower = (userId: string) => authed<{ follower: PersonCard }>(`/follows/requests/${enc(userId)}/accept`, { method: 'POST' });
+/** Decline a request or remove a follower: they lose access at once. */
+export const removeFollower = (userId: string) => authed<{ ok: true }>(`/follows/followers/${enc(userId)}`, { method: 'DELETE' });
+/** Only for oneself or an accepted follower; anyone else gets 404. Finished runs only, newest first. */
+export const getPerson = (id: string) => authed<{ person: PersonProfile; sessions: SessionSummary[] }>(`/people/${enc(id)}`, { method: 'GET' });
+/** Same as the own result, without heart rate and cadence (the server never sends them to followers). */
+export const getPersonRun = (id: string, sessionId: string) =>
+  authed<RunResultBody>(`/people/${enc(id)}/sessions/${enc(sessionId)}/result`, { method: 'GET' });
+/** Where `<Image>` loads another person's avatar or cover from (private, with the sign-in header). */
+export async function personImageSource(id: string, kind: 'avatar' | 'cover', version: number): Promise<{ uri: string; headers: Record<string, string> } | undefined> {
+  const token = await readToken();
+  if (!token) return undefined;
+  return { uri: `${await readServerUrl()}/people/${enc(id)}/${kind}?v=${version}`, headers: { Authorization: `Bearer ${token}` } };
+}
+
+export const listShareLinks =() => authed<{ links: ShareLink[] }>('/share-links', { method: 'GET' });
 /** `url` comes back only now: the server keeps just a hash, so it can never show it again. */
 export const createShareLink = (scope: ShareScope) => authed<{ link: ShareLink; url: string }>('/share-links', { method: 'POST', json: { scope } });
 export const revokeShareLink = (id: string) => authed<{ link: ShareLink }>(`/share-links/${id}/revoke`, { method: 'POST', json: {} });
