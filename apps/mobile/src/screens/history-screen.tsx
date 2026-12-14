@@ -4,6 +4,7 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'rea
 import { ApiError, deleteRace, deleteSession, getRunResult, listRaces, listSessions, type RaceSummary, type SessionSummary } from '../api';
 import { loadRaces } from '../races';
 import { Route3DView } from '../route-3d-view';
+import { RecordsCard, RunRecords } from '../records';
 import { ShareImageModal, shareInputOf } from '../share-image-view';
 import { analyzeRun, clock, day, fileTagText, hm, km, pace, PaceChart, PaceTable, type RunResultData, type RunView } from '../run-view';
 import { clearAuth } from '../storage';
@@ -116,6 +117,7 @@ export function HistoryScreen({ onBack, onSignedOut }: { onBack: () => void; onS
     return (
       <RunResult
         row={open}
+        all={rows ?? []}
         busy={busy}
         onBack={() => setOpen(undefined)}
         onDelete={() => remove({ kind: 'run', session: open.result.session, title: titleOf(open.result) }, () => setOpen(undefined))}
@@ -134,6 +136,7 @@ export function HistoryScreen({ onBack, onSignedOut }: { onBack: () => void; onS
       {rows && rows.length === 0 ? (
         <Text style={[s.p, { padding: 18, borderRadius: 20, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.line }]}>Chưa có buổi chạy nào kết thúc. Kết quả sẽ hiện ở đây sau mỗi race, hoặc thêm buổi đã chạy bằng đồng hồ từ file.</Text>
       ) : null}
+      {rows && rows.length > 0 ? <RecordsCard rows={rows} onOpen={setOpen} /> : null}
       {rows?.map((row) => <RunCard key={row.result.session.id} row={row} onPress={() => setOpen(row)} />)}
       <Text style={{ fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.mut }}>
         ESTIMATED: cự ly đo dọc tuyến GPX từ vị trí GPS đã khớp tuyến, không phải quãng GPS thô; có thể khác số trên đồng hồ. FILE: số đọc từ file đồng hồ bạn đã thêm.
@@ -195,7 +198,7 @@ export function Num({ value, unit }: { value: string; unit?: string }) {
  * One run: totals, the map, a column chart (taller = faster), and the table of each km.
  * Without `onDelete` it is someone else's run seen by a follower: read only.
  */
-export function RunResult({ row, onBack, onDelete, busy = false, owner }: { row: Row; onBack: () => void; onDelete?: () => void; busy?: boolean; owner?: string }) {
+export function RunResult({ row, onBack, onDelete, busy = false, owner, all }: { row: Row; onBack: () => void; onDelete?: () => void; busy?: boolean; owner?: string; all?: Row[] }) {
   const { result, view } = row;
   const summary = view.summary;
   const planned = result.raceRoute && result.raceRoute.points.length >= 2 ? result.raceRoute.points : undefined;
@@ -234,6 +237,7 @@ export function RunResult({ row, onBack, onDelete, busy = false, owner }: { row:
           <Tag view={view} onDark />
         </View>
       </View>
+      {!owner && all && result.session.status === 'ENDED' ? <RunRecords row={row} all={all} /> : null}
       {shareInput ? (
         <>
           <Button title="Ảnh chia sẻ" tone="ink" onPress={() => setSharing(true)} />

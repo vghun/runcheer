@@ -415,3 +415,18 @@ async function post(url: string, json: unknown, method = 'POST', notFoundIsRejec
   // 5xx, 429...: the server may recover, keep the data and retry.
   return { kind: 'OFFLINE', message: 'Máy chủ đang bận. Dữ liệu vẫn lưu trên máy và sẽ gửi lại.' };
 }
+
+// Certificates (owner's decision 14/12/2026): issued for a record, a race or a run; the link opens on the web.
+export type CertificateKind = 'PR' | 'RACE' | 'RUN';
+export interface CertificateItem {
+  id: string;
+  sessionId: string;
+  kind: CertificateKind;
+  effortKey?: string;
+  withSignatures: boolean;
+  createdAt: number;
+  revoked: boolean;
+}
+/** The link is returned only now: the server keeps its hash. */
+export const createCertificate = (sessionId: string, body: { kind: CertificateKind; effortKey?: string; withSignatures: boolean; route?: { from: number; to: number } }) =>
+  authed<{ certificate: CertificateItem; url: string }>(`/sessions/${encodeURIComponent(sessionId)}/certificates`, { method: 'POST', json: body });
