@@ -32,7 +32,7 @@ function Figure({ label, value, unit }: { label: string; value: string; unit: st
   return (
     <View style={{ flex: 1, gap: 4 }}>
       <Text style={{ color: colors.blkmut, fontFamily: fonts.medium, fontSize: 11, letterSpacing: 1.1 }}>{label}</Text>
-      <Text style={{ color: colors.onblk, fontFamily: fonts.display, fontSize: 30, lineHeight: 32, letterSpacing: -1.2 }}>
+      <Text style={{ color: colors.onblk, fontFamily: fonts.display, fontSize: 30, lineHeight: 35, letterSpacing: -0.6 }}>
         {value}
         <Text style={{ fontFamily: fonts.body, fontSize: 12, color: colors.blkmut, letterSpacing: 0 }}> {unit}</Text>
       </Text>
@@ -48,7 +48,7 @@ function Timeline({ steps }: { steps: Step[] }) {
     <View>
       {steps.map((t, i) => (
         <View key={t.title} style={{ flexDirection: 'row', gap: 10, minHeight: 56 }}>
-          <Text style={{ width: 58, fontFamily: fonts.display, fontSize: 17, letterSpacing: -0.4, color: colors.ink, paddingTop: 1 }}>{t.at}</Text>
+          <Text style={{ width: 58, fontFamily: fonts.display, fontSize: 17, letterSpacing: -0.2, color: colors.ink, paddingTop: 1 }}>{t.at}</Text>
           <View style={{ width: 18, alignItems: 'center' }}>
             <View style={{ width: 13, height: 13, borderRadius: 7, marginTop: 4, backgroundColor: t.dot, borderWidth: 3, borderColor: colors.bg }} />
             {i < steps.length - 1 ? <View style={{ flex: 1, width: 1.5, backgroundColor: colors.line, marginTop: 3 }} /> : null}
@@ -242,7 +242,7 @@ export function RaceDetailScreen({ raceId, onBack, onShare, onSignedOut }: { rac
           {race && route ? (
             <>
               <View style={{ gap: 8 }}>
-                <Text style={{ fontFamily: fonts.display, fontSize: 34, lineHeight: 36, letterSpacing: -1.5, color: colors.ink }} accessibilityRole="header">{race.name}</Text>
+                <Text style={{ fontFamily: fonts.display, fontSize: 34, lineHeight: 40, letterSpacing: -0.75, color: colors.ink }} accessibilityRole="header">{race.name}</Text>
                 <Text style={{ fontFamily: fonts.body, fontSize: 14.5, color: colors.mut }}>Xuất phát {formatTime(pickFromMs(race.scheduledStartAt))} · {formatDay(pickFromMs(race.scheduledStartAt).day, now)}</Text>
               </View>
 
@@ -294,7 +294,7 @@ export function RaceDetailScreen({ raceId, onBack, onShare, onSignedOut }: { rac
                 {race.checkpoints.length === 0 ? <Text style={[s.p, { fontSize: 14 }]}>Tuyến này chưa có checkpoint.</Text> : null}
                 {race.checkpoints.map((c) => (
                   <View key={c.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, paddingHorizontal: 4, borderBottomWidth: 1, borderBottomColor: colors.line }}>
-                    <Text style={{ width: 56, fontFamily: fonts.display, fontSize: 19, letterSpacing: -0.4, color: colors.ink }}>{km(c.distanceMeters)}</Text>
+                    <Text style={{ width: 56, fontFamily: fonts.display, fontSize: 19, letterSpacing: -0.2, color: colors.ink }}>{km(c.distanceMeters)}</Text>
                     <View style={{ flex: 1, gap: 2 }}>
                       <Text style={{ fontFamily: fonts.semi, fontSize: 14.5, color: colors.ink }}>{c.name}</Text>
                       <Text style={{ fontFamily: fonts.body, fontSize: 12, color: colors.mut }}>{CHECKPOINT_TYPE_LABELS[c.type]}</Text>

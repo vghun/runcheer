@@ -219,7 +219,7 @@ function Preview({
 
       <View style={{ backgroundColor: colors.blk, borderRadius: 24, padding: 18, gap: 4 }}>
         <Text style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.blkmut }}>{day(payload.startedAt)} · bắt đầu {hm(payload.startedAt)}</Text>
-        <Text style={{ fontFamily: fonts.displayBold, fontSize: 44, letterSpacing: -1.5, color: colors.onblk }}>
+        <Text style={{ fontFamily: fonts.displayBold, fontSize: 44, letterSpacing: -0.75, color: colors.onblk }}>
           {km(o.distanceMeters)}
           <Text style={{ fontFamily: fonts.body, fontSize: 15, color: colors.blkmut }}> km</Text>
         </Text>

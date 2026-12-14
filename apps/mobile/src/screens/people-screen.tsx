@@ -346,7 +346,7 @@ export function PersonScreen({ personId, onBack, onSignedOut }: { personId: stri
             <View style={{ position: 'absolute', left: 18, right: 18, bottom: 34, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
               <PersonAvatar person={person} size={58} ring />
               <View style={{ flex: 1, gap: 2 }}>
-                <Text style={{ fontFamily: fonts.displayBold, fontSize: 28, letterSpacing: -0.9, color: '#ffffff' }} numberOfLines={1} accessibilityRole="header">{person.displayName}</Text>
+                <Text style={{ fontFamily: fonts.displayBold, fontSize: 28, letterSpacing: -0.45, color: '#ffffff' }} numberOfLines={1} accessibilityRole="header">{person.displayName}</Text>
                 <Text style={{ fontFamily: fonts.body, fontSize: 13.5, color: 'rgba(255,255,255,0.82)' }}>
                   {person.followerCount} người theo dõi · theo dõi {person.followingCount}
                 </Text>

@@ -122,7 +122,7 @@ export function StepTitle({ n, title }: { n: number; title: string }) {
 export function SectionTitle({ children, count, style }: { children: ReactNode; count?: number; style?: StyleProp<ViewStyle> }) {
   return (
     <View style={[{ flexDirection: 'row', alignItems: 'baseline', gap: 6, marginBottom: 10 }, style]}>
-      <Text style={{ fontFamily: fonts.display, fontSize: 20, letterSpacing: -0.6, color: colors.ink }}>{children}</Text>
+      <Text style={{ fontFamily: fonts.display, fontSize: 20, letterSpacing: -0.3, color: colors.ink }}>{children}</Text>
       {count !== undefined ? <Text style={{ fontFamily: fonts.body, fontSize: 20, color: colors.mut }}>{count}</Text> : null}
     </View>
   );
@@ -193,7 +193,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
         <Animated.View style={{ maxHeight: '86%', backgroundColor: colors.bg, borderTopLeftRadius: 32, borderTopRightRadius: 32, transform: [{ translateY: y }] }}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: 40, gap: 14 }}>
             <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 5, backgroundColor: colors.line, marginBottom: 4 }} />
-            {title ? <Text style={{ fontFamily: fonts.display, fontSize: 24, letterSpacing: -0.8, color: colors.ink }}>{title}</Text> : null}
+            {title ? <Text style={{ fontFamily: fonts.display, fontSize: 24, letterSpacing: -0.4, color: colors.ink }}>{title}</Text> : null}
             {children}
           </ScrollView>
         </Animated.View>

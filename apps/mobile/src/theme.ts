@@ -27,11 +27,13 @@ export const colors = {
 /**
  * Font family names as registered by useFonts in App.tsx. Each weight is its own family:
  * never combine these with fontWeight (iOS would fall back to the system font).
- * Bricolage Grotesque: headlines and big numbers. Be Vietnam Pro: text, labels, buttons. Both have Vietnamese glyphs.
+ * Be Vietnam Pro everywhere, headlines included (owner's call 14/12/2026: same face as the menu); Bricolage Grotesque only for the RunCheer wordmark.
  */
 export const fonts = {
-  display: 'BricolageGrotesque_600SemiBold',
-  displayBold: 'BricolageGrotesque_700Bold',
+  display: 'BeVietnamPro_600SemiBold',
+  displayBold: 'BeVietnamPro_700Bold',
+  /** Only the RunCheer wordmark. */
+  brand: 'BricolageGrotesque_700Bold',
   body: 'BeVietnamPro_400Regular',
   medium: 'BeVietnamPro_500Medium',
   semi: 'BeVietnamPro_600SemiBold',
@@ -39,7 +41,7 @@ export const fonts = {
 };
 
 export const s = StyleSheet.create({
-  h1: { color: colors.ink, fontFamily: fonts.display, fontSize: 40, lineHeight: 42, letterSpacing: -1.6, marginBottom: 8 },
+  h1: { color: colors.ink, fontFamily: fonts.display, fontSize: 40, lineHeight: 46, letterSpacing: -0.8, marginBottom: 8 },
   p: { color: colors.mut, fontFamily: fonts.body, fontSize: 15, lineHeight: 23 },
   label: { color: colors.mut, fontFamily: fonts.medium, fontSize: 13, marginTop: 14, marginBottom: 7 },
   input: { height: 54, backgroundColor: colors.sf, color: colors.ink, fontFamily: fonts.body, borderRadius: 16, borderWidth: 1.5, borderColor: colors.line, paddingHorizontal: 16, fontSize: 16 },

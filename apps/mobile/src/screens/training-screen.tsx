@@ -144,7 +144,7 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
       <View key={day} style={{ padding: 12, gap: 8, borderRadius: 20, backgroundColor: colors.sf, borderWidth: day === now ? 2 : 1, borderColor: day === now ? colors.ink : colors.line }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Text style={{ fontFamily: fonts.semi, fontSize: 12, letterSpacing: 1, color: colors.mut }}>{weekdayShort(day)}</Text>
-          <Text style={{ fontFamily: fonts.display, fontSize: 20, letterSpacing: -0.6, color: day < now ? colors.mut : colors.ink }}>{shortDate(day)}</Text>
+          <Text style={{ fontFamily: fonts.display, fontSize: 20, letterSpacing: -0.3, color: day < now ? colors.mut : colors.ink }}>{shortDate(day)}</Text>
           {day === now ? (
             <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99, backgroundColor: colors.ac }}>
               <Text style={{ fontFamily: fonts.semi, fontSize: 11, color: colors.acInk }}>Hôm nay</Text>
@@ -214,7 +214,7 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
           <RoundButton label={view === 'week' ? 'Tuần trước' : 'Tháng trước'} tone="sf" size={42} onPress={() => move(-1)}>
             <Chevron dir="left" />
           </RoundButton>
-          <Text style={{ flex: 1, textAlign: 'center', fontFamily: fonts.display, fontSize: 18, letterSpacing: -0.4, color: colors.ink }}>{label}</Text>
+          <Text style={{ flex: 1, textAlign: 'center', fontFamily: fonts.display, fontSize: 18, letterSpacing: -0.2, color: colors.ink }}>{label}</Text>
           <RoundButton label={view === 'week' ? 'Tuần sau' : 'Tháng sau'} tone="sf" size={42} onPress={() => move(1)}>
             <Chevron />
           </RoundButton>

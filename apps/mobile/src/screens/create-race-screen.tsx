@@ -58,7 +58,7 @@ export function CreateRaceScreen({ onBack, onCreated, onSignedOut }: { onBack: (
         <View style={{ gap: 14 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <BackButton onPress={onBack} />
-            <Text style={{ fontFamily: fonts.display, fontSize: 30, letterSpacing: -1.2, color: colors.ink }} accessibilityRole="header">Tạo race</Text>
+            <Text style={{ fontFamily: fonts.display, fontSize: 30, letterSpacing: -0.6, color: colors.ink }} accessibilityRole="header">Tạo race</Text>
           </View>
           <Text style={[s.p, { fontSize: 14.5, lineHeight: 22, paddingHorizontal: 2 }]}>Chọn file GPX của tuyến và giờ xuất phát. Ngày race, mở app ở vạch xuất phát và bấm "Sẵn sàng".</Text>
         </View>
@@ -89,7 +89,7 @@ export function CreateRaceScreen({ onBack, onCreated, onSignedOut }: { onBack: (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 10, paddingRight: 10, paddingLeft: 18, borderRadius: 24, backgroundColor: colors.blk, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 20, shadowOffset: { width: 0, height: 14 } }}>
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={{ fontFamily: fonts.medium, fontSize: 11, letterSpacing: 0.9, color: colors.blkmut }}>XUẤT PHÁT</Text>
-            <Text style={{ fontFamily: fonts.display, fontSize: 24, lineHeight: 26, letterSpacing: -0.7, color: colors.onblk }}>{formatTime(start)}</Text>
+            <Text style={{ fontFamily: fonts.display, fontSize: 24, lineHeight: 28, letterSpacing: -0.35, color: colors.onblk }}>{formatTime(start)}</Text>
             <Text style={{ fontFamily: fonts.body, fontSize: 12, color: colors.blkmut }} numberOfLines={1}>{formatDay(start.day, now)}</Text>
           </View>
           <Button title="Tạo race" height={54} busy={busy} disabled={picked.kind !== 'ready' || !name.trim() || problem !== undefined} onPress={() => void create()} style={{ paddingHorizontal: 22 }} />

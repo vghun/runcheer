@@ -225,13 +225,13 @@ export function RunScreen({ onClosed, onShare, onSignedOut }: { onClosed: () => 
 
           <Pulse>
             <View style={{ width: 86, height: 86, borderRadius: 43, backgroundColor: colors.ac, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel={toStart !== undefined ? `Cách vạch ${Math.round(toStart)} mét` : 'Chưa có tín hiệu GPS'}>
-              <Text style={{ fontFamily: fonts.displayBold, fontSize: 24, lineHeight: 26, letterSpacing: -0.7, color: colors.acInk }}>{toStart !== undefined ? `${Math.round(toStart)} m` : '—'}</Text>
+              <Text style={{ fontFamily: fonts.displayBold, fontSize: 24, lineHeight: 28, letterSpacing: -0.35, color: colors.acInk }}>{toStart !== undefined ? `${Math.round(toStart)} m` : '—'}</Text>
               <Text style={{ fontFamily: fonts.semi, fontSize: 9.5, color: colors.acInk }}>tới vạch · GPS</Text>
             </View>
           </Pulse>
 
           <View style={{ alignItems: 'center', gap: 6 }}>
-            <Text style={{ fontFamily: fonts.display, fontSize: 40, lineHeight: 42, letterSpacing: -1.8, color: colors.onblk }} accessibilityRole="header">Chờ xuất phát</Text>
+            <Text style={{ fontFamily: fonts.display, fontSize: 40, lineHeight: 46, letterSpacing: -0.9, color: colors.onblk }} accessibilityRole="header">Chờ xuất phát</Text>
             <Text style={{ fontFamily: fonts.body, fontSize: 14.5, color: colors.blkmut, textAlign: 'center' }}>{info.raceName ?? 'Race'} · dự kiến {hhmm(info.race.scheduledStartAt)}</Text>
           </View>
           <Text style={{ fontFamily: fonts.body, fontSize: 14, lineHeight: 21, color: 'rgba(255,255,255,0.86)', textAlign: 'center', paddingHorizontal: 6 }}>
@@ -323,7 +323,7 @@ export function RunScreen({ onClosed, onShare, onSignedOut }: { onClosed: () => 
               {stopped ? <Dot color={stateColor} /> : <Blink color={stateColor} />}
               <Text style={{ fontFamily: fonts.semi, fontSize: 11, letterSpacing: 1.5, color: stateColor }}>{stateText}</Text>
             </View>
-            <Text style={{ fontFamily: fonts.display, fontSize: 26, lineHeight: 28, letterSpacing: -1, color: colors.ink }} numberOfLines={1} accessibilityRole="header">{info.raceName ?? info.route.name ?? 'Buổi chạy'}</Text>
+            <Text style={{ fontFamily: fonts.display, fontSize: 26, lineHeight: 30, letterSpacing: -0.5, color: colors.ink }} numberOfLines={1} accessibilityRole="header">{info.raceName ?? info.route.name ?? 'Buổi chạy'}</Text>
             <Text style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.mut }}>
               Bắt đầu {hhmm(startedAt)}
               {state.startedBy === 'AUTO_GPS' ? ' (tự động, theo GPS)' : ''}
@@ -342,7 +342,7 @@ export function RunScreen({ onClosed, onShare, onSignedOut }: { onClosed: () => 
             <SourceTag label="ESTIMATED" onDark />
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
-            <Text style={{ fontFamily: fonts.display, fontSize: 76, lineHeight: 78, letterSpacing: -4, color: colors.onblk, fontVariant: ['tabular-nums'] }}>{progress.status === 'MATCHED' ? km(progress.matchedMeters) : '—'}</Text>
+            <Text style={{ fontFamily: fonts.display, fontSize: 76, lineHeight: 88, letterSpacing: -2, color: colors.onblk, fontVariant: ['tabular-nums'] }}>{progress.status === 'MATCHED' ? km(progress.matchedMeters) : '—'}</Text>
             <Text style={{ fontFamily: fonts.body, fontSize: 18, color: colors.blkmut }}>/ {km(total)} km</Text>
           </View>
           <Text style={{ fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: 'rgba(255,255,255,0.86)' }}>{text.headline}</Text>

@@ -212,7 +212,7 @@ export function MyGroups({ onFail, onChanged }: { onFail: (e: unknown, fallback:
 
   return (
     <View style={{ gap: 10, padding: 16, borderRadius: 22, backgroundColor: colors.sf, borderWidth: 1, borderColor: colors.line }}>
-      <Text style={{ fontFamily: fonts.display, fontSize: 20, letterSpacing: -0.5, color: colors.ink }}>Nhóm bạn tham gia</Text>
+      <Text style={{ fontFamily: fonts.display, fontSize: 20, letterSpacing: -0.25, color: colors.ink }}>Nhóm bạn tham gia</Text>
       {groups?.length === 0 ? <Text style={{ fontFamily: fonts.body, fontSize: 13.5, color: colors.mut }}>Bạn chưa tham gia nhóm nào.</Text> : null}
       {groups?.map((g) => (
         <View key={g.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 14, backgroundColor: colors.bg }}>

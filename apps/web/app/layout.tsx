@@ -12,7 +12,7 @@ export const metadata = {
 export const viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#F2F1EC' };
 
 // Free Google fonts, self-hosted by Next at build time, both with Vietnamese glyphs.
-// Bricolage Grotesque: headlines and big numbers (variable, optical size follows the font size).
+// Bricolage Grotesque: only the RunCheer wordmark (--f-brand). Headlines and numbers use Be Vietnam Pro, like the menu.
 // Be Vietnam Pro: text, labels and buttons.
 const display = Bricolage_Grotesque({ subsets: ['latin', 'vietnamese'], axes: ['opsz'], variable: '--font-display', display: 'swap' });
 const body = Be_Vietnam_Pro({ subsets: ['latin', 'vietnamese'], weight: ['300', '400', '500', '600', '700'], variable: '--font-body', display: 'swap' });

@@ -86,7 +86,7 @@ export function MessagesPanel({ messages, onToggleMute }: { messages: RunMessage
 
       {latest ? (
         <View style={{ borderRadius: 24, backgroundColor: colors.ac, paddingHorizontal: 18, paddingVertical: 16, gap: 8 }}>
-          {latest.text ? <Text style={{ fontFamily: fonts.display, fontSize: 22, lineHeight: 27, letterSpacing: -0.6, color: colors.acInk }}>{latest.text}</Text> : null}
+          {latest.text ? <Text style={{ fontFamily: fonts.display, fontSize: 22, lineHeight: 27, letterSpacing: -0.3, color: colors.acInk }}>{latest.text}</Text> : null}
           <VoiceButton item={latest} onLime />
           <Meta item={latest} onLime />
         </View>

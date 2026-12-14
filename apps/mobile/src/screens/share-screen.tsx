@@ -136,7 +136,7 @@ export function ShareScreen({ onBack, onSignedOut, raceId: fromRace }: { onBack:
 
       <View style={{ paddingHorizontal: 18, marginTop: -40, gap: 22 }}>
         <View style={{ gap: 10 }}>
-          <Text style={{ fontFamily: fonts.display, fontSize: 36, lineHeight: 37, letterSpacing: -1.6, color: colors.ink }} accessibilityRole="header">
+          <Text style={{ fontFamily: fonts.display, fontSize: 36, lineHeight: 42, letterSpacing: -0.8, color: colors.ink }} accessibilityRole="header">
             Chia sẻ cho{'\n'}người thân
           </Text>
           <Text style={[s.p, { fontSize: 14.5, lineHeight: 22 }]}>Người thân mở liên kết là xem được vị trí của bạn, không cần đăng nhập. Chỉ gửi cho người bạn tin; thu hồi được bất cứ lúc nào.</Text>
@@ -145,7 +145,7 @@ export function ShareScreen({ onBack, onSignedOut, raceId: fromRace }: { onBack:
         {fresh ? (
           <View style={{ borderRadius: 24, padding: 18, gap: 12, backgroundColor: colors.ac }}>
             <Text style={{ fontFamily: fonts.semi, fontSize: 10.5, letterSpacing: 1.4, color: colors.acInk, opacity: 0.75 }}>LIÊN KẾT MỚI · {scopeText(fresh.scope, raceName).toUpperCase()}</Text>
-            <Text selectable style={{ fontFamily: fonts.display, fontSize: 19, lineHeight: 23, letterSpacing: -0.4, color: colors.acInk }}>{fresh.url}</Text>
+            <Text selectable style={{ fontFamily: fonts.display, fontSize: 19, lineHeight: 23, letterSpacing: -0.2, color: colors.acInk }}>{fresh.url}</Text>
             <Button title="Gửi liên kết" tone="inkOnAccent" height={48} onPress={() => void send(fresh.url)} />
             <Text style={{ fontFamily: fonts.body, fontSize: 12, lineHeight: 17, color: colors.acInk, opacity: 0.8 }}>Chỉ hiện một lần. Mất thì bấm "Tạo lại" ở dưới. Giữ ngón tay lên địa chỉ để sao chép.</Text>
           </View>

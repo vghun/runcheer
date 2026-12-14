@@ -93,7 +93,7 @@ export function TrainingTodayScreen({ onBack, onCalendar, onCoach, onSignedOut }
 
         {focus && focus.today.length === 0 ? (
           <View style={{ gap: 10, padding: 22, borderRadius: 28, backgroundColor: colors.sf, borderWidth: 1, borderColor: colors.line }}>
-            <Text style={{ fontFamily: fonts.display, fontSize: 36, lineHeight: 38, letterSpacing: -1.4, color: colors.ink }}>Hôm nay không có bài tập</Text>
+            <Text style={{ fontFamily: fonts.display, fontSize: 36, lineHeight: 42, letterSpacing: -0.7, color: colors.ink }}>Hôm nay không có bài tập</Text>
             <Text style={s.p}>Bạn có thể tự thêm bài hoặc dán cả giáo án trong lịch, hoặc nhập mã mời của HLV để nhận giáo án.</Text>
           </View>
         ) : null}
@@ -106,7 +106,7 @@ export function TrainingTodayScreen({ onBack, onCalendar, onCoach, onSignedOut }
               <View style={{ gap: 2 }}>
                 <Text style={{ fontFamily: fonts.medium, fontSize: 17, color: colors.blkmut }}>{i === 0 ? 'Bài tập hôm nay của bạn là' : 'Thêm một bài hôm nay'}</Text>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <Text style={{ flexShrink: 1, fontFamily: fonts.display, fontSize: 52, lineHeight: 56, letterSpacing: -2.4, color: colors.onblk }}>{titleOf(item)}</Text>
+                  <Text style={{ flexShrink: 1, fontFamily: fonts.display, fontSize: 52, lineHeight: 60, letterSpacing: -1.2, color: colors.onblk }}>{titleOf(item)}</Text>
                   <View style={{ width: 16, height: 16, borderRadius: 5, backgroundColor: c.color, marginTop: 8 }} />
                 </View>
               </View>

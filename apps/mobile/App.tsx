@@ -3,7 +3,6 @@ import { BeVietnamPro_400Regular } from '@expo-google-fonts/be-vietnam-pro/400Re
 import { BeVietnamPro_500Medium } from '@expo-google-fonts/be-vietnam-pro/500Medium';
 import { BeVietnamPro_600SemiBold } from '@expo-google-fonts/be-vietnam-pro/600SemiBold';
 import { BeVietnamPro_700Bold } from '@expo-google-fonts/be-vietnam-pro/700Bold';
-import { BricolageGrotesque_600SemiBold } from '@expo-google-fonts/bricolage-grotesque/600SemiBold';
 import { BricolageGrotesque_700Bold } from '@expo-google-fonts/bricolage-grotesque/700Bold';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
@@ -50,7 +49,6 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>({ name: 'boot' });
   // Fonts are bundled with the app (no network); if loading fails the system font is used instead.
   const [fontsLoaded, fontError] = useFonts({
-    BricolageGrotesque_600SemiBold,
     BricolageGrotesque_700Bold,
     BeVietnamPro_400Regular,
     BeVietnamPro_500Medium,

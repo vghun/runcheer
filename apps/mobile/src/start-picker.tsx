@@ -47,7 +47,7 @@ function Stepper({ unit, label, value, onMinus, onPlus }: { unit: string; label:
     <View style={[box, { flex: 1, justifyContent: 'space-between', padding: 8 }]}>
       <StepButton text="−" size={40} onPress={onMinus} label={`Giảm ${label}`} />
       <View style={{ alignItems: 'center' }}>
-        <Text style={{ fontFamily: fonts.display, fontSize: 34, lineHeight: 38, letterSpacing: -1, color: colors.ink }}>{value}</Text>
+        <Text style={{ fontFamily: fonts.display, fontSize: 34, lineHeight: 40, letterSpacing: -0.5, color: colors.ink }}>{value}</Text>
         <Text style={{ fontFamily: fonts.body, fontSize: 10.5, color: colors.mut }}>{unit}</Text>
       </View>
       <StepButton text="+" size={40} onPress={onPlus} label={`Tăng ${label}`} />

@@ -53,7 +53,7 @@ function NextRace({ race, meters, now, busy, onReady, onOpen }: { race: RaceSumm
         </View>
         <View style={{ gap: 14 }}>
           <Pressable onPress={onOpen} accessibilityRole="button" accessibilityHint="Xem chi tiết và tuyến 3D">
-            <Text style={{ fontFamily: fonts.display, fontSize: 32, lineHeight: 34, letterSpacing: -1.3, color: '#ffffff' }} numberOfLines={3}>{race.name}</Text>
+            <Text style={{ fontFamily: fonts.display, fontSize: 32, lineHeight: 37, letterSpacing: -0.65, color: '#ffffff' }} numberOfLines={3}>{race.name}</Text>
             <Text style={{ fontFamily: fonts.body, fontSize: 14, color: 'rgba(255,255,255,0.8)', marginTop: 6 }}>
               {clock(race.scheduledStartAt)} · {new Date(race.scheduledStartAt).toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit' })}
               {meters !== undefined ? ` · ${km(meters)} km` : ''}
@@ -167,7 +167,7 @@ function Races({ onArmed, onCreate, onOpen, onSignedOut, onFree, onLoaded }: { o
 
       <View style={{ gap: 10 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 2 }}>
-          <Text style={{ flex: 1, fontFamily: fonts.display, fontSize: 20, letterSpacing: -0.6, color: colors.ink }}>
+          <Text style={{ flex: 1, fontFamily: fonts.display, fontSize: 20, letterSpacing: -0.3, color: colors.ink }}>
             Sắp tới {races ? <Text style={{ fontFamily: fonts.body, color: colors.mut }}>{races.length}</Text> : null}
           </Text>
           <RoundButton
@@ -199,7 +199,7 @@ function Races({ onArmed, onCreate, onOpen, onSignedOut, onFree, onLoaded }: { o
               return (
                 <Pressable key={r.id} onPress={() => onOpen(r.id)} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14, paddingLeft: 16, paddingRight: 14, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: colors.line, backgroundColor: pressed ? '#f6f6f3' : 'transparent' })}>
                   <View style={{ width: 46, alignItems: 'center' }}>
-                    <Text style={{ fontFamily: fonts.display, fontSize: 24, lineHeight: 26, letterSpacing: -0.7, color: colors.ink }}>{two(d.getDate())}</Text>
+                    <Text style={{ fontFamily: fonts.display, fontSize: 24, lineHeight: 28, letterSpacing: -0.35, color: colors.ink }}>{two(d.getDate())}</Text>
                     <Text style={{ fontFamily: fonts.semi, fontSize: 10, letterSpacing: 1, color: colors.mut }}>TH{d.getMonth() + 1}</Text>
                   </View>
                   <View style={{ flex: 1, gap: 3 }}>
@@ -244,7 +244,7 @@ function CountdownBanner({ countdown }: { countdown: RaceCountdown }) {
     <View accessibilityRole="text" style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 18, backgroundColor: today ? colors.ac : colors.blk }}>
       {today ? null : (
         <View style={{ alignItems: 'center', minWidth: 44 }}>
-          <Text style={{ fontFamily: fonts.display, fontSize: 28, lineHeight: 30, letterSpacing: -1, color: colors.ac }}>{countdown.days}</Text>
+          <Text style={{ fontFamily: fonts.display, fontSize: 28, lineHeight: 33, letterSpacing: -0.5, color: colors.ac }}>{countdown.days}</Text>
           <Text style={{ fontFamily: fonts.semi, fontSize: 10, letterSpacing: 1, color: colors.blkmut }}>NGÀY</Text>
         </View>
       )}
@@ -392,7 +392,7 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
             <View style={{ borderRadius: 30, borderWidth: 2.5, borderColor: 'rgba(255,255,255,0.92)' }}>{avatar(54)}</View>
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={{ fontFamily: fonts.body, fontSize: 13.5, color: 'rgba(255,255,255,0.82)' }}>Xin chào,</Text>
-              <Text style={{ fontFamily: fonts.displayBold, fontSize: 28, letterSpacing: -0.9, color: '#ffffff' }} numberOfLines={1}>{displayName}</Text>
+              <Text style={{ fontFamily: fonts.displayBold, fontSize: 28, letterSpacing: -0.45, color: '#ffffff' }} numberOfLines={1}>{displayName}</Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }} accessibilityLabel={TAGLINE}>
                 <BrandMark onDark />
                 <Text style={{ fontFamily: fonts.semi, fontSize: 12.5, letterSpacing: 0.2, color: colors.ac }}>{TAGLINE}</Text>

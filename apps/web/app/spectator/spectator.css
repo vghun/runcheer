@@ -6,7 +6,7 @@
 /* ---- Nav: sticky, blurred, wordmark + tabs + account ---- */
 .sp-nav { position: sticky; top: 0; z-index: 30; background: color-mix(in oklab, var(--bg) 82%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); border-bottom: 1px solid var(--line); padding-top: env(safe-area-inset-top); }
 .sp-nav-in { max-width: var(--max); margin: 0 auto; padding: 0 var(--pad); display: flex; align-items: center; gap: 8px 24px; flex-wrap: wrap; min-height: 68px; }
-.sp-brand { font-family: var(--f-display); font-weight: 700; font-size: 21px; line-height: 1; letter-spacing: -.045em; color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.sp-brand { font-family: var(--f-brand); font-weight: 700; font-size: 21px; line-height: 1; letter-spacing: -.045em; color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; gap: 8px; flex: none; }
 .sp-brand:hover { color: var(--ink); text-decoration: none; }
 .sp-links { display: flex; gap: 4px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .sp-links::-webkit-scrollbar { display: none; }
@@ -36,7 +36,7 @@
 .sp-hero { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 20px 32px; align-items: end; padding-top: clamp(28px, 5vw, 64px); padding-bottom: 28px; }
 .sp-hero-name { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .sp-hero-now { display: flex; flex-direction: column; gap: 12px; padding-bottom: 8px; }
-.sp-display { display: flex; align-items: center; gap: 18px; margin: 0; font-family: var(--f-display); font-weight: 600; font-size: clamp(56px, 11vw, 148px); line-height: .9; letter-spacing: -.06em; overflow-wrap: anywhere; }
+.sp-display { display: flex; align-items: center; gap: 18px; margin: 0; font-family: var(--f-display); font-weight: 600; font-size: clamp(56px, 11vw, 148px); line-height: 1.04; letter-spacing: -.025em; overflow-wrap: anywhere; }
 .sp-live-dot { position: relative; flex: none; align-self: flex-start; width: 22px; height: 22px; margin-top: 14px; border-radius: 50%; background: var(--ac); }
 .sp-live-dot::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--ac); animation: rcPulse 1.8s ease-out infinite; }
 @keyframes rcPulse { 0% { transform: scale(.6); opacity: .8; } 100% { transform: scale(2.8); opacity: 0; } }
@@ -63,7 +63,7 @@
 .sp-figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 24px 20px; }
 .sp-fig { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, .1); }
 .sp-fig .eyebrow { font-size: 12.5px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--blkmut); }
-.sp-fig b { font-family: var(--f-display); font-weight: 500; font-size: clamp(40px, 4.4vw, 60px); line-height: .9; letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
+.sp-fig b { font-family: var(--f-display); font-weight: 500; font-size: clamp(40px, 4.4vw, 60px); line-height: 1.04; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
 .sp-fig em { margin-left: 4px; font-family: var(--f-body); font-style: normal; font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--blkmut); }
 .sp-fig .sp-tag { margin: 0; color: var(--blkmut); }
 .sp-fig-none { font-size: 12px; color: var(--blkmut); }
@@ -73,7 +73,7 @@
 .sp-section { padding-top: 56px; }
 .sp-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 16px; margin-bottom: 16px; }
 .sp-head .eyebrow { margin-bottom: 6px; }
-.sp-h2 { margin: 0; font-family: var(--f-display); font-weight: 600; font-size: clamp(28px, 3.4vw, 44px); line-height: 1; letter-spacing: -.045em; }
+.sp-h2 { margin: 0; font-family: var(--f-display); font-weight: 600; font-size: clamp(28px, 3.4vw, 44px); line-height: 1; letter-spacing: -.02em; }
 .sp-head-aside { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--mut); }
 .sp-legend { margin: 12px 0 0; color: var(--mut); font-size: 12.5px; line-height: 1.6; }
 .sp-legend-inline { white-space: nowrap; }
@@ -88,10 +88,10 @@
 .sp-terrain { display: flex; flex-direction: column; gap: 18px; padding: 24px; border-radius: 26px; background: var(--sf); box-shadow: 0 0 0 1px var(--line) inset; }
 .sp-terrain-top { display: flex; gap: 16px; align-items: flex-start; }
 .sp-terrain-icon { flex: none; display: flex; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 16px; background: var(--ac); color: var(--acInk); }
-.sp-terrain-head { margin: 0; font-family: var(--f-display); font-weight: 600; font-size: 23px; line-height: 1.15; letter-spacing: -.03em; }
+.sp-terrain-head { margin: 0; font-family: var(--f-display); font-weight: 600; font-size: 23px; line-height: 1.15; letter-spacing: -.015em; }
 .sp-terrain-head .sp-tag { color: var(--mut); }
 .sp-terrain-sub { margin: 6px 0 0; color: var(--mut); font-size: 14px; }
-.sp-elev { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding-top: 18px; border-top: 1px solid var(--line); font-family: var(--f-display); font-weight: 600; font-size: 24px; line-height: 1.1; letter-spacing: -.03em; }
+.sp-elev { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding-top: 18px; border-top: 1px solid var(--line); font-family: var(--f-display); font-weight: 600; font-size: 24px; line-height: 1.1; letter-spacing: -.015em; }
 .sp-elev small { display: block; margin-bottom: 4px; font-family: var(--f-body); font-size: 11.5px; font-weight: 400; letter-spacing: 0; color: var(--mut); }
 .sp-elev-src { font-size: 12px; color: var(--mut); }
 .sp-terrain .sp-note { max-width: none; }
@@ -108,7 +108,7 @@
 .sp-cpc-state { display: flex; align-items: center; font-size: 12px; font-weight: 600; text-align: right; }
 .sp-cpc-state .sp-tag { margin-left: 6px; }
 .sp-cpc-name { display: flex; flex-direction: column; gap: 4px; }
-.sp-cpc-name b { font-family: var(--f-display); font-weight: 600; font-size: 22px; line-height: 1.1; letter-spacing: -.03em; overflow-wrap: anywhere; }
+.sp-cpc-name b { font-family: var(--f-display); font-weight: 600; font-size: 22px; line-height: 1.1; letter-spacing: -.015em; overflow-wrap: anywhere; }
 .sp-cpc-name small { font-size: 12.5px; opacity: .7; }
 .sp-cpc-km { display: flex; align-items: center; font-family: var(--f-display); font-weight: 600; font-size: 15px; }
 .sp-cpc-km .sp-tag { opacity: .6; }
@@ -190,7 +190,7 @@
 
 /* ---- Messages (loading, broken link) ---- */
 .sp-msg { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 80px var(--pad); max-width: var(--max); margin: 0 auto; width: 100%; animation: rcIn .5s var(--ease) both; }
-.sp-msg h1 { margin: 0; font-family: var(--f-display); font-weight: 600; font-size: clamp(44px, 9vw, 96px); line-height: .95; letter-spacing: -.05em; }
+.sp-msg h1 { margin: 0; font-family: var(--f-display); font-weight: 600; font-size: clamp(44px, 9vw, 96px); line-height: 1.04; letter-spacing: -.025em; }
 .sp-msg p { margin: 14px 0 0; font-size: 1.05rem; color: var(--mut); max-width: 44ch; }
 
 /* ---- Replay tool ---- */
@@ -204,9 +204,9 @@
 .sp-foot { margin-top: 72px; border-top: 1px solid var(--line); overflow: hidden; padding-bottom: env(safe-area-inset-bottom); }
 .sp-foot-in { max-width: var(--max); margin: 0 auto; padding: 28px var(--pad) 0; }
 .sp-foot-note { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin: 0; color: var(--mut); font-size: 12.5px; line-height: 1.6; }
-.sp-foot-tag { margin: 28px 0 0; font: 600 clamp(20px, 3vw, 28px)/1.15 var(--f-display); letter-spacing: -.03em; color: var(--ink); }
+.sp-foot-tag { margin: 28px 0 0; font: 600 clamp(20px, 3vw, 28px)/1.15 var(--f-display); letter-spacing: -.015em; color: var(--ink); }
 .sp-foot-tag span { color: var(--acTx, #4a6a00); }
-.sp-wordmark { font-family: var(--f-display); font-weight: 700; font-size: clamp(80px, 18vw, 260px); line-height: .78; letter-spacing: -.07em; color: var(--sf2); margin: 24px 0 0; transform: translateY(12%); white-space: nowrap; user-select: none; }
+.sp-wordmark { font-family: var(--f-brand); font-weight: 700; font-size: clamp(80px, 18vw, 260px); line-height: .78; letter-spacing: -.07em; color: var(--sf2); margin: 24px 0 0; transform: translateY(12%); white-space: nowrap; user-select: none; }
 
 /* Real photos (app/photos.tsx). */
 .ph-card { position: relative; margin: 0; overflow: hidden; background: var(--blk); border-radius: 28px; }

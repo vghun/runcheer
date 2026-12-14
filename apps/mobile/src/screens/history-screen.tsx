@@ -140,7 +140,7 @@ export function HistoryScreen({ onBack, onSignedOut }: { onBack: () => void; onS
 
       {missed.length > 0 ? (
         <View style={{ gap: 8, marginTop: 8 }}>
-          <Text style={{ fontFamily: fonts.display, fontSize: 21, letterSpacing: -0.5, color: colors.ink }}>Race đã qua, không chạy</Text>
+          <Text style={{ fontFamily: fonts.display, fontSize: 21, letterSpacing: -0.25, color: colors.ink }}>Race đã qua, không chạy</Text>
           {missed.map((r) => (
             <Card key={r.id} style={{ paddingVertical: 12, paddingLeft: 16, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <View style={{ flex: 1 }}>
@@ -165,7 +165,7 @@ export function RunCard({ row, onPress }: { row: Row; onPress: () => void }) {
       <Card style={{ padding: 16, gap: 10 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <View style={{ flex: 1 }}>
-            <Text style={{ fontFamily: fonts.display, fontSize: 19, letterSpacing: -0.4, color: colors.ink }} numberOfLines={1}>{titleOf(row.result)}</Text>
+            <Text style={{ fontFamily: fonts.display, fontSize: 19, letterSpacing: -0.2, color: colors.ink }} numberOfLines={1}>{titleOf(row.result)}</Text>
             <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.mut }}>{day(row.result.session.startedAt)} · {hm(row.result.session.startedAt)}</Text>
           </View>
           <Chevron />
@@ -209,7 +209,7 @@ export function RunResult({ row, onBack, onDelete, busy = false, owner }: { row:
 
       <View style={{ backgroundColor: colors.blk, borderRadius: 24, padding: 18, gap: 4 }}>
         <Text style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.blkmut }}>Cự ly</Text>
-        <Text style={{ fontFamily: fonts.displayBold, fontSize: 44, letterSpacing: -1.5, color: colors.onblk }}>
+        <Text style={{ fontFamily: fonts.displayBold, fontSize: 44, letterSpacing: -0.75, color: colors.onblk }}>
           {km(view.distanceMeters)}
           <Text style={{ fontFamily: fonts.body, fontSize: 15, color: colors.blkmut }}> km</Text>
         </Text>

@@ -91,7 +91,7 @@ export function CoachListScreen({ onBack, onOpen, onSignedOut }: { onBack: () =>
         {!groups && !error ? <ActivityIndicator color={colors.ink} /> : null}
         {groups?.map((g) => (
           <Pressable key={g.id} onPress={() => onOpen(g.id)} accessibilityRole="button" style={{ padding: 18, gap: 4, borderRadius: 22, backgroundColor: colors.sf, borderWidth: 1, borderColor: colors.line }}>
-            <Text style={{ fontFamily: fonts.display, fontSize: 22, letterSpacing: -0.6, color: colors.ink }}>{g.name}</Text>
+            <Text style={{ fontFamily: fonts.display, fontSize: 22, letterSpacing: -0.3, color: colors.ink }}>{g.name}</Text>
             <Text style={{ fontFamily: fonts.body, fontSize: 13.5, color: colors.mut }}>{g.memberCount} học viên · mã {g.inviteCode}</Text>
           </Pressable>
         ))}

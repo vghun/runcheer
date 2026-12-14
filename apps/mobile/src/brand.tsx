@@ -29,7 +29,7 @@ export function BrandMark({ onDark = false }: { onDark?: boolean }) {
 export function Brand({ onDark = false }: { onDark?: boolean }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 }} accessibilityRole="header" accessibilityLabel="RunCheer">
-      <Text style={{ color: onDark ? '#ffffff' : colors.ink, fontFamily: fonts.displayBold, fontSize: 20, letterSpacing: -0.8 }}>RunCheer</Text>
+      <Text style={{ color: onDark ? '#ffffff' : colors.ink, fontFamily: fonts.brand, fontSize: 20, letterSpacing: -0.8 }}>RunCheer</Text>
       <BrandMark onDark={onDark} />
     </View>
   );

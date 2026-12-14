@@ -60,7 +60,7 @@ export function LoginScreen({ onDone, onRegister, onForgot, onVerify, notice }: 
 
         <View style={{ paddingHorizontal: 22, marginTop: -56, gap: 22 }}>
           <View style={{ gap: 10 }}>
-            <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 44, lineHeight: 44, letterSpacing: -2 }} accessibilityRole="header">
+            <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 44, lineHeight: 51, letterSpacing: -1 }} accessibilityRole="header">
               Always{'\n'}by your{'\n'}
               <Text style={{ color: colors.acTx }}>side.</Text>
             </Text>

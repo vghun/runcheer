@@ -39,7 +39,7 @@ function Stat({ label, value, unit }: { label: string; value: string; unit?: str
   return (
     <View style={{ flex: 1, gap: 2 }}>
       <Text style={{ fontFamily: fonts.body, fontSize: 11, color: colors.mut }}>{label}</Text>
-      <Text style={{ fontFamily: fonts.display, fontSize: 22, letterSpacing: -0.7, color: colors.ink }}>
+      <Text style={{ fontFamily: fonts.display, fontSize: 22, letterSpacing: -0.35, color: colors.ink }}>
         {value}
         {unit ? <Text style={{ fontFamily: fonts.body, fontSize: 12, color: colors.mut }}> {unit}</Text> : null}
       </Text>
