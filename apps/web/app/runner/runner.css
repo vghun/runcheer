@@ -467,3 +467,6 @@ a.rl-past-name:hover { color: var(--acTx); }
 .im-races input { accent-color: var(--ink); width: 18px; height: 18px; }
 .im-dup { background: var(--warnbg); }
 .nr-hint { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 20px 22px; border-radius: 24px; background: var(--warnbg); }
+.im-table { grid-column: 1 / -1; display: grid; gap: 10px; min-width: 0; }
+/* Three figures in two columns: the last one takes the whole row instead of leaving an empty cell. */
+.rn-summary.two > .sp-stat:last-child:nth-child(odd) { grid-column: 1 / -1; }

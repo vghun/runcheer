@@ -71,7 +71,7 @@ export function ImportRunScreen({ onBack, onSaved, onSignedOut }: { onBack: () =
       if (result.kind === 'COURSE') return setPicked({ kind: 'course', fileName: asset.name });
       if (result.kind === 'UNREADABLE') return setPicked({ kind: 'unreadable', fileName: asset.name, reason: result.reason });
       const payload = thinActivity(result.activity);
-      setName(payload.name ?? `Buổi chạy ${new Date(payload.startedAt).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })}`);
+      setName(payload.name ?? `Buổi chạy ${vnDay(payload.startedAt).slice(8, 10)}/${vnDay(payload.startedAt).slice(5, 7)}`);
       setPicked({ kind: 'ready', fileName: asset.name, payload, overview: activityOverview(payload) });
     } catch {
       setPicked({ kind: 'unreadable', fileName: asset.name, reason: 'Không đọc được file này.' });

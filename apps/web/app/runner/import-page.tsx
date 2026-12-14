@@ -68,7 +68,7 @@ function ImportRun() {
       if (result.kind === 'COURSE') return setPicked({ kind: 'course', fileName: file.name });
       if (result.kind === 'UNREADABLE') return setPicked({ kind: 'unreadable', fileName: file.name, reason: result.reason });
       const payload = thinActivity(result.activity);
-      setName(payload.name ?? `Buổi chạy ${new Date(payload.startedAt).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })}`);
+      setName(payload.name ?? `Buổi chạy ${vnDay(payload.startedAt).slice(8, 10)}/${vnDay(payload.startedAt).slice(5, 7)}`);
       setPicked({ kind: 'ready', fileName: file.name, payload, overview: activityOverview(payload) });
     } catch {
       setPicked({ kind: 'unreadable', fileName: file.name, reason: 'Không đọc được file này.' });
@@ -235,8 +235,6 @@ function Preview({
         ) : (
           <p className="sp-note warn">File không có tọa độ: không vẽ được bản đồ.</p>
         )}
-        <PaceTable summary={o.summary} live={false} file {...(hasMetrics ? { metrics: o.metrics } : {})} />
-        {hasMetrics ? <p className="sp-legend">Nhịp tim và nhịp chân (bước/phút) chỉ bạn xem được; cổ động viên và HLV không thấy.</p> : null}
       </div>
 
       <div className="nr-right">
@@ -306,6 +304,10 @@ function Preview({
             </div>
           </form>
         )}
+      </div>
+      <div className="im-table">
+        <PaceTable summary={o.summary} live={false} file {...(hasMetrics ? { metrics: o.metrics } : {})} />
+        {hasMetrics ? <p className="sp-legend">Nhịp tim và nhịp chân (bước/phút) chỉ bạn xem được; cổ động viên và HLV không thấy.</p> : null}
       </div>
     </div>
   );
