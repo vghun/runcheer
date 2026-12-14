@@ -534,3 +534,22 @@ a.pp-who:hover b { text-decoration: underline; }
 .tt-tabs a:hover, .tt-tabs button:hover { color: var(--ink); text-decoration: none; }
 .tt-tabs a.on, .tt-tabs button.on { background: var(--sf); color: var(--ink); box-shadow: 0 1px 0 var(--line), 0 6px 16px -12px rgba(0,0,0,.4); }
 .tt-tabs a:focus-visible, .tt-tabs button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+/* Ảnh chia sẻ nền trong suốt */
+.hs-share { margin-top: 14px; }
+.si-wrap { display: grid; gap: 14px; }
+.si-preview { position: relative; border-radius: 18px; overflow: hidden; max-width: 380px; width: 100%; margin: 0 auto;
+  background: repeating-conic-gradient(#d9d8d2 0% 25%, #f4f3ee 0% 50%) 0 0 / 20px 20px; }
+.si-canvas { display: block; width: 100%; height: auto; aspect-ratio: 1080 / 1350; }
+.si-wait { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; }
+.si-styles { display: flex; flex-wrap: wrap; gap: 8px; }
+.si-styles button { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--line, #dcdbd4); background: #fff; color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
+.si-styles button.on { border-color: #121314; box-shadow: inset 0 0 0 1px #121314; font-weight: 600; }
+.si-styles button:focus-visible { outline: 2px solid #121314; outline-offset: 2px; }
+.si-dot { width: 16px; height: 16px; border-radius: 50%; border: 1px solid #0003; }
+.si-white { background: #fff; } .si-black { background: #141517; } .si-lime { background: #cdf23f; }
+.si-trim { display: flex; gap: 10px; align-items: center; font-size: 14px; }
+.si-trim input { width: 18px; height: 18px; accent-color: #141517; }
+.si-embed { padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); max-width: 460px; margin: 0 auto; }
+.si-send { width: 100%; justify-content: center; min-height: 52px; }

@@ -1,5 +1,6 @@
 'use client';
 
+import { ShareImageButton, shareInputOf } from './share-image';
 import {
   activitySourceLabel,
   DEFAULT_RACE_START_CONFIG,
@@ -252,6 +253,7 @@ export function RunResultView({ path, back, own = false }: { path: string; back:
   const summary = view.summary;
   const live = result.session.status === 'LIVE';
   const tag = <SourceTag view={view} />;
+  const shareInput = own && !live ? shareInputOf(result, view, titleOf(result)) : undefined;
   return (
     <>
       <section className="sp-section">
@@ -275,6 +277,9 @@ export function RunResultView({ path, back, own = false }: { path: string; back:
         ) : (
           <p className="sp-legend">{tag} Tính dọc tuyến GPX từ tiến độ ước tính. Tổng thời gian tính tới lúc tới điểm xa nhất, không gồm lúc đứng chờ trước khi bấm Kết thúc.</p>
         )}
+        {own && !live && shareInput ? (
+          <div className="rn-actions hs-share"><ShareImageButton input={shareInput} /></div>
+        ) : null}
       </section>
 
       {result.route && view.map ? (
