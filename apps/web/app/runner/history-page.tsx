@@ -1,5 +1,6 @@
 'use client';
 
+import { RunRecords } from './records';
 import { ShareImageButton, shareInputOf } from './share-image';
 import {
   activitySourceLabel,
@@ -92,7 +93,7 @@ export const dateText = (ms: number) => new Date(ms).toLocaleDateString('vi-VN',
 export const timeText = (ms: number) => new Date(ms).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
 const titleOf = (r: { session: SessionSummary; routeName?: string }) => r.session.raceName ?? r.routeName ?? 'Buổi chạy';
 
-function EstTag() {
+export function EstTag() {
   return <span className="sp-tag est" title="Tính từ tiến độ ước tính dọc tuyến (route matching)">ESTIMATED</span>;
 }
 
@@ -102,6 +103,16 @@ export function FileTag({ label }: { label?: string | undefined }) {
 }
 
 const SourceTag = ({ view }: { view: RunView }) => (view.file ? <FileTag label={view.sourceLabel} /> : <EstTag />);
+
+/** "Lịch sử" has two parts (owner's decision 14/12/2026): the runs, and the personal records with certificates. */
+export function HistoryTabs({ on }: { on: 'runs' | 'records' }) {
+  return (
+    <nav className="tt-tabs" aria-label="Lịch sử">
+      <Link href="/history" className={on === 'runs' ? 'on' : ''} aria-current={on === 'runs' ? 'page' : undefined}>Các buổi</Link>
+      <Link href="/history/records" className={on === 'records' ? 'on' : ''} aria-current={on === 'records' ? 'page' : undefined}>Kỷ lục</Link>
+    </nav>
+  );
+}
 
 /** Every finished run, newest first, each with distance, time and average pace worked out by geo-core. */
 export function HistoryPage() {
@@ -157,6 +168,7 @@ function HistoryList() {
     <>
       <section className="sp-section">
         <SectionHead eyebrow="Đã chạy" title="Lịch sử" aside={<Link href="/history/import" className="sp-btn primary">+ Thêm buổi đã chạy</Link>} />
+        <HistoryTabs on="runs" />
         {error && <p className="rn-err" role="alert">{error}</p>}
         {!rows && !error && <p className="rn-empty">Đang tải…</p>}
         {rows && rows.length === 0 && (
@@ -277,8 +289,11 @@ export function RunResultView({ path, back, own = false }: { path: string; back:
         ) : (
           <p className="sp-legend">{tag} Tính dọc tuyến GPX từ tiến độ ước tính. Tổng thời gian tính tới lúc tới điểm xa nhất, không gồm lúc đứng chờ trước khi bấm Kết thúc.</p>
         )}
-        {own && !live && shareInput ? (
-          <div className="rn-actions hs-share"><ShareImageButton input={shareInput} /></div>
+        {own && !live ? (
+          <div className="rn-actions hs-share">
+            {shareInput ? <ShareImageButton input={shareInput} /> : null}
+            <RunRecords row={{ result, view }} />
+          </div>
         ) : null}
       </section>
 

@@ -72,45 +72,10 @@ export function drawShareImage(canvas: HTMLCanvasElement, input: ShareImageInput
       at += ctx.measureText(ch).width + px;
     }
   };
-  const line = (pts: readonly Pt[], w: number, color: string) => {
-    if (pts.length < 2) return;
-    ctx.beginPath();
-    pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-    ctx.lineWidth = w;
-    ctx.strokeStyle = color;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-  };
 
   // The route: the Runner's line, the companion line beside it with a tick at each km, meeting at the finish.
-  if (layout.path.length >= 2) {
-    shadow(14);
-    line(layout.path, 11, c.line);
-    for (const piece of layout.side) line(piece, 5, c.buddy);
-    for (const t of layout.ticks) {
-      ctx.beginPath();
-      ctx.moveTo(t.at[0], t.at[1]);
-      ctx.lineTo(t.at[0] + t.dir[0] * DEFAULT_SHARE_IMAGE_CONFIG.tickPx, t.at[1] + t.dir[1] * DEFAULT_SHARE_IMAGE_CONFIG.tickPx);
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = c.buddy;
-      ctx.lineCap = 'round';
-      ctx.stroke();
-    }
-    ctx.beginPath();
-    ctx.arc(layout.start[0], layout.start[1], 15, 0, Math.PI * 2);
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = c.line;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(layout.finish[0], layout.finish[1], 24, 0, Math.PI * 2);
-    ctx.fillStyle = c.buddy;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(layout.finish[0], layout.finish[1], 10, 0, Math.PI * 2);
-    ctx.fillStyle = c.line;
-    ctx.fill();
-  }
+  shadow(14);
+  drawRouteMark(ctx, layout, { line: c.line, buddy: c.buddy });
 
   // Text.
   const n = shareImageNumbers(input);
@@ -169,4 +134,47 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, max: number): stri
 /** The canvas as a PNG file (keeps the transparency). */
 export function canvasPng(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Không tạo được ảnh.'))), 'image/png'));
+}
+
+/**
+ * The mark of RunCheer images: the Runner's line, a thin companion line beside it with a tick at each km, meeting at
+ * the finish dot; a ring at the start. Used by the share image and the certificate.
+ */
+export function drawRouteMark(ctx: CanvasRenderingContext2D, layout: ShareRouteLayout, c: { line: string; buddy: string }, scale = 1): void {
+  const line = (pts: readonly Pt[], w: number, color: string) => {
+    if (pts.length < 2) return;
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.lineWidth = w;
+    ctx.strokeStyle = color;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  };
+  if (layout.path.length >= 2) {
+    line(layout.path, 11 * scale, c.line);
+    for (const piece of layout.side) line(piece, 5 * scale, c.buddy);
+    for (const t of layout.ticks) {
+      ctx.beginPath();
+      ctx.moveTo(t.at[0], t.at[1]);
+      ctx.lineTo(t.at[0] + t.dir[0] * DEFAULT_SHARE_IMAGE_CONFIG.tickPx, t.at[1] + t.dir[1] * DEFAULT_SHARE_IMAGE_CONFIG.tickPx);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = c.buddy;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(layout.start[0], layout.start[1], 15, 0, Math.PI * 2);
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = c.line;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(layout.finish[0], layout.finish[1], 24, 0, Math.PI * 2);
+    ctx.fillStyle = c.buddy;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(layout.finish[0], layout.finish[1], 10, 0, Math.PI * 2);
+    ctx.fillStyle = c.line;
+    ctx.fill();
+  }
 }
