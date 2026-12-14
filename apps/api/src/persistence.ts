@@ -22,6 +22,9 @@ import type { CoachingRepository } from './coaching/types.js';
 import { InMemoryTrainingRepository } from './training/in-memory.js';
 import { PgTrainingRepository } from './training/pg-repository.js';
 import type { TrainingRepository } from './training/types.js';
+import { InMemoryFollowsRepository } from './follows/in-memory.js';
+import { PgFollowsRepository } from './follows/pg-repository.js';
+import type { FollowsRepository } from './follows/types.js';
 
 export interface Persistence {
   accounts: AccountRepository;
@@ -31,6 +34,7 @@ export interface Persistence {
   messages: MessageRepository;
   training: TrainingRepository;
   coaching: CoachingRepository;
+  follows: FollowsRepository;
   avatars: AvatarStorage;
   /** Where data lives, for the start-up message. */
   description: string;
@@ -60,6 +64,7 @@ export async function createPersistence(config: AppConfig, log: (line: string) =
       messages: new InMemoryMessageRepository(),
       training: new InMemoryTrainingRepository(),
       coaching: new InMemoryCoachingRepository(),
+      follows: new InMemoryFollowsRepository(),
       avatars,
       description,
       onModuleDestroy: async () => undefined,
@@ -84,6 +89,7 @@ export async function createPersistence(config: AppConfig, log: (line: string) =
     messages: new PgMessageRepository(db),
     training: new PgTrainingRepository(db),
     coaching: new PgCoachingRepository(db),
+    follows: new PgFollowsRepository(db),
     avatars,
     description,
     onModuleDestroy: () => db.close(),
