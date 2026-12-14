@@ -11,6 +11,7 @@ import {
   WORKOUT_STATUS_LABEL,
   type AssignedWorkout,
   type IsoDate,
+  type PersonalPlanDay,
   type PlanDay,
   type WorkoutStatus,
   type WorkoutSteps,
@@ -109,6 +110,34 @@ export function AssignedActions({ workout, onChange, dark = false }: { workout: 
   );
 }
 
+/** Done / skipped for a day the Runner pasted for themself (PATCH /training/plan/:id). */
+export function PersonalStatus({ day, onChange, dark = false }: { day: PersonalPlanDay; onChange: (d: PersonalPlanDay) => void; dark?: boolean }) {
+  const { call } = useRunner();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const save = async (status: WorkoutStatus) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const r = await call<{ day: PersonalPlanDay }>(`/training/plan/${day.id}`, { method: 'PATCH', json: { status } });
+      onChange(r.day);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không lưu được.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className={`pl-actions${dark ? ' dark' : ''}`}>
+      <div className="pl-status-row" role="group" aria-label="Đánh dấu bài tập">
+        <button type="button" className={`pl-mark done${day.status === 'DONE' ? ' on' : ''}`} disabled={busy} aria-pressed={day.status === 'DONE'} onClick={() => void save(day.status === 'DONE' ? 'PLANNED' : 'DONE')}>✓ Hoàn thành</button>
+        <button type="button" className={`pl-mark skip${day.status === 'SKIPPED' ? ' on' : ''}`} disabled={busy} aria-pressed={day.status === 'SKIPPED'} onClick={() => void save(day.status === 'SKIPPED' ? 'PLANNED' : 'SKIPPED')}>Bỏ lỡ</button>
+      </div>
+      {error && <p className="rn-err" role="alert">{error}</p>}
+    </div>
+  );
+}
+
 /** Centred dialog on wide screens, bottom sheet on phones. Esc and a tap outside close it. */
 export function Sheet({ title, onClose, children, wide = false }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) {
   useEffect(() => {
@@ -145,7 +174,8 @@ const kmInput = (km: number | undefined) => (km === undefined ? '' : String(km).
 
 /**
  * The coach pastes a week as written; the preview splits it into days that can be fixed one by one before
- * giving them. Nothing is sent until "Giao".
+ * giving them. Nothing is sent until "Giao". Without `members` it is the Runner's own plan (owner request
+ * 14/12/2026): same paste and preview, no audience, "Thêm vào lịch".
  */
 export function PlanImport({
   today,
@@ -153,9 +183,10 @@ export function PlanImport({
   onAssign,
 }: {
   today: IsoDate;
-  members: Array<{ runnerId: string; displayName: string }>;
+  members?: Array<{ runnerId: string; displayName: string }>;
   onAssign: (body: { days: PlanDay[]; runnerIds?: string[]; replace: boolean }) => Promise<void>;
 }) {
+  const self = members === undefined;
   const [text, setText] = useState('');
   const [rows, setRows] = useState<Row[]>();
   const [batch, setBatch] = useState(0);
@@ -201,13 +232,13 @@ export function PlanImport({
 
   const submit = async () => {
     if (!rows?.length || bad) return;
-    if (!everyone && !chosen.length) return setError('Chọn ít nhất một học viên.');
+    if (!self && !everyone && !chosen.length) return setError('Chọn ít nhất một học viên.');
     setBusy(true);
     setError(undefined);
     try {
       const days = rows.map(({ date, title, detail, plannedKm }) => ({ date, title, detail, ...(plannedKm !== undefined ? { plannedKm } : {}) }));
-      await onAssign({ days, ...(everyone ? {} : { runnerIds: chosen }), replace });
-      setDone(`Đã giao ${days.length} ngày.`);
+      await onAssign({ days, ...(everyone || self ? {} : { runnerIds: chosen }), replace });
+      setDone(self ? `Đã thêm ${days.length} ngày vào lịch.` : `Đã giao ${days.length} ngày.`);
       setRows(undefined);
       setText('');
     } catch (e) {
@@ -271,12 +302,14 @@ export function PlanImport({
             })}
           </ol>
 
-          <fieldset className="pl-audience">
-            <legend>Giao cho</legend>
-            <label className={everyone ? 'on' : ''}><input type="radio" name="aud" checked={everyone} onChange={() => setEveryone(true)} /> Cả nhóm ({members.length})</label>
-            <label className={!everyone ? 'on' : ''}><input type="radio" name="aud" checked={!everyone} onChange={() => setEveryone(false)} /> Chọn người</label>
-          </fieldset>
-          {!everyone && (
+          {members && (
+            <fieldset className="pl-audience">
+              <legend>Giao cho</legend>
+              <label className={everyone ? 'on' : ''}><input type="radio" name="aud" checked={everyone} onChange={() => setEveryone(true)} /> Cả nhóm ({members.length})</label>
+              <label className={!everyone ? 'on' : ''}><input type="radio" name="aud" checked={!everyone} onChange={() => setEveryone(false)} /> Chọn người</label>
+            </fieldset>
+          )}
+          {members && !everyone && (
             <div className="pl-people">
               {members.length === 0 && <span className="rn-hint">Nhóm chưa có học viên.</span>}
               {members.map((m) => (
@@ -289,15 +322,15 @@ export function PlanImport({
           )}
           <label className="pl-check">
             <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
-            Thay các bài nhóm đã có trong những ngày này
+            {self ? 'Thay các bài đã dán trước trong những ngày này' : 'Thay các bài nhóm đã có trong những ngày này'}
           </label>
-          {everyone && members.length === 0 && <p className="rn-hint">Nhóm chưa có học viên: ai vào nhóm sau sẽ nhận các bài từ ngày vào nhóm trở đi.</p>}
+          {members && everyone && members.length === 0 && <p className="rn-hint">Nhóm chưa có học viên: ai vào nhóm sau sẽ nhận các bài từ ngày vào nhóm trở đi.</p>}
           {error && <p className="rn-err" role="alert">{error}</p>}
           <div className="rn-actions">
             <button type="button" className="sp-btn rn-big" disabled={busy || bad || rows.length === 0} onClick={() => void submit()}>
-              Giao {rows.length} ngày
+              {self ? `Thêm ${rows.length} ngày vào lịch` : `Giao ${rows.length} ngày`}
             </button>
-            {bad && <span className="rn-hint">Sửa các ngày tô đỏ trước khi giao.</span>}
+            {bad && <span className="rn-hint">Sửa các ngày tô đỏ trước khi {self ? 'thêm' : 'giao'}.</span>}
           </div>
         </div>
       )}

@@ -18,13 +18,14 @@ import {
   workoutSteps,
   type AssignedWorkout,
   type IsoDate,
+  type PersonalPlanDay,
   type Workout,
   type WorkoutStatus,
   type WorkoutType,
 } from '@runcheer/geo-core';
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
 import Link from 'next/link';
-import { AssignedActions, kmText, MyGroups, Sheet, statusLabel, StepsList, toneStyle } from './plan-ui';
+import { AssignedActions, kmText, MyGroups, PersonalStatus, PlanImport, Sheet, statusLabel, StepsList, toneStyle } from './plan-ui';
 import { RunnerShell, useRunner } from './runner-shell';
 import { TrainingTabs } from './training-tabs';
 
@@ -56,6 +57,10 @@ function TrainingCalendar() {
   const [workouts, setWorkouts] = useState<Workout[]>();
   const [assigned, setAssigned] = useState<AssignedWorkout[]>([]);
   const [openAssigned, setOpenAssigned] = useState<string>();
+  /** Days the Runner pasted for themself (free text, like a coach's plan). */
+  const [personal, setPersonal] = useState<PersonalPlanDay[]>([]);
+  const [openPersonal, setOpenPersonal] = useState<string>();
+  const [pasting, setPasting] = useState(false);
   const [error, setError] = useState<string>();
   const [editing, setEditing] = useState<{ workout?: Workout; date: IsoDate }>();
   const now = today();
@@ -66,9 +71,10 @@ function TrainingCalendar() {
 
   const load = useCallback(async () => {
     try {
-      const r = await call<{ workouts: Workout[]; assigned?: AssignedWorkout[] }>(`/training?from=${from}&to=${to}`);
+      const r = await call<{ workouts: Workout[]; assigned?: AssignedWorkout[]; personal?: PersonalPlanDay[] }>(`/training?from=${from}&to=${to}`);
       setWorkouts(r.workouts);
       setAssigned(r.assigned ?? []);
+      setPersonal(r.personal ?? []);
       setError(undefined);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Không tải được lịch tập.');
@@ -90,12 +96,23 @@ function TrainingCalendar() {
     for (const w of assigned) map.set(w.date, [...(map.get(w.date) ?? []), w]);
     return map;
   }, [assigned]);
+  const personalByDay = useMemo(() => {
+    const map = new Map<IsoDate, PersonalPlanDay[]>();
+    for (const d of personal) map.set(d.date, [...(map.get(d.date) ?? []), d]);
+    return map;
+  }, [personal]);
+  const updatePersonal = (d: PersonalPlanDay) => setPersonal((list) => list.map((x) => (x.id === d.id ? d : x)));
+  const openedPersonal = personal.find((d) => d.id === openPersonal);
+  const countOn = (day: IsoDate) => (byDay.get(day) ?? []).length + (assignedByDay.get(day) ?? []).length + (personalByDay.get(day) ?? []).length;
   const updateAssigned = (w: AssignedWorkout) => setAssigned((list) => list.map((x) => (x.id === w.id ? w : x)));
   const opened = assigned.find((w) => w.id === openAssigned);
   const dayItems = (day: IsoDate) => (
     <>
       {(assignedByDay.get(day) ?? []).map((w) => (
         <AssignedCard key={w.id} workout={w} today={now} onOpen={() => setOpenAssigned(w.id)} />
+      ))}
+      {(personalByDay.get(day) ?? []).map((d) => (
+        <PersonalCard key={d.id} day={d} today={now} onOpen={() => setOpenPersonal(d.id)} />
       ))}
       {(byDay.get(day) ?? []).map((w) => (
         <WorkoutCard key={w.id} workout={w} today={now} onOpen={() => setEditing({ workout: w, date: w.date })} onStatus={(s) => void setStatus(w, s)} />
@@ -132,13 +149,13 @@ function TrainingCalendar() {
   // Totals for the period shown (only what the Runner entered; nothing estimated).
   const inView = (date: IsoDate) => view === 'week' || date.slice(0, 7) === anchor.slice(0, 7);
   const inPeriod = (workouts ?? []).filter((w) => inView(w.date));
-  const assignedInPeriod = assigned.filter((w) => inView(w.date));
-  // Own workouts: the km the Runner entered; coach workouts: the km the coach wrote.
+  const writtenInPeriod = [...assigned, ...personal].filter((w) => inView(w.date));
+  // Own workouts: the km the Runner entered; coach and pasted days: the km written in the plan.
   const plannedKm =
     inPeriod.reduce((sum, w) => sum + (w.distanceMeters ?? (w.intervals ? w.intervals.reps * w.intervals.repMeters : 0)), 0) / 1000 +
-    assignedInPeriod.reduce((sum, w) => sum + (w.plannedKm ?? 0), 0);
-  const done = inPeriod.filter((w) => w.status === 'DONE').length + assignedInPeriod.filter((w) => w.status === 'DONE').length;
-  const count = inPeriod.length + assignedInPeriod.length;
+    writtenInPeriod.reduce((sum, w) => sum + (w.plannedKm ?? 0), 0);
+  const done = inPeriod.filter((w) => w.status === 'DONE').length + writtenInPeriod.filter((w) => w.status === 'DONE').length;
+  const count = inPeriod.length + writtenInPeriod.length;
 
   return (
     <div className="rn-page tr-page">
@@ -147,6 +164,7 @@ function TrainingCalendar() {
           <span className="eyebrow">Kế hoạch của bạn</span>
           <h1 className="rn-h1">Lịch tập</h1>
         </div>
+        <button type="button" className="sp-btn primary rl-sm" onClick={() => setPasting(true)}>Dán giáo án</button>
         <div className="tr-seg" role="tablist" aria-label="Kiểu xem">
           <button type="button" role="tab" aria-selected={view === 'week'} className={view === 'week' ? 'on' : ''} onClick={() => setView('week')}>Tuần</button>
           <button type="button" role="tab" aria-selected={view === 'month'} className={view === 'month' ? 'on' : ''} onClick={() => setView('month')}>Tháng</button>
@@ -182,7 +200,7 @@ function TrainingCalendar() {
       {view === 'week' ? (
         <ol className="tr-week" aria-busy={!workouts}>
           {week.map((day) => (
-            <li key={day} className={`tr-day${day === now ? ' today' : ''}${day < now ? ' past' : ''}${(byDay.get(day) ?? []).length + (assignedByDay.get(day) ?? []).length === 0 ? ' empty' : ''}`}>
+            <li key={day} className={`tr-day${day === now ? ' today' : ''}${day < now ? ' past' : ''}${countOn(day) === 0 ? ' empty' : ''}`}>
               <div className="tr-day-head">
                 <span>{weekdayShort(day)}</span>
                 <b>{shortDate(day)}</b>
@@ -205,8 +223,8 @@ function TrainingCalendar() {
             ))}
             {grid.weeks.flat().map((day) => {
               const list = byDay.get(day) ?? [];
-              const fromCoach = assignedByDay.get(day) ?? [];
-              const total = list.length + fromCoach.length;
+              const fromCoach = [...(assignedByDay.get(day) ?? []), ...(personalByDay.get(day) ?? [])];
+              const total = countOn(day);
               const outside = day.slice(0, 7) !== anchor.slice(0, 7);
               return (
                 <button
@@ -264,6 +282,21 @@ function TrainingCalendar() {
         </Sheet>
       )}
 
+      {openedPersonal && <PersonalSheet day={openedPersonal} today={now} onClose={() => setOpenPersonal(undefined)} onChange={updatePersonal} onDeleted={() => { setOpenPersonal(undefined); void load(); }} />}
+
+      {pasting && (
+        <Sheet title="Dán giáo án vào lịch của bạn" onClose={() => setPasting(false)} wide>
+          <p className="rn-hint">Dán giáo án theo đúng mẫu của HLV (mỗi ngày: ngày, tên bài, mô tả, số km; hoặc chép từ Google Sheets/Excel). Xem trước, sửa từng ngày rồi thêm vào lịch. Chỉ bạn thấy.</p>
+          <PlanImport
+            today={now}
+            onAssign={async (body) => {
+              await call('/training/plan', { method: 'POST', json: { days: body.days, replace: body.replace } });
+              await load();
+            }}
+          />
+        </Sheet>
+      )}
+
       {editing && (
         <WorkoutSheet
           date={editing.date}
@@ -314,6 +347,97 @@ function AssignedCard({ workout, today, onOpen }: { workout: AssignedWorkout; to
         <span className={`tr-status st-${shown.toLowerCase()}`}>{statusLabel(workout.status, workout.date, today)}</span>
       </div>
     </div>
+  );
+}
+
+function PersonalCard({ day, today, onOpen }: { day: PersonalPlanDay; today: IsoDate; onOpen: () => void }) {
+  const shown = displayStatus(day, today);
+  return (
+    <div className={`tr-card pl-card st-${shown.toLowerCase()}`} style={toneStyle(day.title)}>
+      <button type="button" className="tr-card-main" onClick={onOpen}>
+        <span className="pl-coach">Tự dán</span>
+        <span className="tr-card-type">{day.title}{day.plannedKm !== undefined && day.plannedKm > 0 ? ` · ${kmText(day.plannedKm)}` : ''}</span>
+        {day.detail && <span className="tr-card-desc">{day.detail}</span>}
+      </button>
+      <div className="tr-card-side">
+        <span className={`tr-status st-${shown.toLowerCase()}`}>{statusLabel(day.status, day.date, today)}</span>
+      </div>
+    </div>
+  );
+}
+
+/** One pasted day: its steps, done / skipped, and the fields to fix (the Runner wrote it, so they may change it). */
+function PersonalSheet({ day, today, onClose, onChange, onDeleted }: { day: PersonalPlanDay; today: IsoDate; onClose: () => void; onChange: (d: PersonalPlanDay) => void; onDeleted: () => void }) {
+  const { call } = useRunner();
+  const [editing, setEditing] = useState(false);
+  const [date, setDate] = useState(day.date);
+  const [title, setTitle] = useState(day.title);
+  const [detail, setDetail] = useState(day.detail);
+  const [km, setKm] = useState(day.plannedKm !== undefined ? String(day.plannedKm).replace('.', ',') : '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    const k = km.trim() === '' ? null : num(km);
+    if (k === undefined) return setError('Số km không hợp lệ.');
+    setBusy(true);
+    setError(undefined);
+    try {
+      const r = await call<{ day: PersonalPlanDay }>(`/training/plan/${day.id}`, { method: 'PATCH', json: { date, title, detail, plannedKm: k } });
+      onChange(r.day);
+      setEditing(false);
+      if (r.day.date !== day.date) onDeleted(); // moved out of view: reload
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không lưu được.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    if (!confirm(`Xoá bài "${day.title}" ngày ${shortDate(day.date)}?`)) return;
+    setBusy(true);
+    try {
+      await call(`/training/plan/${day.id}`, { method: 'DELETE' });
+      onDeleted();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không xoá được.');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet title={day.title} onClose={onClose}>
+      <div className="pl-sheet-meta">
+        <b>{weekdayShort(day.date)} {shortDate(day.date)}</b>
+        {day.plannedKm !== undefined && <span>· {kmText(day.plannedKm)} dự kiến</span>}
+        <span>· giáo án bạn tự dán</span>
+      </div>
+      {editing ? (
+        <form className="rn-form pl-edit" onSubmit={save}>
+          <label>Ngày<input type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></label>
+          <label>Tên bài<input type="text" value={title} maxLength={40} onChange={(e) => setTitle(e.target.value)} required /></label>
+          <label>Mô tả<textarea rows={4} maxLength={1000} value={detail} onChange={(e) => setDetail(e.target.value)} /></label>
+          <label>Km dự kiến<input type="text" inputMode="decimal" value={km} onChange={(e) => setKm(e.target.value)} placeholder="Bỏ trống nếu không ghi" /></label>
+          {error && <p className="rn-err" role="alert">{error}</p>}
+          <div className="rn-actions">
+            <button type="submit" className="sp-btn rn-big" disabled={busy}>Lưu</button>
+            <button type="button" className="rn-quiet" onClick={() => setEditing(false)}>Huỷ</button>
+          </div>
+        </form>
+      ) : (
+        <>
+          <StepsList steps={workoutSteps(day.detail)} />
+          <PersonalStatus day={day} onChange={onChange} />
+          {error && <p className="rn-err" role="alert">{error}</p>}
+          <div className="rn-actions">
+            <button type="button" className="sp-btn rl-sm" onClick={() => setEditing(true)}>Sửa</button>
+            <button type="button" className="rl-text-del" disabled={busy} onClick={() => void remove()}>Xoá bài này</button>
+          </div>
+          {day.status === 'PLANNED' && day.date < today && <p className="rn-hint">Ngày đã qua mà chưa đánh dấu nên hiện là bỏ lỡ.</p>}
+        </>
+      )}
+    </Sheet>
   );
 }
 

@@ -156,3 +156,9 @@
 .co-edit-row { display: grid; grid-template-columns: 1fr 1fr 90px; gap: 8px; }
 @media (max-width: 900px) { .co-layout { grid-template-columns: 1fr; } .co-side { order: -1; } }
 @media (max-width: 480px) { .co-edit-row { grid-template-columns: 1fr 90px; } .co-edit-row > :first-child { grid-column: 1 / -1; } }
+
+/* Editing one pasted day of the Runner's own plan. */
+.pl-edit label { display: grid; gap: 7px; margin: 0; }
+.pl-edit input[type=date], .pl-edit textarea { display: block; width: 100%; min-height: 52px; padding: 13px 15px; border: 1.5px solid var(--line); border-radius: 15px; background: var(--bg); color: var(--ink); font: 400 16px/1.45 var(--f-body); }
+.pl-edit textarea { resize: vertical; min-height: 110px; }
+.pl-edit input:focus, .pl-edit textarea:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 4px color-mix(in oklab, var(--ac) 40%, transparent); }
