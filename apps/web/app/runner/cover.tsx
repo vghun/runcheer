@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { PHOTOS } from '../photos';
-import { api } from './api';
+import { usePrivateImage } from './avatar';
 import { useRunner } from './runner-shell';
 
 /** The default cover when the Runner has not chosen one (Unsplash License, credited on the photo). */
@@ -12,43 +12,21 @@ export const DEFAULT_COVER = PHOTOS.roadSilhouettes;
 export const COVER_MAX_SIDE = 1600;
 export const COVER_QUALITY = 0.82;
 
-/** The Runner's own cover (private: fetched with the sign-in token), or undefined while there is none. */
-export function useCoverUrl(): string | undefined {
-  const { profile, token } = useRunner();
-  const [url, setUrl] = useState<string>();
-  useEffect(() => {
-    let made: string | undefined;
-    let stopped = false;
-    setUrl(undefined);
-    if (profile.hasCover) {
-      api<Blob>('/me/cover', { token, blob: true })
-        .then((blob) => {
-          if (stopped) return;
-          made = URL.createObjectURL(blob);
-          setUrl(made);
-        })
-        .catch(() => undefined);
-    }
-    return () => {
-      stopped = true;
-      if (made) URL.revokeObjectURL(made);
-    };
-  }, [profile.hasCover, profile.coverUpdatedAt, token]);
-  return url;
-}
-
 /**
- * Cover photo with whatever is laid over it. The default photo carries its credit; the Runner's own photo none.
- * While the own photo loads, the dark background shows (no flash of the default photo).
+ * Cover photo with whatever is laid over it: the Runner's own (`/me/cover`) or, with `person`, the cover of someone
+ * the Runner follows. The default photo carries its credit; an own photo none. While a photo loads, the dark
+ * background shows (no flash of the default photo).
  */
-export function Cover({ children, className = '' }: { children?: ReactNode; className?: string }) {
+export function Cover({ children, className = '', person }: { children?: ReactNode; className?: string; person?: { id: string; hasCover: boolean; coverUpdatedAt?: number } }) {
   const { profile } = useRunner();
-  const own = useCoverUrl();
-  const showDefault = !profile.hasCover;
+  const has = person ? person.hasCover : Boolean(profile.hasCover);
+  const path = person ? `/people/${encodeURIComponent(person.id)}/cover` : '/me/cover';
+  const own = usePrivateImage(path, has, person ? person.coverUpdatedAt : profile.coverUpdatedAt);
+  const showDefault = !has;
   return (
     <div className={`cv ${className}`}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      {own ? <img className="cv-img" src={own} alt="Ảnh bìa của bạn" /> : null}
+      {own ? <img className="cv-img" src={own} alt="Ảnh bìa" /> : null}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {showDefault ? <img className="cv-img" src={DEFAULT_COVER.src} width={DEFAULT_COVER.width} height={DEFAULT_COVER.height} alt={DEFAULT_COVER.alt} /> : null}
       <div className="cv-shade" aria-hidden />

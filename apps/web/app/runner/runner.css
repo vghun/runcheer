@@ -491,3 +491,19 @@ a.rl-past-name:hover { color: var(--acTx); }
 }
 .ac-cover { display: flex; flex-direction: column; gap: 14px; }
 .ac-cover .cv { min-height: 0; aspect-ratio: 16 / 7; border-radius: 22px; }
+
+/* Following each other (/people, /u/[code], /people/[id]). */
+.pp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 20px; align-items: start; }
+.pp-code { font-family: var(--f-display); font-weight: 700; font-size: 34px; letter-spacing: .08em; }
+.pp-url { margin: 0; font-size: 13px; color: var(--mut); word-break: break-all; }
+.pp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pp-line { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 20px; background: var(--sf); box-shadow: 0 0 0 1px var(--line) inset; flex-wrap: wrap; }
+.pp-who { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 180px; color: var(--ink); text-decoration: none; }
+a.pp-who:hover b { text-decoration: underline; }
+.pp-name { display: flex; flex-direction: column; min-width: 0; }
+.pp-name b { font-weight: 600; font-size: 16px; overflow-wrap: anywhere; }
+.pp-name small { color: var(--mut); font-size: 12.5px; }
+.pp-acts { display: flex; gap: 6px; align-items: center; margin-left: auto; }
+.pp-card { align-items: center; text-align: center; max-width: 520px; }
+.pp-big { font-family: var(--f-display); font-size: 28px; letter-spacing: -.03em; }
+.pp-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: var(--ac); color: var(--acInk); font-size: 11px; font-weight: 700; vertical-align: 2px; }

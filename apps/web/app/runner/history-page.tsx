@@ -23,7 +23,7 @@ import { RunnerShell, useRunner } from './runner-shell';
 
 import type { SessionSummary } from './api';
 
-interface RunResult {
+export interface RunResult {
   session: SessionSummary;
   routeName?: string;
   samples: ProgressSample[];
@@ -39,7 +39,7 @@ interface RunResult {
 }
 
 /** What the history shows for one run: from the app's estimated progress (ESTIMATED) or from a watch file (FILE). */
-interface RunView {
+export interface RunView {
   file: boolean;
   /** "Từ Garmin · Forerunner 55" for an imported run. */
   sourceLabel?: string;
@@ -51,7 +51,7 @@ interface RunView {
   map?: RunMap;
 }
 
-function analyzeRun(result: RunResult): RunView {
+export function analyzeRun(result: RunResult): RunView {
   const points = result.route?.points ?? [];
   if (result.import) {
     const o = storedImportOverview({
@@ -139,29 +139,7 @@ function HistoryList() {
             Chưa có buổi chạy nào kết thúc. Kết quả sẽ hiện ở đây sau mỗi race. Buổi đã chạy bằng đồng hồ Garmin hay Strava: <Link href="/history/import">thêm từ file</Link>.
           </p>
         )}
-        {rows && rows.length > 0 && (
-          <ul className="hs-list">
-            {rows.map(({ result, view }) => (
-              <li key={result.session.id}>
-                <Link href={`/history/${result.session.id}`} className="hs-row">
-                  <span className="hs-when">
-                    <b>{dateText(result.session.startedAt)}</b>
-                    <small>{timeText(result.session.startedAt)}</small>
-                  </span>
-                  <span className="hs-name">
-                    {titleOf(result)}
-                    <small className="hs-src">{view.file ? view.sourceLabel : 'Ghi bằng RunCheer · ước tính'}</small>
-                  </span>
-                  <span className="hs-nums">
-                    <span><b>{km(view.distanceMeters)}</b> km</span>
-                    <span><b>{view.durationSeconds !== undefined ? clock(view.durationSeconds) : '—'}</b></span>
-                    <span><b>{view.averagePaceSecondsPerKm !== undefined ? paceText(view.averagePaceSecondsPerKm) : '—'}</b> /km</span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
+        {rows && rows.length > 0 && <RunRows rows={rows} hrefOf={(id) => `/history/${id}`} />}
         <p className="sp-legend">
           <EstTag /> Buổi ghi bằng RunCheer: cự ly đo dọc tuyến GPX từ vị trí GPS đã khớp tuyến, có thể khác số trên đồng hồ. <FileTag /> Buổi thêm từ file: số của đồng hồ.
         </p>
@@ -170,27 +148,58 @@ function HistoryList() {
   );
 }
 
+/** Finished runs, newest first: date, name, source, distance, time and pace (worked out by `analyzeRun`). */
+export function RunRows({ rows, hrefOf }: { rows: Array<{ result: RunResult; view: RunView }>; hrefOf: (sessionId: string) => string }) {
+  return (
+    <ul className="hs-list">
+      {rows.map(({ result, view }) => (
+        <li key={result.session.id}>
+          <Link href={hrefOf(result.session.id)} className="hs-row">
+            <span className="hs-when">
+              <b>{dateText(result.session.startedAt)}</b>
+              <small>{timeText(result.session.startedAt)}</small>
+            </span>
+            <span className="hs-name">
+              {titleOf(result)}
+              <small className="hs-src">{view.file ? view.sourceLabel : 'Ghi bằng RunCheer · ước tính'}</small>
+            </span>
+            <span className="hs-nums">
+              <span><b>{km(view.distanceMeters)}</b> km</span>
+              <span><b>{view.durationSeconds !== undefined ? clock(view.durationSeconds) : '—'}</b></span>
+              <span><b>{view.averagePaceSecondsPerKm !== undefined ? paceText(view.averagePaceSecondsPerKm) : '—'}</b> /km</span>
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** One run: totals, pace chart, and the table of each km with the fastest and slowest marked. */
 export function RunResultPage({ sessionId }: { sessionId: string }) {
   return (
     <RunnerShell active="history">
-      <RunResultView sessionId={sessionId} />
+      <RunResultView path={`/sessions/${encodeURIComponent(sessionId)}/result`} back={{ href: '/history', label: 'Lịch sử race' }} own />
     </RunnerShell>
   );
 }
 
-function RunResultView({ sessionId }: { sessionId: string }) {
+/**
+ * The result page of one run, read from `path`: the Runner's own (`/sessions/:id/result`) or a followed Runner's
+ * (`/people/:id/sessions/:sid/result`, never with heart rate). `own` only changes the wording.
+ */
+export function RunResultView({ path, back, own = false }: { path: string; back: { href: string; label: string }; own?: boolean }) {
   const { call } = useRunner();
   const [result, setResult] = useState<RunResult>();
   const [error, setError] = useState<string>();
 
   useEffect(() => {
-    call<RunResult>(`/sessions/${encodeURIComponent(sessionId)}/result`)
+    call<RunResult>(path)
       .then(setResult)
       .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Không tải được kết quả.'));
-  }, [call, sessionId]);
+  }, [call, path]);
 
-  if (error) return <section className="sp-section"><p className="rn-err" role="alert">{error}</p><Link href="/history">← Lịch sử race</Link></section>;
+  if (error) return <section className="sp-section"><p className="rn-err" role="alert">{error}</p><Link href={back.href}>← {back.label}</Link></section>;
   if (!result) return <section className="sp-section"><p className="rn-empty">Đang tải…</p></section>;
 
   const view = analyzeRun(result);
@@ -200,7 +209,7 @@ function RunResultView({ sessionId }: { sessionId: string }) {
   return (
     <>
       <section className="sp-section">
-        <Link href="/history" className="hs-back">← Lịch sử race</Link>
+        <Link href={back.href} className="hs-back">← {back.label}</Link>
         <h1 className="hs-title">{titleOf(result)}</h1>
         <p className="hs-sub">
           {dateText(result.session.startedAt)} · bắt đầu {timeText(result.session.startedAt)}
@@ -214,7 +223,7 @@ function RunResultView({ sessionId }: { sessionId: string }) {
         </div>
         {view.file ? (
           <p className="sp-legend">
-            {tag} Số đọc từ file bạn đã thêm. Thời gian là lúc đồng hồ chạy (không tính lúc tạm dừng); pace từng km cũng bỏ các lúc tạm dừng.
+            {tag} {own ? 'Số đọc từ file bạn đã thêm.' : 'Số đọc từ file đồng hồ.'} Thời gian là lúc đồng hồ chạy (không tính lúc tạm dừng); pace từng km cũng bỏ các lúc tạm dừng.
             {result.import?.timerSeconds === undefined ? ' File không có thời gian đồng hồ: tính từ điểm đầu tới điểm cuối.' : ''}
           </p>
         ) : (
@@ -250,7 +259,7 @@ function RunResultView({ sessionId }: { sessionId: string }) {
       <section className="sp-section">
         <SectionHead eyebrow="Từng km" title="Bảng pace" aside={tag} />
         <PaceTable summary={summary} live={live} file={view.file} {...(view.metrics ? { metrics: view.metrics } : {})} />
-        {view.metrics ? <p className="sp-legend">Nhịp tim và nhịp chân (bước/phút) lấy từ file; chỉ bạn xem được, cổ động viên và HLV không thấy.</p> : null}
+        {view.metrics ? <p className="sp-legend">Nhịp tim và nhịp chân (bước/phút) lấy từ file; chỉ bạn xem được; cổ động viên, HLV và người theo dõi bạn không thấy.</p> : null}
       </section>
     </>
   );

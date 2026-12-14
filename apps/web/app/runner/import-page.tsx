@@ -307,7 +307,7 @@ function Preview({
       </div>
       <div className="im-table">
         <PaceTable summary={o.summary} live={false} file {...(hasMetrics ? { metrics: o.metrics } : {})} />
-        {hasMetrics ? <p className="sp-legend">Nhịp tim và nhịp chân (bước/phút) chỉ bạn xem được; cổ động viên và HLV không thấy.</p> : null}
+        {hasMetrics ? <p className="sp-legend">Nhịp tim và nhịp chân (bước/phút) chỉ bạn xem được; cổ động viên, HLV và người theo dõi bạn không thấy.</p> : null}
       </div>
     </div>
   );
