@@ -1,7 +1,7 @@
 import { createTracker, daysBetween, DEFAULT_RACE_START_CONFIG, localDate, raceCountdown, type RaceCountdown } from '@runcheer/geo-core';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Text, View } from 'react-native';
-import { ApiError, avatarSource, coverSource, getMe, listFollows, startSession, type RaceSummary } from '../api';
+import { ApiError, avatarSource, coverSource, getMe, startSession, type RaceSummary } from '../api';
 import { StatusBar } from 'expo-status-bar';
 import { CoverPhoto } from '../cover';
 import { initialRunState, type RunInfo } from '../engine/types';
@@ -282,8 +282,6 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
   const [photo, setPhoto] = useState<{ uri: string; headers: Record<string, string> }>();
   /** undefined while asking; null: the default photo. */
   const [cover, setCover] = useState<{ uri: string; headers: Record<string, string> } | null>();
-  /** Follow requests waiting for an answer (0 when offline). */
-  const [requests, setRequests] = useState(0);
   // The avatar is loaded each time the home screen opens (also after the profile screen changed it).
   // Without network the initial stays: the photo is a nice-to-have, never a reason to show an error.
   useEffect(() => {
@@ -297,8 +295,6 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
           setPhoto(src);
           setCover(cv ?? null);
         }
-        const follows = await listFollows().catch(() => undefined);
-        if (live && follows) setRequests(follows.requests.length);
       } catch {
         // Offline: the default photo.
         if (live) setCover(null);
@@ -407,7 +403,7 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
           <Tile title="Tập luyện" sub="Bài hôm nay, lịch, nhóm HLV" onPress={onTraining} />
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Tile title="Lịch sử" sub="Kết quả, pace từng km" onPress={onHistory} />
-            <Tile title="Bạn chạy" sub="Theo dõi nhau" onPress={onPeople} badge={requests} />
+            <Tile title="Bạn chạy" sub="Bảng tin bạn bè" onPress={onPeople} />
           </View>
         </View>
         {countdown ? <CountdownBanner countdown={countdown} /> : null}

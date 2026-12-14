@@ -2,19 +2,19 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import {
-  acceptFollower,
   ApiError,
+  getFeed,
   getPerson,
   getPersonRun,
-  listFollows,
-  myProfileCode,
+  joinFriend,
+  listFriends,
+  myFriendLink,
   personImageSource,
   previewPerson,
-  removeFollower,
-  renewProfileCode,
-  requestFollow,
-  unfollow,
-  type FollowLists,
+  removeFriend,
+  renewFriendLink,
+  type Friend,
+  type Invite,
   type PersonCard,
   type PersonProfile,
   type Relation,
@@ -105,41 +105,97 @@ const Empty = ({ children }: { children: string }) => (
   <Text style={[s.p, { padding: 14, borderRadius: 18, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.line }]}>{children}</Text>
 );
 
+/** Opens the phone's share sheet with the invite link. */
+const shareInvite = (invite: Invite) => void Share.share({ message: `Kết bạn với mình trên RunCheer để xem buổi chạy của nhau: ${invite.url}` });
+
+type FeedRow = Row & { person: PersonCard };
+
+function Tabs({ tab, onTab, friends }: { tab: 'feed' | 'friends'; onTab: (t: 'feed' | 'friends') => void; friends?: number }) {
+  const item = (key: 'feed' | 'friends', label: string) => (
+    <Pressable
+      key={key}
+      onPress={() => onTab(key)}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: tab === key }}
+      style={{ flex: 1, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: tab === key ? colors.sf : 'transparent' }}
+    >
+      <Text style={{ fontFamily: fonts.semi, fontSize: 14.5, color: tab === key ? colors.ink : colors.mut }}>{label}</Text>
+    </Pressable>
+  );
+  return (
+    <View accessibilityRole="tablist" style={{ flexDirection: 'row', gap: 4, padding: 4, borderRadius: 18, backgroundColor: colors.sf2 }}>
+      {item('feed', 'Bảng tin')}
+      {item('friends', `Bạn bè${friends !== undefined ? ` ${friends}` : ''}`)}
+    </View>
+  );
+}
+
 /**
- * "Bạn chạy": the own profile link (sent through the phone's share sheet), a code box to follow someone, follow
- * requests to accept, followers, and the people followed. Following needs the other person's approval.
+ * "Bạn chạy" (owner's decision 14/12/2026): the feed of friends' finished runs, and the friends tab with the invite
+ * link (sent through the phone's share sheet), a box for a code, and the list. Opening a link and tapping "Kết bạn"
+ * makes two Runners friends at once, both ways.
  */
 export function PeopleScreen({ onBack, onOpenPerson, onSignedOut }: { onBack: () => void; onOpenPerson: (id: string) => void; onSignedOut: () => void }) {
-  const [mine, setMine] = useState<{ code: string; url: string }>();
-  const [lists, setLists] = useState<FollowLists>();
+  const [tab, setTab] = useState<'feed' | 'friends'>('feed');
+  const [invite, setInvite] = useState<Invite>();
+  const [friends, setFriends] = useState<Friend[]>();
+  const [feed, setFeed] = useState<FeedRow[]>();
+  const [next, setNext] = useState<number>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState('');
   const [found, setFound] = useState<{ person: PersonCard; relation: Relation }>();
   const [findError, setFindError] = useState<string>();
+  const [open, setOpen] = useState<FeedRow>();
 
   const load = useCallback(async () => {
     setError(undefined);
     try {
-      const [m, l] = await Promise.all([myProfileCode(), listFollows()]);
-      setMine(m);
-      setLists(l);
+      const [m, f] = await Promise.all([myFriendLink(), listFriends()]);
+      setInvite(m);
+      setFriends(f.friends);
     } catch (e) {
-      const msg = await failure(e, onSignedOut, 'Không tải được danh sách.');
+      const msg = await failure(e, onSignedOut, 'Không tải được danh sách bạn.');
       if (msg) setError(msg);
     }
   }, [onSignedOut]);
 
+  /** One page of the feed; numbers are worked out on the phone by geo-core (`analyzeRun`). */
+  const loadFeed = useCallback(
+    async (before?: number) => {
+      setBusy(true);
+      try {
+        const page = await getFeed(before);
+        const rows = await Promise.all(
+          page.items.map(async ({ person, session }) => {
+            const result = await getPersonRun(person.id, session.id);
+            return { person, result, view: analyzeRun(result) };
+          }),
+        );
+        setFeed((old) => (before !== undefined ? [...(old ?? []), ...rows] : rows));
+        setNext(page.next);
+      } catch (e) {
+        const msg = await failure(e, onSignedOut, 'Không tải được bảng tin.');
+        if (msg) setError(msg);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [onSignedOut],
+  );
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadFeed();
+  }, [load, loadFeed]);
 
-  /** Runs a change, then reloads the lists; a refusal shows as an alert. */
+  /** Runs a change, then reloads; a refusal shows as an alert. */
   const act = async (work: () => Promise<unknown>, title: string) => {
     setBusy(true);
     try {
       await work();
       await load();
+      await loadFeed();
     } catch (e) {
       const msg = await failure(e, onSignedOut, 'Cần mạng để làm việc này.');
       if (msg) Alert.alert(title, msg);
@@ -148,22 +204,17 @@ export function PeopleScreen({ onBack, onOpenPerson, onSignedOut }: { onBack: ()
     }
   };
 
-  const shareLink = () => {
-    if (!mine) return;
-    void Share.share({ message: `Theo dõi mình trên RunCheer (mã ${mine.code}): ${mine.url}` });
-  };
-
   const renew = () =>
-    Alert.alert('Đổi mã hồ sơ?', 'Link và mã cũ sẽ không dùng được nữa. Người đang theo dõi bạn vẫn giữ nguyên.', [
-      { text: 'Giữ mã cũ', style: 'cancel' },
-      { text: 'Đổi mã', onPress: () => void act(async () => setMine(await renewProfileCode()), 'Không đổi được mã') },
+    Alert.alert('Đổi link kết bạn?', 'Link cũ sẽ không dùng được nữa. Bạn bè hiện có vẫn giữ nguyên.', [
+      { text: 'Giữ link cũ', style: 'cancel' },
+      { text: 'Đổi link', onPress: () => void act(async () => setInvite(await renewFriendLink()), 'Không đổi được link') },
     ]);
 
   const find = async () => {
     const c = cleanCode(code);
     setFound(undefined);
     setFindError(undefined);
-    if (c.length !== 8) return setFindError('Mã hồ sơ gồm 8 chữ và số.');
+    if (c.length !== 8) return setFindError('Mã kết bạn gồm 8 chữ và số.');
     setBusy(true);
     try {
       setFound(await previewPerson(c));
@@ -175,139 +226,150 @@ export function PeopleScreen({ onBack, onOpenPerson, onSignedOut }: { onBack: ()
     }
   };
 
-  const send = () =>
+  const join = () =>
     void act(async () => {
-      const r = await requestFollow(cleanCode(code));
-      setFound(r);
-    }, 'Không gửi được lời mời');
+      setFound(await joinFriend(cleanCode(code)));
+      setCode('');
+    }, 'Không kết bạn được');
+
+  if (open) return <RunResult row={open} owner={open.person.displayName} onBack={() => setOpen(undefined)} />;
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 60, paddingBottom: 48, gap: 16 }} keyboardShouldPersistTaps="handled">
       <BackButton onPress={onBack} />
-      <View>
-        <Text style={[s.h1, { marginBottom: 4 }]} accessibilityRole="header">Bạn chạy</Text>
-        <Text style={s.p}>Người theo dõi bạn xem được tên, ảnh, ảnh bìa và các buổi chạy đã kết thúc của bạn (cả bản đồ). Không thấy email, nhịp tim, nhịp chân hay buổi đang chạy.</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <Text style={[s.h1, { marginBottom: 0, flexShrink: 1 }]} accessibilityRole="header">Bạn chạy</Text>
+        <Button title="+ Mời bạn" onPress={() => invite && shareInvite(invite)} disabled={!invite} style={{ width: 132 }} height={48} />
       </View>
       {error ? <Text style={[s.err, { marginTop: 0 }]}>{error}</Text> : null}
+      <Tabs tab={tab} onTab={setTab} {...(friends ? { friends: friends.length } : {})} />
 
-      <View style={{ backgroundColor: colors.blk, borderRadius: 24, padding: 18, gap: 10 }}>
-        <Text style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.blkmut }}>Mã hồ sơ của bạn</Text>
-        {mine ? (
-          <Text selectable style={{ fontFamily: fonts.displayBold, fontSize: 34, letterSpacing: 3, color: colors.onblk }}>{mine.code}</Text>
-        ) : (
-          <ActivityIndicator color={colors.onblk} style={{ alignSelf: 'flex-start' }} />
-        )}
-        <Text style={{ fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.blkmut }}>Gửi link hoặc mã cho bạn chạy. Họ gửi lời mời, bạn chấp nhận thì họ mới xem được.</Text>
-        <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
-          <Button title="Gửi link hồ sơ" onPress={shareLink} disabled={!mine} style={{ flex: 1 }} height={48} />
-          <Button title="Đổi mã" tone="soft" onPress={renew} disabled={!mine || busy} style={{ width: 110 }} height={48} />
+      {tab === 'feed' ? (
+        <View style={{ gap: 18 }}>
+          {!feed && !error ? <ActivityIndicator color={colors.ink} /> : null}
+          {feed && feed.length === 0 ? (
+            <Empty>{friends && friends.length === 0 ? 'Chưa có bạn nào. Bấm “Mời bạn” để gửi link kết bạn cho bạn chạy.' : 'Bạn bè chưa có buổi chạy nào kết thúc.'}</Empty>
+          ) : null}
+          {feed?.map((row) => (
+            <View key={row.result.session.id} style={{ gap: 8 }}>
+              <Pressable onPress={() => onOpenPerson(row.person.id)} accessibilityRole="button" accessibilityLabel={`Xem hồ sơ ${row.person.displayName}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'flex-start' }}>
+                <PersonAvatar person={row.person} size={32} />
+                <Text style={{ fontFamily: fonts.semi, fontSize: 15, color: colors.ink }}>{row.person.displayName}</Text>
+              </Pressable>
+              <RunCard row={row} onPress={() => setOpen(row)} />
+            </View>
+          ))}
+          {next !== undefined ? <Button title="Xem thêm" tone="soft" onPress={() => void loadFeed(next)} busy={busy} height={48} /> : null}
         </View>
-      </View>
-
-      <View style={{ gap: 10 }}>
-        <SectionTitle style={{ marginBottom: 0 }}>Theo dõi một người</SectionTitle>
-        <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-end' }}>
-          <View style={{ flex: 1 }}>
-            <Field
-              value={code}
-              onChangeText={(v) => {
-                setCode(cleanCode(v));
-                setFound(undefined);
-                setFindError(undefined);
-              }}
-              placeholder="Mã 8 ký tự"
-              autoCapitalize="characters"
-              autoCorrect={false}
-              maxLength={12}
-              onSubmitEditing={() => void find()}
-            />
-          </View>
-          <Button title="Tìm" tone="ink" onPress={() => void find()} busy={busy && !found} style={{ width: 80 }} height={52} />
-        </View>
-        {findError ? <Text style={[s.err, { marginTop: 0 }]}>{findError}</Text> : null}
-        {found ? (
-          <PersonLine
-            person={found.person}
-            sub={found.relation === 'SELF' ? 'Đây là mã của bạn.' : found.relation === 'PENDING' ? 'Đã gửi lời mời, chờ người này chấp nhận.' : found.relation === 'ACCEPTED' ? 'Bạn đang theo dõi người này.' : undefined}
-            {...(found.relation === 'ACCEPTED' ? { onPress: () => onOpenPerson(found.person.id) } : {})}
-          >
-            {found.relation === 'NONE' ? <SmallButton title="Gửi lời mời theo dõi" tone="accent" disabled={busy} onPress={send} /> : null}
-          </PersonLine>
-        ) : null}
-      </View>
-
-      {!lists && !error ? <ActivityIndicator color={colors.ink} /> : null}
-      {lists ? (
+      ) : (
         <>
-          <View style={{ gap: 8 }}>
-            <SectionTitle count={lists.requests.length} style={{ marginBottom: 0 }}>Lời mời theo dõi</SectionTitle>
-            {lists.requests.length === 0 ? <Empty>Chưa có lời mời nào.</Empty> : null}
-            {lists.requests.map((p) => (
-              <PersonLine key={p.id} person={p} sub={`Gửi ngày ${dayText(p.at)}`}>
-                <SmallButton title="Từ chối" disabled={busy} onPress={() => void act(() => removeFollower(p.id), 'Không từ chối được')} />
-                <SmallButton title="Chấp nhận" tone="accent" disabled={busy} onPress={() => void act(() => acceptFollower(p.id), 'Không chấp nhận được')} />
+          <View style={{ backgroundColor: colors.blk, borderRadius: 24, padding: 18, gap: 10 }}>
+            <Text style={{ fontFamily: fonts.semi, fontSize: 16, color: colors.onblk }}>Link kết bạn của bạn</Text>
+            <Text style={{ fontFamily: fonts.body, fontSize: 13, lineHeight: 19, color: colors.blkmut }}>
+              Gửi cho bạn chạy qua Zalo, Messenger… Họ mở link, bấm “Kết bạn” là hai người xem được buổi chạy đã xong của nhau.
+            </Text>
+            {invite ? (
+              <>
+                <Text selectable style={{ fontFamily: fonts.body, fontSize: 13, color: colors.onblk }}>{invite.url}</Text>
+                <Text style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.blkmut }}>Dùng được tới {dayText(invite.expiresAt)}.</Text>
+              </>
+            ) : (
+              <ActivityIndicator color={colors.onblk} style={{ alignSelf: 'flex-start' }} />
+            )}
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
+              <Button title="Gửi link" onPress={() => invite && shareInvite(invite)} disabled={!invite} style={{ flex: 1 }} height={48} />
+              <Button title="Đổi link" tone="soft" onPress={renew} disabled={!invite || busy} style={{ width: 110 }} height={48} />
+            </View>
+          </View>
+
+          <View style={{ gap: 10 }}>
+            <SectionTitle style={{ marginBottom: 0 }}>Bạn chạy gửi mã?</SectionTitle>
+            <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-end' }}>
+              <View style={{ flex: 1 }}>
+                <Field
+                  value={code}
+                  onChangeText={(v) => {
+                    setCode(cleanCode(v));
+                    setFound(undefined);
+                    setFindError(undefined);
+                  }}
+                  placeholder="Mã 8 ký tự sau /u/"
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  maxLength={12}
+                  onSubmitEditing={() => void find()}
+                />
+              </View>
+              <Button title="Tìm" tone="ink" onPress={() => void find()} busy={busy && !found} style={{ width: 80 }} height={52} />
+            </View>
+            {findError ? <Text style={[s.err, { marginTop: 0 }]}>{findError}</Text> : null}
+            {found ? (
+              <PersonLine
+                person={found.person}
+                sub={found.relation === 'SELF' ? 'Đây là mã của bạn.' : found.relation === 'FRIEND' ? 'Hai bạn đã là bạn bè.' : 'Kết bạn thì hai người xem được buổi chạy đã xong của nhau.'}
+                {...(found.relation === 'FRIEND' ? { onPress: () => onOpenPerson(found.person.id) } : {})}
+              >
+                {found.relation === 'NONE' ? <SmallButton title="Kết bạn" tone="accent" disabled={busy} onPress={join} /> : null}
               </PersonLine>
-            ))}
+            ) : null}
           </View>
 
           <View style={{ gap: 8 }}>
-            <SectionTitle count={lists.followers.length} style={{ marginBottom: 0 }}>Người theo dõi bạn</SectionTitle>
-            {lists.followers.length === 0 ? <Empty>Chưa có ai. Gửi link hồ sơ cho bạn chạy để họ theo dõi bạn.</Empty> : null}
-            {lists.followers.map((p) => (
-              <PersonLine key={p.id} person={p} sub={`Theo dõi từ ${dayText(p.since)}`}>
+            <SectionTitle {...(friends ? { count: friends.length } : {})} style={{ marginBottom: 0 }}>Bạn bè</SectionTitle>
+            {!friends && !error ? <ActivityIndicator color={colors.ink} /> : null}
+            {friends && friends.length === 0 ? <Empty>Chưa có bạn nào. Gửi link kết bạn ở trên.</Empty> : null}
+            {friends?.map((p) => (
+              <PersonLine key={p.id} person={p} sub={`Bạn từ ${dayText(p.since)}`} onPress={() => onOpenPerson(p.id)}>
                 <SmallButton
-                  title="Xoá"
+                  title="Xoá bạn"
                   tone="bad"
                   disabled={busy}
                   onPress={() =>
-                    Alert.alert(`Xoá ${p.displayName} khỏi người theo dõi?`, 'Người này không xem được hồ sơ và lịch sử của bạn nữa. Họ không nhận thông báo.', [
+                    Alert.alert(`Xoá ${p.displayName} khỏi bạn bè?`, 'Hai người không xem được buổi chạy của nhau nữa. Người kia không nhận thông báo.', [
                       { text: 'Giữ lại', style: 'cancel' },
-                      { text: 'Xoá', style: 'destructive', onPress: () => void act(() => removeFollower(p.id), 'Không xoá được') },
+                      { text: 'Xoá bạn', style: 'destructive', onPress: () => void act(() => removeFriend(p.id), 'Không xoá được') },
                     ])
                   }
                 />
               </PersonLine>
             ))}
           </View>
-
-          <View style={{ gap: 8 }}>
-            <SectionTitle count={lists.following.length} style={{ marginBottom: 0 }}>Đang theo dõi</SectionTitle>
-            {lists.following.length === 0 ? <Empty>Bạn chưa theo dõi ai. Nhập mã hồ sơ của bạn chạy ở trên.</Empty> : null}
-            {lists.following.map((p) => (
-              <PersonLine
-                key={p.id}
-                person={p}
-                sub={p.status === 'PENDING' ? 'Chờ chấp nhận' : `Từ ${dayText(p.at)}`}
-                {...(p.status === 'ACCEPTED' ? { onPress: () => onOpenPerson(p.id) } : {})}
-              >
-                <SmallButton
-                  title={p.status === 'PENDING' ? 'Huỷ lời mời' : 'Bỏ theo dõi'}
-                  disabled={busy}
-                  onPress={() =>
-                    p.status === 'PENDING'
-                      ? void act(() => unfollow(p.id), 'Không huỷ được')
-                      : Alert.alert(`Bỏ theo dõi ${p.displayName}?`, 'Muốn xem lại thì phải gửi lời mời mới.', [
-                          { text: 'Giữ lại', style: 'cancel' },
-                          { text: 'Bỏ theo dõi', style: 'destructive', onPress: () => void act(() => unfollow(p.id), 'Không bỏ theo dõi được') },
-                        ])
-                  }
-                />
-              </PersonLine>
-            ))}
-          </View>
         </>
-      ) : null}
+      )}
+      <Text style={{ fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.mut }}>
+        Bạn bè xem được tên, ảnh, ảnh bìa và các buổi chạy đã kết thúc của nhau (cả bản đồ). Không ai thấy email, nhịp tim, nhịp chân hay buổi đang chạy.
+      </Text>
     </ScrollView>
   );
 }
 
-/** Another Runner's profile, seen by an accepted follower: cover, avatar, name, and their finished runs (read only). */
+/** A friend's profile: cover, avatar, name, and their finished runs (read only); "Xoá bạn" at the end. */
 export function PersonScreen({ personId, onBack, onSignedOut }: { personId: string; onBack: () => void; onSignedOut: () => void }) {
   const [person, setPerson] = useState<PersonProfile>();
   const [cover, setCover] = useState<Img | null>();
   const [rows, setRows] = useState<Row[]>();
   const [error, setError] = useState<string>();
   const [open, setOpen] = useState<Row>();
+  const [removing, setRemoving] = useState(false);
+
+  const remove = () => {
+    if (!person) return;
+    Alert.alert(`Xoá ${person.displayName} khỏi bạn bè?`, 'Hai người không xem được buổi chạy của nhau nữa. Người kia không nhận thông báo.', [
+      { text: 'Giữ lại', style: 'cancel' },
+      {
+        text: 'Xoá bạn',
+        style: 'destructive',
+        onPress: () => {
+          setRemoving(true);
+          removeFriend(person.id).then(onBack, async (e: unknown) => {
+            setRemoving(false);
+            const msg = await failure(e, onSignedOut, 'Cần mạng để xoá bạn.');
+            if (msg) Alert.alert('Không xoá được', msg);
+          });
+        },
+      },
+    ]);
+  };
 
   useEffect(() => {
     let live = true;
@@ -322,7 +384,7 @@ export function PersonScreen({ personId, onBack, onSignedOut }: { personId: stri
       } catch (e) {
         const msg = await failure(e, onSignedOut, 'Không tải được hồ sơ.');
         if (live && msg) {
-          setError(e instanceof ApiError && e.status === 404 ? 'Không tìm thấy người này, hoặc bạn không còn theo dõi họ.' : msg);
+          setError(e instanceof ApiError && e.status === 404 ? 'Không tìm thấy người này, hoặc hai bạn không còn là bạn bè.' : msg);
           setCover(null);
         }
       }
@@ -348,7 +410,7 @@ export function PersonScreen({ personId, onBack, onSignedOut }: { personId: stri
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={{ fontFamily: fonts.displayBold, fontSize: 28, letterSpacing: -0.45, color: '#ffffff' }} numberOfLines={1} accessibilityRole="header">{person.displayName}</Text>
                 <Text style={{ fontFamily: fonts.body, fontSize: 13.5, color: 'rgba(255,255,255,0.82)' }}>
-                  {person.followerCount} người theo dõi · theo dõi {person.followingCount}
+                  {person.friendCount} bạn bè
                 </Text>
               </View>
             </View>
@@ -366,6 +428,7 @@ export function PersonScreen({ personId, onBack, onSignedOut }: { personId: stri
               ESTIMATED: cự ly đo dọc tuyến GPX từ vị trí GPS đã khớp tuyến. FILE: số đọc từ file đồng hồ người này đã thêm. Nhịp tim và nhịp chân chỉ chủ tài khoản xem được.
             </Text>
           ) : null}
+          {person && !error ? <Button title="Xoá bạn" tone="soft" onPress={remove} busy={removing} height={48} style={{ marginTop: 12 }} /> : null}
         </View>
       </ScrollView>
     </>

@@ -262,38 +262,44 @@ export async function avatarSource(version: number): Promise<{ uri: string; head
   return { uri: `${await readServerUrl()}/me/avatar?v=${version}`, headers: { Authorization: `Bearer ${token}` } };
 }
 
-/** Following each other: a person seen by others shows only the display name and photos, never the email. */
+/** Friends (kết bạn qua link): a person seen by others shows only the display name and photos, never the email. */
 export interface PersonCard {
   id: string;
   displayName: string;
   hasAvatar: boolean;
 }
-export type Relation = 'SELF' | 'NONE' | 'PENDING' | 'ACCEPTED';
+export type Relation = 'SELF' | 'NONE' | 'FRIEND';
 export interface PersonProfile extends PersonCard {
   hasCover: boolean;
   coverUpdatedAt?: number;
-  followerCount: number;
-  followingCount: number;
+  friendCount: number;
 }
-export interface FollowLists {
-  requests: Array<PersonCard & { at: number }>;
-  followers: Array<PersonCard & { since: number }>;
-  following: Array<PersonCard & { status: 'PENDING' | 'ACCEPTED'; at: number }>;
+export interface Invite {
+  code: string;
+  url: string;
+  expiresAt: number;
 }
-/** The own profile code and its link (`WEB_BASE_URL/u/<code>`); renewing makes the old one stop working. */
-export const myProfileCode = () => authed<{ code: string; url: string }>('/me/profile-code', { method: 'GET' });
-export const renewProfileCode = () => authed<{ code: string; url: string }>('/me/profile-code', { method: 'POST' });
+export type Friend = PersonCard & { since: number };
+export interface FeedPage {
+  items: Array<{ person: PersonCard; session: SessionSummary }>;
+  next?: number;
+}
+
+/** The invite link while it works (7 days, proposed); a new one once it has expired. */
+export const myFriendLink = () => authed<Invite>('/me/profile-code', { method: 'GET' });
+/** A new link: the old one stops working; friends stay friends. */
+export const renewFriendLink = () => authed<Invite>('/me/profile-code', { method: 'POST' });
 export const previewPerson = (code: string) => authed<{ person: PersonCard; relation: Relation }>(`/people/code/${enc(code)}`, { method: 'GET' });
-export const requestFollow = (code: string) => authed<{ person: PersonCard; relation: Relation }>('/follows', { method: 'POST', json: { code } });
-export const listFollows = () => authed<FollowLists>('/follows', { method: 'GET' });
-/** Cancel a request or stop following. */
-export const unfollow = (userId: string) => authed<{ ok: true }>(`/follows/${enc(userId)}`, { method: 'DELETE' });
-export const acceptFollower = (userId: string) => authed<{ follower: PersonCard }>(`/follows/requests/${enc(userId)}/accept`, { method: 'POST' });
-/** Decline a request or remove a follower: they lose access at once. */
-export const removeFollower = (userId: string) => authed<{ ok: true }>(`/follows/followers/${enc(userId)}`, { method: 'DELETE' });
-/** Only for oneself or an accepted follower; anyone else gets 404. Finished runs only, newest first. */
+/** Becomes friends with the owner of the link at once, both ways. */
+export const joinFriend = (code: string) => authed<{ person: PersonCard; relation: Relation }>('/friends', { method: 'POST', json: { code } });
+export const listFriends = () => authed<{ friends: Friend[] }>('/friends', { method: 'GET' });
+/** Ends the friendship: both lose access at once. */
+export const removeFriend = (userId: string) => authed<{ ok: true }>(`/friends/${enc(userId)}`, { method: 'DELETE' });
+/** Finished runs of friends, newest first; `before` (a start time) pages back. */
+export const getFeed = (before?: number) => authed<FeedPage>(`/feed${before !== undefined ? `?before=${before}` : ''}`, { method: 'GET' });
+/** Only for oneself or a friend; anyone else gets 404. Finished runs only, newest first. */
 export const getPerson = (id: string) => authed<{ person: PersonProfile; sessions: SessionSummary[] }>(`/people/${enc(id)}`, { method: 'GET' });
-/** Same as the own result, without heart rate and cadence (the server never sends them to followers). */
+/** Same as the own result, without heart rate and cadence (the server never sends them to friends). */
 export const getPersonRun = (id: string, sessionId: string) =>
   authed<RunResultBody>(`/people/${enc(id)}/sessions/${enc(sessionId)}/result`, { method: 'GET' });
 /** Where `<Image>` loads another person's avatar or cover from (private, with the sign-in header). */
