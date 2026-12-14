@@ -1,9 +1,10 @@
 import { DEFAULT_RACE_START_CONFIG } from '@runcheer/geo-core';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { ApiError, deleteRace, deleteSession, getRunResult, listRaces, listSessions, type RaceSummary, type SessionSummary } from '../api';
 import { loadRaces } from '../races';
 import { Route3DView } from '../route-3d-view';
+import { ShareImageModal, shareInputOf } from '../share-image-view';
 import { analyzeRun, clock, day, fileTagText, hm, km, pace, PaceChart, PaceTable, type RunResultData, type RunView } from '../run-view';
 import { clearAuth } from '../storage';
 import { colors, fonts, s } from '../theme';
@@ -198,6 +199,9 @@ export function RunResult({ row, onBack, onDelete, busy = false, owner }: { row:
   const { result, view } = row;
   const summary = view.summary;
   const planned = result.raceRoute && result.raceRoute.points.length >= 2 ? result.raceRoute.points : undefined;
+  // Only the Runner's own finished runs: a friend's run is theirs to share.
+  const shareInput = useMemo(() => (!owner && result.session.status === 'ENDED' ? shareInputOf(result, view, titleOf(result)) : undefined), [owner, result, view]);
+  const [sharing, setSharing] = useState(false);
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 60, paddingBottom: 48, gap: 16 }}>
@@ -230,6 +234,12 @@ export function RunResult({ row, onBack, onDelete, busy = false, owner }: { row:
           <Tag view={view} onDark />
         </View>
       </View>
+      {shareInput ? (
+        <>
+          <Button title="Ảnh chia sẻ" tone="ink" onPress={() => setSharing(true)} />
+          <ShareImageModal input={shareInput} open={sharing} onClose={() => setSharing(false)} />
+        </>
+      ) : null}
 
       {result.route && view.map ? (
         <View style={{ gap: 8 }}>
