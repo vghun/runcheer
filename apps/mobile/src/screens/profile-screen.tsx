@@ -1,7 +1,8 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
-import { ApiError, avatarSource, deleteAccount, getMe, removeAvatar, renameMe, uploadAvatar, type Profile } from '../api';
+import { ApiError, avatarSource, coverSource, deleteAccount, getMe, removeAvatar, removeCover, renameMe, uploadAvatar, uploadCover, type Profile } from '../api';
+import { CoverPhoto, shrinkCover } from '../cover';
 import { base64ToBytes } from '../base64';
 import { clearAuth, readAuth, saveAuth } from '../storage';
 import { colors, fonts, s } from '../theme';
@@ -14,7 +15,8 @@ export function ProfileScreen({ onBack, onRenamed, onSignedOut }: { onBack: () =
   const [profile, setProfile] = useState<Profile>();
   const [name, setName] = useState('');
   const [photo, setPhoto] = useState<{ uri: string; headers: Record<string, string> }>();
-  const [busy, setBusy] = useState<'name' | 'photo' | 'delete'>();
+  const [cover, setCover] = useState<{ uri: string; headers: Record<string, string> }>();
+  const [busy, setBusy] = useState<'name' | 'photo' | 'cover' | 'delete'>();
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState<string>();
   const [deleting, setDeleting] = useState(false);
@@ -34,6 +36,7 @@ export function ProfileScreen({ onBack, onRenamed, onSignedOut }: { onBack: () =
   const show = useCallback(async (p: Profile) => {
     setProfile(p);
     setPhoto(p.hasAvatar ? await avatarSource(Date.now()) : undefined);
+    setCover(p.hasCover ? await coverSource(p.coverUpdatedAt ?? Date.now()) : undefined);
   }, []);
 
   useEffect(() => {
@@ -81,6 +84,39 @@ export function ProfileScreen({ onBack, onRenamed, onSignedOut }: { onBack: () =
       setSaved('Đã đổi ảnh đại diện.');
     } catch (e) {
       await failed(e, 'Không tải ảnh lên được.');
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  /** Cover of the home screen: shrunk on the phone (1600 px JPEG) before upload. */
+  async function pickCover() {
+    setError(undefined);
+    setSaved(undefined);
+    const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
+    const asset = picked.canceled ? undefined : picked.assets[0];
+    if (!asset) return;
+    setBusy('cover');
+    try {
+      const bytes = await shrinkCover(asset.uri, asset.width, asset.height);
+      await show((await uploadCover(bytes)).profile);
+      setSaved('Đã đổi ảnh bìa.');
+    } catch (e) {
+      await failed(e, 'Không tải ảnh bìa lên được.');
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  async function defaultCover() {
+    setBusy('cover');
+    setError(undefined);
+    setSaved(undefined);
+    try {
+      await show((await removeCover()).profile);
+      setSaved('Đã dùng lại ảnh mặc định.');
+    } catch (e) {
+      await failed(e, 'Không đổi được ảnh bìa.');
     } finally {
       setBusy(undefined);
     }
@@ -163,6 +199,30 @@ export function ProfileScreen({ onBack, onRenamed, onSignedOut }: { onBack: () =
                 ) : null}
               </View>
               <Text style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.mut, textAlign: 'center' }}>PNG, JPEG hoặc WebP, tối đa 2 MB. Chỉ bạn xem được ảnh này.</Text>
+            </Card>
+
+            <Card style={{ gap: 12, padding: 0 }}>
+              <CoverPhoto key={cover?.uri ?? 'default'} source={cover} height={150}>
+                {busy === 'cover' ? (
+                  <View style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.35)' }}>
+                    <ActivityIndicator color="#fff" />
+                  </View>
+                ) : null}
+              </CoverPhoto>
+              <View style={{ paddingHorizontal: 18, paddingBottom: 18, gap: 10 }}>
+                <Text style={{ fontFamily: fonts.semi, fontSize: 15, color: colors.ink }}>Ảnh bìa</Text>
+                <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                  <Pressable onPress={() => void pickCover()} disabled={busy !== undefined} style={({ pressed }) => [chip, pressed && { backgroundColor: colors.sf2 }]}>
+                    <Text style={chipText}>Chọn ảnh</Text>
+                  </Pressable>
+                  {profile.hasCover ? (
+                    <Pressable onPress={() => void defaultCover()} disabled={busy !== undefined} style={({ pressed }) => [chip, pressed && { backgroundColor: colors.sf2 }]}>
+                      <Text style={chipText}>Dùng ảnh mặc định</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+                <Text style={{ fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.mut }}>Hiện ở trang chủ app và trang "Race của bạn" trên web. Ảnh được thu nhỏ trên máy rồi lưu riêng tư; cổ động viên không thấy.</Text>
+              </View>
             </Card>
 
             <Card style={{ gap: 12, padding: 18 }}>

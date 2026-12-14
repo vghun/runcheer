@@ -68,6 +68,10 @@ export interface Profile {
   email: string;
   displayName: string;
   hasAvatar: boolean;
+  /** Own cover photo of the home screen; absent or false: the default photo. */
+  hasCover?: boolean;
+  /** Changes with each new cover. */
+  coverUpdatedAt?: number;
   role?: 'RUNNER';
 }
 
@@ -213,13 +217,19 @@ export const renameMe = (displayName: string) => authed<{ profile: Profile }>('/
 export const removeAvatar = () => authed<{ profile: Profile }>('/me/avatar', { method: 'DELETE' });
 export const deleteAccount = (password: string) => authed<undefined>('/me', { method: 'DELETE', json: { password } });
 
+export const removeCover = () => authed<{ profile: Profile }>('/me/cover', { method: 'DELETE' });
+
 /** Raw image bytes; the server checks the type from the bytes (PNG, JPEG, WebP, at most 2 MB). */
-export async function uploadAvatar(bytes: Uint8Array): Promise<{ profile: Profile }> {
+export const uploadAvatar = (bytes: Uint8Array) => uploadImage('/me/avatar', bytes);
+/** Cover photo, already shrunk on the phone (same checks on the server as the avatar). */
+export const uploadCover = (bytes: Uint8Array) => uploadImage('/me/cover', bytes);
+
+async function uploadImage(path: '/me/avatar' | '/me/cover', bytes: Uint8Array): Promise<{ profile: Profile }> {
   const token = await readToken();
   if (!token) throw new ApiError(401, 'Bạn cần đăng nhập.', 'NOT_SIGNED_IN');
   let res: Response;
   try {
-    res = await fetch(`${await readServerUrl()}/me/avatar`, {
+    res = await fetch(`${await readServerUrl()}${path}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${token}` },
       body: bytes.buffer as ArrayBuffer,
@@ -229,6 +239,13 @@ export async function uploadAvatar(bytes: Uint8Array): Promise<{ profile: Profil
   }
   if (!res.ok) throw await errorOf(res);
   return (await res.json()) as { profile: Profile };
+}
+
+/** Where `<Image>` loads the own cover from (private, with the sign-in header). */
+export async function coverSource(version: number): Promise<{ uri: string; headers: Record<string, string> } | undefined> {
+  const token = await readToken();
+  if (!token) return undefined;
+  return { uri: `${await readServerUrl()}/me/cover?v=${version}`, headers: { Authorization: `Bearer ${token}` } };
 }
 
 /** Where `<Image>` loads the avatar from, with the sign-in header (the file is private). */

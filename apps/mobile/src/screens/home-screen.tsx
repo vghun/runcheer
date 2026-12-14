@@ -1,14 +1,16 @@
 import { createTracker, daysBetween, DEFAULT_RACE_START_CONFIG, localDate, raceCountdown, type RaceCountdown } from '@runcheer/geo-core';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Text, View } from 'react-native';
-import { ApiError, avatarSource, getMe, startSession, type RaceSummary } from '../api';
+import { ApiError, avatarSource, coverSource, getMe, startSession, type RaceSummary } from '../api';
+import { StatusBar } from 'expo-status-bar';
+import { CoverPhoto } from '../cover';
 import { initialRunState, type RunInfo } from '../engine/types';
 import { askLocationPermissions, startTracking } from '../location';
 import { askNotificationPermission, cancelReadyReminder } from '../notifications';
 import { PickedSummary, pickGpx, type Picked } from '../gpx-pick';
 import { analyzeRaceRoute, armRace, cachedRaceDetail, canPressReady, loadRaces, raceDetail, readyOpensAt } from '../races';
 import { clearAuth, readServerUrl, readToken, saveNewRun } from '../storage';
-import { Tagline } from '../brand';
+import { BrandMark, TAGLINE } from '../brand';
 import { PHOTOS, PhotoCredit, PhotoShade } from '../photos';
 import { colors, fonts, s } from '../theme';
 import { Button, Card, Chevron, DashedButton, Dot, Field, LockIcon, RoundButton, ShareIcon, Sheet } from '../ui';
@@ -272,6 +274,8 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
   const [sheet, setSheet] = useState<'none' | 'menu' | 'free'>('none');
   const [allRaces, setAllRaces] = useState<RaceSummary[]>([]);
   const [photo, setPhoto] = useState<{ uri: string; headers: Record<string, string> }>();
+  /** undefined while asking; null: the default photo. */
+  const [cover, setCover] = useState<{ uri: string; headers: Record<string, string> } | null>();
   // The avatar is loaded each time the home screen opens (also after the profile screen changed it).
   // Without network the initial stays: the photo is a nice-to-have, never a reason to show an error.
   useEffect(() => {
@@ -280,9 +284,14 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
       try {
         const { profile } = await getMe();
         const src = profile.hasAvatar ? await avatarSource(Date.now()) : undefined;
-        if (live) setPhoto(src);
+        const cv = profile.hasCover ? await coverSource(profile.coverUpdatedAt ?? Date.now()) : undefined;
+        if (live) {
+          setPhoto(src);
+          setCover(cv ?? null);
+        }
       } catch {
-        /* keep the initial */
+        // Offline: the default photo.
+        if (live) setCover(null);
       }
     })();
     return () => {
@@ -354,35 +363,43 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
 
   return (
     <>
-      <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 60, paddingBottom: 48, gap: 20 }}>
-        <Tagline />
-        {countdown ? <CountdownBanner countdown={countdown} /> : null}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <Pressable onPress={onProfile} accessibilityRole="button" accessibilityLabel="Hồ sơ" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            {avatar(44)}
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.mut }}>Xin chào,</Text>
-              <Text style={{ fontFamily: fonts.display, fontSize: 21, letterSpacing: -0.6, color: colors.ink }} numberOfLines={1}>{displayName}</Text>
+      <StatusBar style="light" />
+      <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: 48 }}>
+        <CoverPhoto source={cover ?? undefined} pending={cover === undefined} height={340} rounded={30}>
+          <View style={{ position: 'absolute', top: 56, right: 18, flexDirection: 'row', gap: 10 }}>
+            <RoundButton label="Chia sẻ cho người thân" tone="glassDark" size={44} onPress={onShare}>
+              <ShareIcon color="#ffffff" />
+            </RoundButton>
+            <RoundButton label="Tài khoản" tone="glassDark" size={44} onPress={() => setSheet('menu')}>
+              <View style={{ flexDirection: 'row', gap: 3 }}>
+                <Dot color="#ffffff" size={4} />
+                <Dot color="#ffffff" size={4} />
+                <Dot color="#ffffff" size={4} />
+              </View>
+            </RoundButton>
+          </View>
+          <Pressable onPress={onProfile} accessibilityRole="button" accessibilityLabel="Hồ sơ" style={{ position: 'absolute', left: 18, right: 18, bottom: 38, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+            <View style={{ borderRadius: 30, borderWidth: 2.5, borderColor: 'rgba(255,255,255,0.92)' }}>{avatar(54)}</View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ fontFamily: fonts.body, fontSize: 13.5, color: 'rgba(255,255,255,0.82)' }}>Xin chào,</Text>
+              <Text style={{ fontFamily: fonts.displayBold, fontSize: 28, letterSpacing: -0.9, color: '#ffffff' }} numberOfLines={1}>{displayName}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }} accessibilityLabel={TAGLINE}>
+                <BrandMark onDark />
+                <Text style={{ fontFamily: fonts.semi, fontSize: 12.5, letterSpacing: 0.2, color: colors.ac }}>{TAGLINE}</Text>
+              </View>
             </View>
           </Pressable>
-          <RoundButton label="Chia sẻ cho người thân" tone="sf" size={44} onPress={onShare}>
-            <ShareIcon />
-          </RoundButton>
-          <RoundButton label="Tài khoản" tone="sf" size={44} onPress={() => setSheet('menu')}>
-            <View style={{ flexDirection: 'row', gap: 3 }}>
-              <Dot color={colors.ink} size={4} />
-              <Dot color={colors.ink} size={4} />
-              <Dot color={colors.ink} size={4} />
-            </View>
-          </RoundButton>
-        </View>
+        </CoverPhoto>
 
+        <View style={{ paddingHorizontal: 18, paddingTop: 18, gap: 20 }}>
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <Tile title="Lịch tập" sub="Bài hôm nay, lịch, nhóm HLV" onPress={onTraining} />
           <Tile title="Lịch sử race" sub="Kết quả, pace từng km" onPress={onHistory} />
         </View>
+        {countdown ? <CountdownBanner countdown={countdown} /> : null}
 
         <Races onArmed={onStarted} onCreate={onCreateRace} onOpen={onOpenRace} onSignedOut={onSignedOut} onFree={() => setSheet('free')} onLoaded={setAllRaces} />
+        </View>
       </ScrollView>
 
       <Sheet open={sheet === 'menu'} onClose={() => setSheet('none')}>

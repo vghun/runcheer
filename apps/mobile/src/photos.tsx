@@ -20,7 +20,7 @@ export type Photo = (typeof PHOTOS)[keyof typeof PHOTOS];
  * Darkens the top of a photo (for the buttons and the clock) and fades its bottom into the page, drawn as thin
  * bands: no gradient library is needed. `fadeFrom` is where the fade to the page starts (0–1).
  */
-export function PhotoShade({ height, top = 0.45, fadeFrom = 0.55, to = colors.bg }: { height: number; top?: number; fadeFrom?: number; to?: string }) {
+export function PhotoShade({ height, top = 0.45, fadeFrom = 0.55, to = colors.bg, maxFade = 1 }: { height: number; top?: number; fadeFrom?: number; to?: string; maxFade?: number }) {
   const bands = 24;
   return (
     <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }} pointerEvents="none">
@@ -31,7 +31,7 @@ export function PhotoShade({ height, top = 0.45, fadeFrom = 0.55, to = colors.bg
         return (
           <View key={i} style={{ height: height / bands }}>
             {dark > 0 ? <View style={{ flex: 1, backgroundColor: `rgba(0,0,0,${dark.toFixed(3)})` }} /> : null}
-            {fade > 0 ? <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: to, opacity: Math.min(1, fade) }} /> : null}
+            {fade > 0 ? <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: to, opacity: Math.min(1, fade) * maxFade }} /> : null}
           </View>
         );
       })}
