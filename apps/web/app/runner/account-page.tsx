@@ -149,7 +149,7 @@ function CoverSettings() {
     <section className="rn-box ac-cover" id="cover">
       <div className="rn-box-head">
         <b>Ảnh bìa</b>
-        <span>Hiện ở đầu trang "Race của bạn" và trang chủ app. Chỉ bạn thấy, cổ động viên không thấy.</span>
+        <span>Hiện ở đầu trang Race và trang chủ app. Chỉ bạn thấy, cổ động viên không thấy.</span>
       </div>
       <Cover />
       <div className="rn-actions">

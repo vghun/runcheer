@@ -31,13 +31,18 @@ export function SiteNav({ children, links }: { children?: ReactNode; links?: Rea
 }
 
 /** Bottom of every page: a note, the map credit on pages that show a map (it must stay visible there), the big wordmark. */
-export function SiteFooter({ note, map = false }: { note?: ReactNode; map?: boolean }) {
+export function SiteFooter({ note, map = false, tools = false }: { note?: ReactNode; map?: boolean; tools?: boolean }) {
   return (
     <footer className="sp-foot">
       <div className="sp-foot-in">
         <div className="sp-foot-note">
           <span>{note ?? 'Người thân xem bạn chạy, không cần cài app.'}</span>
           {map ? <span>Bản đồ: OpenFreeMap · © OpenMapTiles · dữ liệu © OpenStreetMap</span> : null}
+          {tools ? (
+            <span className="sp-foot-tools">
+              Công cụ: <Link href="/">Xem tuyến</Link> · <Link href="/replay">Phát lại track</Link>
+            </span>
+          ) : null}
         </div>
         <p className="sp-foot-tag">
           <span lang="en">{TAGLINE}.</span> {TAGLINE_VI}

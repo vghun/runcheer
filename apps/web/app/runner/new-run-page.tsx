@@ -187,7 +187,7 @@ function NewRun() {
       {picked.kind !== 'ready' && (
         <>
           {error && <p className="rn-err" role="alert">{error}</p>}
-          <Link href="/runs" className="rn-back">← Danh sách race</Link>
+          <Link href="/runs" className="rn-back">← Race</Link>
         </>
       )}
     </div>

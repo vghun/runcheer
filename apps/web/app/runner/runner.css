@@ -507,3 +507,24 @@ a.pp-who:hover b { text-decoration: underline; }
 .pp-card { align-items: center; text-align: center; max-width: 520px; }
 .pp-big { font-family: var(--f-display); font-size: 28px; letter-spacing: -.03em; }
 .pp-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: var(--ac); color: var(--acInk); font-size: 11px; font-weight: 700; vertical-align: 2px; }
+
+/* Avatar ring marks the profile page as the current one (it is no longer a menu item). */
+.rn-user-link.on { box-shadow: 0 0 0 2px var(--bg, #f2f1ec), 0 0 0 4px var(--ac, #cdf23f); }
+.sp-foot-tools a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+
+/* /runs: one line pointing to the history (finished and passed races live there). */
+.rl-to-history { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 18px; padding: 16px 20px; border-radius: 22px; background: var(--sf); box-shadow: 0 0 0 1px var(--line) inset; color: var(--ink); text-decoration: none; transition: background .2s; }
+.rl-to-history:hover { background: var(--sf2); text-decoration: none; }
+.rl-to-history > span:first-child { display: grid; gap: 2px; }
+.rl-to-history b { font-size: 15px; font-weight: 600; }
+.rl-to-history small { color: var(--mut); font-size: 13px; }
+.rl-to-history > span:last-child { font-size: 20px; }
+.hs-row.hs-missed:hover { transform: none; box-shadow: none; }
+.hs-missed .hs-name a { color: var(--ink); }
+
+/* Tabs of "Tập luyện": Hôm nay · Lịch · Nhóm HLV. */
+.tt-tabs { display: flex; gap: 4px; width: fit-content; max-width: 100%; margin-bottom: 24px; padding: 4px; border-radius: 16px; background: var(--sf2); }
+.tt-tabs a { min-height: 40px; display: inline-flex; align-items: center; padding: 0 18px; border-radius: 12px; color: var(--mut); font: 600 14px var(--f-body); text-decoration: none; white-space: nowrap; }
+.tt-tabs a:hover { color: var(--ink); text-decoration: none; }
+.tt-tabs a.on { background: var(--sf); color: var(--ink); box-shadow: 0 1px 0 var(--line), 0 6px 16px -12px rgba(0,0,0,.4); }
+.tt-tabs a:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }

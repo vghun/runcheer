@@ -39,8 +39,6 @@ function DateBlock({ ms, small = false }: { ms: number; small?: boolean }) {
   );
 }
 
-type PastItem = { kind: 'race'; race: RaceSummary; at: number } | { kind: 'run'; run: SessionSummary; at: number };
-
 function Runs() {
   const { call, profile } = useRunner();
   const [sessions, setSessions] = useState<SessionSummary[]>();
@@ -100,9 +98,6 @@ function Runs() {
       void act(async () => void (await call(`/races/${r.id}`, { method: 'DELETE' })));
     }
   };
-  const deleteRun = (s: SessionSummary) => {
-    if (confirm('Xoá buổi chạy này cùng vị trí và pace đã ghi? Không khôi phục được.')) void act(async () => void (await call(`/sessions/${s.id}`, { method: 'DELETE' })));
-  };
   const endRun = (s: SessionSummary) => {
     if (confirm('Kết thúc buổi chạy này? Không thể tiếp tục sau khi kết thúc.')) void act(async () => void (await call(`/sessions/${s.id}/end`, { method: 'POST' })));
   };
@@ -139,10 +134,8 @@ function Runs() {
   const liveRaces = races.filter((r) => r.status === 'LIVE');
   const liveRuns = freeRuns.filter((s) => s.status === 'LIVE');
   const upcoming = races.filter((r) => (r.status === 'DRAFT' || r.status === 'SHARED') && !isPastUnstarted(r, now)).sort((a, b) => a.scheduledStartAt - b.scheduledStartAt);
-  const past: PastItem[] = [
-    ...races.filter((r) => r.status === 'FINISHED' || isPastUnstarted(r, now)).map((race) => ({ kind: 'race' as const, race, at: race.startedAt ?? race.scheduledStartAt })),
-    ...freeRuns.filter((s) => s.status === 'ENDED').map((run) => ({ kind: 'run' as const, run, at: run.startedAt })),
-  ].sort((a, b) => b.at - a.at);
+  // Finished races, races whose day passed without a run, and finished free runs: all live in the history now.
+  const past = races.filter((r) => r.status === 'FINISHED' || isPastUnstarted(r, now)).length + freeRuns.filter((s) => s.status === 'ENDED').length;
   // Only links that still work are listed (revoked ones and links of deleted runs are not shown).
   const activeLinks = links.filter((l) => l.status === 'ACTIVE' && linkLabel(l.scope) !== undefined);
   const runOf = (r: RaceSummary) => sessions.find((s) => s.id === r.sessionId);
@@ -187,8 +180,8 @@ function Runs() {
       )}
       <div className="rn-top">
         <div>
-          <span className="eyebrow">Quản lý</span>
-          <h1 className="rn-h1">Race của bạn</h1>
+          <span className="eyebrow">Sắp chạy</span>
+          <h1 className="rn-h1">Race</h1>
         </div>
         <Link href="/runs/new" className="sp-btn primary rn-big"><span aria-hidden>+</span> Tạo race</Link>
       </div>
@@ -272,52 +265,14 @@ function Runs() {
             )}
           </section>
 
-          <section>
-            <h2 className="rl-group">Đã qua <span>{past.length}</span></h2>
-            {past.length === 0 ? (
-              <>
-                <p className="rn-empty">Chưa có buổi chạy nào. Buổi chạy được ghi bằng app điện thoại.</p>
-                <PhotoStrip />
-              </>
-            ) : (
-              <ul className="rl-past">
-                {past.map((item) =>
-                  item.kind === 'race' ? (
-                    <li key={item.race.id}>
-                      <DateBlock ms={item.at} small />
-                      <div className="rl-body">
-                        <Link href={`/runs/${item.race.id}`} className="rl-past-name">{item.race.name}</Link>
-                        <small>
-                          {item.race.status === 'FINISHED'
-                            ? `Đã chạy · bắt đầu ${when(item.race.startedAt ?? item.race.scheduledStartAt)}`
-                            : `Không bắt đầu · dự kiến ${when(item.race.scheduledStartAt)}`}
-                        </small>
-                      </div>
-                      <div className="rl-actions">
-                        <Link href={`/runs/${item.race.id}`} className="sp-btn ghost rl-xs">Xem</Link>
-                        <button type="button" className="rl-text-del" disabled={busy} onClick={() => deleteRace(item.race)}>Xoá</button>
-                      </div>
-                    </li>
-                  ) : (
-                    <li key={item.run.id}>
-                      <DateBlock ms={item.at} small />
-                      <div className="rl-body">
-                        <span className="rl-past-name">{item.run.raceName ?? 'Chạy tự do'}</span>
-                        <small>
-                          {time(item.run.startedAt)}
-                          {item.run.endedAt !== undefined && `–${time(item.run.endedAt)}`} · {day(item.run.startedAt)}
-                        </small>
-                      </div>
-                      <div className="rl-actions">
-                        <button type="button" className="sp-btn ghost rl-xs" disabled={busy} onClick={() => void createLink({ kind: 'SESSION', sessionId: item.run.id }, runName(item.run))}>Tạo liên kết</button>
-                        <button type="button" className="rl-text-del" disabled={busy} onClick={() => deleteRun(item.run)}>Xoá</button>
-                      </div>
-                    </li>
-                  ),
-                )}
-              </ul>
-            )}
-          </section>
+          <Link href="/history" className="rl-to-history">
+            <span>
+              <b>Đã chạy xong hoặc đã qua giờ?</b>
+              <small>{past > 0 ? `${past} race và buổi chạy` : 'Kết quả, pace từng km'} nằm trong Lịch sử.</small>
+            </span>
+            <span aria-hidden>→</span>
+          </Link>
+          {upcoming.length === 0 && past === 0 ? <PhotoStrip /> : null}
         </div>
 
         <aside className="rl-aside" aria-label="Liên kết đang hoạt động">

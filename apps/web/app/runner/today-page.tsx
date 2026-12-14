@@ -22,6 +22,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { AssignedActions, kmText, statusLabel, StepsList } from './plan-ui';
 import { RunnerShell, useRunner } from './runner-shell';
+import { TrainingTabs } from './training-tabs';
 
 const WEEKDAY_LONG = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ nhật'];
 /** Coach workouts and the Runner's own ones are looked up this many days ahead for "next". */
@@ -39,6 +40,7 @@ const itemKm = (item: FocusItem) =>
 export function TodayPage() {
   return (
     <RunnerShell active="training">
+      <TrainingTabs on="today" />
       <Today />
     </RunnerShell>
   );
@@ -107,11 +109,6 @@ function Today() {
           <span>Xem cả lịch →</span>
         </Link>
       )}
-
-      <div className="td-links">
-        <Link href="/training/plan" className="sp-btn rl-sm">Xem cả lịch</Link>
-        <Link href="/coach" className="rn-quiet">Nhóm bạn làm HLV</Link>
-      </div>
     </div>
   );
 }

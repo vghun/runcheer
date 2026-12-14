@@ -108,26 +108,23 @@ export function RunnerShell({ children, active }: { children: ReactNode; active:
         <SiteNav
           links={
             <>
-              <Link href="/runs" className={active === 'runs' ? 'on' : ''}>Race của bạn</Link>
-              <Link href="/runs/new" className={active === 'new' ? 'on' : ''}>Tạo race</Link>
-              <Link href="/training" className={active === 'training' ? 'on' : ''}>Lịch tập</Link>
-              <Link href="/coach" className={active === 'coach' ? 'on' : ''}>Nhóm</Link>
+              {/* Four sections (owner's choice 14/12/2026); the profile opens from the avatar on the right. */}
+              <Link href="/runs" className={active === 'runs' || active === 'new' ? 'on' : ''}>Race</Link>
+              <Link href="/training" className={active === 'training' || active === 'coach' ? 'on' : ''}>Tập luyện</Link>
               <Link href="/history" className={active === 'history' ? 'on' : ''}>Lịch sử</Link>
               <PeopleLink on={active === 'people'} />
-              <Link href="/account" className={active === 'account' ? 'on' : ''}>Tài khoản</Link>
-              <Link href="/">Xem tuyến</Link>
             </>
           }
         >
           <span className="rn-user">
-            <Link href="/account" className="rn-user-link" title={value.profile.displayName} aria-label={`Tài khoản: ${value.profile.displayName}`}>
+            <Link href="/account" className={`rn-user-link${active === 'account' ? ' on' : ''}`} title={`Hồ sơ: ${value.profile.displayName}`} aria-label={`Hồ sơ: ${value.profile.displayName}`}>
               <Avatar size={34} />
             </Link>
             <button type="button" className="rn-signout" onClick={() => void value.signOut()}>Đăng xuất</button>
           </span>
         </SiteNav>
         <main className="sp-wrap rn-main">{children}</main>
-        <SiteFooter map={active === 'new'} />
+        <SiteFooter map={active === 'new'} tools />
       </div>
     </Ctx.Provider>
   );

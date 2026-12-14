@@ -339,7 +339,7 @@ function PersonView({ personId }: { personId: string }) {
         </div>
       </Cover>
       <section className="sp-section">
-        <SectionHead eyebrow="Đã chạy" title="Lịch sử race" aside={<Link href="/people" className="rn-quiet">← Bạn chạy</Link>} />
+        <SectionHead eyebrow="Đã chạy" title="Lịch sử" aside={<Link href="/people" className="rn-quiet">← Bạn chạy</Link>} />
         {!rows ? <p className="rn-empty">Đang tải…</p> : null}
         {rows && rows.length === 0 ? <p className="rn-empty">{person.displayName} chưa có buổi chạy nào kết thúc.</p> : null}
         {rows && rows.length > 0 ? <RunRows rows={rows} hrefOf={(sid) => `${base}/runs/${encodeURIComponent(sid)}`} /> : null}

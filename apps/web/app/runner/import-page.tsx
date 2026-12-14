@@ -110,7 +110,7 @@ function ImportRun() {
   return (
     <div className="rn-page nr-page">
       <div className="rn-intro">
-        <span className="eyebrow">Lịch sử race</span>
+        <span className="eyebrow">Lịch sử</span>
         <h1 className="rn-h1">Thêm buổi đã chạy</h1>
         <p>
           Chọn file của buổi chạy tải từ Garmin Connect hoặc Strava (.tcx, .fit, .gpx hay .zip). File được đọc ngay trên máy bạn; chỉ đường chạy, thời gian, nhịp tim và nhịp chân được gửi lên, không gửi nguyên file.
@@ -181,7 +181,7 @@ function ImportRun() {
         />
       )}
 
-      {picked.kind !== 'ready' && <Link href="/history" className="rn-back">← Lịch sử race</Link>}
+      {picked.kind !== 'ready' && <Link href="/history" className="rn-back">← Lịch sử</Link>}
     </div>
   );
 }

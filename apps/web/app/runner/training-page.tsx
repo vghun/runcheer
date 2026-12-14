@@ -26,6 +26,7 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties, type For
 import Link from 'next/link';
 import { AssignedActions, kmText, MyGroups, Sheet, statusLabel, StepsList, toneStyle } from './plan-ui';
 import { RunnerShell, useRunner } from './runner-shell';
+import { TrainingTabs } from './training-tabs';
 
 type View = 'week' | 'month';
 
@@ -41,6 +42,7 @@ const typeStyle = (type: WorkoutType) => {
 export function TrainingPage() {
   return (
     <RunnerShell active="training">
+      <TrainingTabs on="plan" />
       <TrainingCalendar />
     </RunnerShell>
   );
@@ -142,7 +144,6 @@ function TrainingCalendar() {
     <div className="rn-page tr-page">
       <div className="rn-top">
         <div>
-          <Link href="/training" className="rn-back">← Bài hôm nay</Link>
           <span className="eyebrow">Kế hoạch của bạn</span>
           <h1 className="rn-h1">Lịch tập</h1>
         </div>

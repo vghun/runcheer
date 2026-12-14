@@ -2,6 +2,7 @@
 
 import {
   activitySourceLabel,
+  DEFAULT_RACE_START_CONFIG,
   formatPace,
   runMap,
   runSummary,
@@ -21,7 +22,7 @@ import { RouteMap3D } from '../route-map-3d';
 import { clock } from '../spectator/splits';
 import { RunnerShell, useRunner } from './runner-shell';
 
-import type { SessionSummary } from './api';
+import type { RaceSummary, SessionSummary } from './api';
 
 export interface RunResult {
   session: SessionSummary;
@@ -114,11 +115,21 @@ function HistoryList() {
   const { call } = useRunner();
   const [rows, setRows] = useState<Array<{ result: RunResult; view: RunView }>>();
   const [error, setError] = useState<string>();
+  /** Races whose day passed without a run (3 h after the start time, when auto start gives up); same rule as the app. */
+  const [missed, setMissed] = useState<RaceSummary[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     void (async () => {
       try {
-        const { sessions } = await call<{ sessions: SessionSummary[] }>('/sessions');
+        const [{ sessions }, { races }] = await Promise.all([call<{ sessions: SessionSummary[] }>('/sessions'), call<{ races: RaceSummary[] }>('/races')]);
+        const now = Date.now();
+        setMissed(
+          races
+            .filter((r) => (r.status === 'DRAFT' || r.status === 'SHARED') && now > r.scheduledStartAt + DEFAULT_RACE_START_CONFIG.autoStartGiveUpMs)
+            .sort((a, b) => b.scheduledStartAt - a.scheduledStartAt),
+        );
         const ended = sessions.filter((s) => s.status === 'ENDED').sort((a, b) => b.startedAt - a.startedAt).slice(0, 50);
         const results = await Promise.all(ended.map((s) => call<RunResult>(`/sessions/${encodeURIComponent(s.id)}/result`)));
         setRows(results.map((result) => ({ result, view: analyzeRun(result) })));
@@ -126,12 +137,25 @@ function HistoryList() {
         setError(e instanceof Error ? e.message : 'Không tải được lịch sử.');
       }
     })();
-  }, [call]);
+  }, [call, reload]);
+
+  const deleteMissed = async (r: RaceSummary) => {
+    if (!confirm(`Xoá race "${r.name}"? Liên kết và lời nhắn của race cũng bị xoá. Không khôi phục được.`)) return;
+    setBusy(true);
+    try {
+      await call(`/races/${encodeURIComponent(r.id)}`, { method: 'DELETE' });
+      setReload((n) => n + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không xoá được.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <>
       <section className="sp-section">
-        <SectionHead eyebrow="Đã chạy" title="Lịch sử race" aside={<Link href="/history/import" className="sp-btn primary">+ Thêm buổi đã chạy</Link>} />
+        <SectionHead eyebrow="Đã chạy" title="Lịch sử" aside={<Link href="/history/import" className="sp-btn primary">+ Thêm buổi đã chạy</Link>} />
         {error && <p className="rn-err" role="alert">{error}</p>}
         {!rows && !error && <p className="rn-empty">Đang tải…</p>}
         {rows && rows.length === 0 && (
@@ -144,6 +168,28 @@ function HistoryList() {
           <EstTag /> Buổi ghi bằng RunCheer: cự ly đo dọc tuyến GPX từ vị trí GPS đã khớp tuyến, có thể khác số trên đồng hồ. <FileTag /> Buổi thêm từ file: số của đồng hồ.
         </p>
       </section>
+      {missed.length > 0 && (
+        <section className="sp-section">
+          <SectionHead eyebrow="Không có buổi chạy" title="Race đã qua, không chạy" />
+          <ul className="hs-list">
+            {missed.map((r) => (
+              <li key={r.id}>
+                <div className="hs-row hs-missed">
+                  <span className="hs-when">
+                    <b>{dateText(r.scheduledStartAt)}</b>
+                    <small>{timeText(r.scheduledStartAt)}</small>
+                  </span>
+                  <span className="hs-name">
+                    <Link href={`/runs/${r.id}`}>{r.name}</Link>
+                    <small className="hs-src">Dự kiến xuất phát, không bắt đầu</small>
+                  </span>
+                  <button type="button" className="rl-text-del" disabled={busy} onClick={() => void deleteMissed(r)}>Xoá</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </>
   );
 }
@@ -179,7 +225,7 @@ export function RunRows({ rows, hrefOf }: { rows: Array<{ result: RunResult; vie
 export function RunResultPage({ sessionId }: { sessionId: string }) {
   return (
     <RunnerShell active="history">
-      <RunResultView path={`/sessions/${encodeURIComponent(sessionId)}/result`} back={{ href: '/history', label: 'Lịch sử race' }} own />
+      <RunResultView path={`/sessions/${encodeURIComponent(sessionId)}/result`} back={{ href: '/history', label: 'Lịch sử' }} own />
     </RunnerShell>
   );
 }

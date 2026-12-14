@@ -18,6 +18,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { kmText, PlanImport, Sheet, statusLabel, StepsList, toneStyle } from './plan-ui';
 import { RunnerShell, useRunner } from './runner-shell';
+import { TrainingTabs } from './training-tabs';
 
 interface Group { id: string; name: string; inviteCode: string; memberCount: number; createdAt: number }
 interface Member { runnerId: string; displayName: string; joinedAt: number }
@@ -39,6 +40,7 @@ const today = () => localDate(Date.now());
 export function CoachListPage() {
   return (
     <RunnerShell active="coach">
+      <TrainingTabs on="coach" />
       <CoachList />
     </RunnerShell>
   );
@@ -74,7 +76,7 @@ function CoachList() {
       <div className="rn-top">
         <div>
           <span className="eyebrow">Huấn luyện viên</span>
-          <h1 className="rn-h1">Nhóm của bạn</h1>
+          <h1 className="rn-h1">Nhóm HLV</h1>
         </div>
       </div>
       <div className="rn-intro">
@@ -159,7 +161,7 @@ function CoachGroup({ id }: { id: string }) {
     <div className="rn-page">
       <div className="rn-top">
         <div>
-          <Link href="/coach" className="rn-back">← Nhóm của bạn</Link>
+          <Link href="/coach" className="rn-back">← Nhóm HLV</Link>
           <span className="eyebrow">Nhóm · {members.length} học viên</span>
           <h1 className="rn-h1">{group.name}</h1>
         </div>
