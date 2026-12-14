@@ -28,6 +28,7 @@ export function Route3DView({
   height = 440,
   overlay,
   bottomInset = 0,
+  topInset = 0,
   flush = false,
   run,
 }: {
@@ -38,6 +39,8 @@ export function Route3DView({
   overlay?: ReactNode;
   /** Pixels covered by the overlay, so the page frames the route above it. */
   bottomInset?: number;
+  /** Pixels at the top covered by the screen's own buttons and the status bar: the map's buttons go below them. */
+  topInset?: number;
   /** Edge to edge at the top of a screen: no rounded frame. */
   flush?: boolean;
   /** A finished run (history): covered part of the route and km marks (geo-core `runMap`, ESTIMATED). */
@@ -46,11 +49,11 @@ export function Route3DView({
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);
   const inject = useMemo(() => {
-    const route = { bottomInset, points: thin(points, MAX_POINTS).map((p) => ({ lat: p.lat, lon: p.lon })), checkpoints: checkpoints.map((c) => ({ name: c.name, lat: c.lat, lon: c.lon, ...(c.type ? { type: c.type } : {}) })),
+    const route = { bottomInset, topInset, points: thin(points, MAX_POINTS).map((p) => ({ lat: p.lat, lon: p.lon })), checkpoints: checkpoints.map((c) => ({ name: c.name, lat: c.lat, lon: c.lon, ...(c.type ? { type: c.type } : {}) })),
       ...(run ? { run: { done: thin(run.done, MAX_POINTS).map((p) => ({ lat: p.lat, lon: p.lon })), marks: run.marks } } : {}),
     };
     return `window.__RUNCHEER_ROUTE__ = ${JSON.stringify(route)}; true;`;
-  }, [points, checkpoints, bottomInset, run]);
+  }, [points, checkpoints, bottomInset, topInset, run]);
 
   // A new route (GPX changed) needs the page loaded again: the route is injected before the page loads.
   const routeKey = points.length < 2 ? '' : `${points.length}:${points[0]!.lat},${points[0]!.lon}:${points[points.length - 1]!.lat}`;

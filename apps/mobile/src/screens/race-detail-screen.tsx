@@ -25,6 +25,8 @@ const STATUS: Record<RaceDetail['status'], { text: string; dot: string }> = {
 /** Height of the elevation panel over the map, so the 3D page frames the route above it. */
 const PROFILE_INSET = 110;
 const MAP_HEIGHT = 440;
+/** The back button row sits at top 58 (below the status bar) and is about 44 px tall: the map's own buttons go under it. */
+const TOP_INSET = 110;
 
 function Figure({ label, value, unit }: { label: string; value: string; unit: string }) {
   return (
@@ -206,6 +208,7 @@ export function RaceDetailScreen({ raceId, onBack, onShare, onSignedOut }: { rac
               checkpoints={race.checkpoints}
               height={MAP_HEIGHT}
               bottomInset={hasProfile ? PROFILE_INSET : 0}
+              topInset={TOP_INSET}
               overlay={
                 hasProfile && elevation ? (
                   profileOpen ? (

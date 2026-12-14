@@ -1,11 +1,11 @@
 .r3-root { position: relative; height: clamp(340px, 62vh, 560px); overflow: hidden; border-radius: 28px; background: #e8e6df; font-family: var(--font-body), system-ui, sans-serif; }
 .r3-map { position: absolute; inset: 0; }
 .r3-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #6a6964; font-size: 14px; letter-spacing: .04em; pointer-events: none; }
-.r3-tools { position: absolute; left: 10px; top: 10px; display: flex; gap: 8px; }
+.r3-tools { position: absolute; z-index: 2; left: 10px; top: calc(10px + var(--r3-top, 0px)); display: flex; gap: 8px; }
 .r3-tools button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 12px; background: #121314; color: #fff; font: 700 11px/1 var(--font-body), system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); }
 .r3-tools button.alt { background: #fff; color: #121314; }
 .r3-tools button.on { background: #cdf23f; color: #121314; }
-.r3-note { position: absolute; left: 10px; top: 54px; padding: 3px 9px; border-radius: 999px; background: rgba(255, 255, 255, .85); color: #121314; font-size: 10px; pointer-events: none; }
+.r3-note { position: absolute; left: 10px; top: calc(54px + var(--r3-top, 0px)); padding: 3px 9px; border-radius: 999px; background: rgba(255, 255, 255, .85); color: #121314; font-size: 10px; pointer-events: none; }
 .r3-pin { padding: 4px 8px; border-radius: 999px; background: #121314; color: #fff; font: 700 9px/1 var(--font-body), system-ui, sans-serif; letter-spacing: .1em; white-space: nowrap; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
 .r3-pin.finish { background: #cdf23f; color: #121314; }
 .r3-pin.cp { padding: 0; width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; border: 2px solid #121314; background: #fff; color: #121314; font-size: 8px; }

@@ -5,6 +5,7 @@ import './route-map-3d.css';
 import { cumulativeDistancesMeters, haversineMeters, pointAtDistance, type KmMark, type LatLon } from '@runcheer/geo-core';
 import type { Map as MapLibreMap, Marker } from 'maplibre-gl';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { CSSProperties } from 'react';
 
 // OpenFreeMap base map (its style carries the OpenMapTiles + OpenStreetMap attribution, shown by MapLibre).
 const STYLE = 'https://tiles.openfreemap.org/styles/positron';
@@ -39,6 +40,8 @@ interface Props {
   overlay?: ReactNode;
   /** Pixels at the bottom covered by the overlay: the route is framed above them. */
   bottomInset?: number;
+  /** Pixels at the top covered by the app's own buttons (and the phone's status bar): the tools sit below them. */
+  topInset?: number;
   onReady?: () => void;
   onError?: (message: string) => void;
 }
@@ -59,10 +62,12 @@ function el(className: string, text = '', title = ''): HTMLElement {
 }
 
 /** MapLibre GL JS with 3D terrain: the route draped on the hills, start/finish, checkpoints and the Runner. */
-export function RouteMap3D({ points, checkpoints = [], runner, run, fullScreen, overlay, bottomInset = 0, onReady, onError }: Props) {
+export function RouteMap3D({ points, checkpoints = [], runner, run, fullScreen, overlay, bottomInset = 0, topInset = 0, onReady, onError }: Props) {
   const insetRef = useRef(bottomInset);
   insetRef.current = bottomInset;
-  const pad = () => ({ top: 60, left: 50, right: 50, bottom: 50 + insetRef.current });
+  const topRef = useRef(topInset);
+  topRef.current = topInset;
+  const pad = () => ({ top: 60 + topRef.current, left: 50, right: 50, bottom: 50 + insetRef.current });
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const routeRef = useRef<Array<LatLon & { distanceMeters: number }>>([]);
@@ -257,7 +262,7 @@ export function RouteMap3D({ points, checkpoints = [], runner, run, fullScreen, 
   const note = <div className="r3-note">Địa hình 3D minh hoạ, phóng đại {String(TERRAIN_EXAGGERATION).replace('.', ',')}×</div>;
   return (
     <>
-    <div className={`r3-root${fullScreen ? ' full' : ''}${overlay ? ' has-overlay' : ''}`}>
+    <div className={`r3-root${fullScreen ? ' full' : ''}${overlay ? ' has-overlay' : ''}`} style={topInset ? ({ '--r3-top': `${topInset}px` } as CSSProperties) : undefined}>
       <div ref={ref} className="r3-map" />
       {status !== 'ready' ? (
         <div className="r3-status">{status === 'error' ? 'Không tải được bản đồ. Kiểm tra mạng.' : 'Đang dựng địa hình 3D…'}</div>
