@@ -493,8 +493,15 @@ a.rl-past-name:hover { color: var(--acTx); }
 .ac-cover .cv { min-height: 0; aspect-ratio: 16 / 7; border-radius: 22px; }
 
 /* Following each other (/people, /u/[code], /people/[id]). */
+/* Bạn chạy: the feed of friends' runs. */
+.pp-feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; }
+.pp-feed-item { display: grid; gap: 8px; }
+.pp-feed-who { display: inline-flex; align-items: center; gap: 10px; width: fit-content; color: var(--ink); text-decoration: none; font-size: 15px; }
+.pp-feed-who b { font-weight: 600; }
+a.pp-feed-who:hover b { text-decoration: underline; }
+.pp-invite .rn-hint { margin: 0; }
+.pp-remove { margin-top: 28px; }
 .pp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 20px; align-items: start; }
-.pp-code { font-family: var(--f-display); font-weight: 700; font-size: 34px; letter-spacing: .08em; }
 .pp-url { margin: 0; font-size: 13px; color: var(--mut); word-break: break-all; }
 .pp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .pp-line { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 20px; background: var(--sf); box-shadow: 0 0 0 1px var(--line) inset; flex-wrap: wrap; }
@@ -506,7 +513,6 @@ a.pp-who:hover b { text-decoration: underline; }
 .pp-acts { display: flex; gap: 6px; align-items: center; margin-left: auto; }
 .pp-card { align-items: center; text-align: center; max-width: 520px; }
 .pp-big { font-family: var(--f-display); font-size: 28px; letter-spacing: -.015em; }
-.pp-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: var(--ac); color: var(--acInk); font-size: 11px; font-weight: 700; vertical-align: 2px; }
 
 /* Avatar ring marks the profile page as the current one (it is no longer a menu item). */
 .rn-user-link.on { box-shadow: 0 0 0 2px var(--bg, #f2f1ec), 0 0 0 4px var(--ac, #cdf23f); }
@@ -524,7 +530,7 @@ a.pp-who:hover b { text-decoration: underline; }
 
 /* Tabs of "Tập luyện": Hôm nay · Lịch · Nhóm HLV. */
 .tt-tabs { display: flex; gap: 4px; width: fit-content; max-width: 100%; margin-bottom: 24px; padding: 4px; border-radius: 16px; background: var(--sf2); }
-.tt-tabs a { min-height: 40px; display: inline-flex; align-items: center; padding: 0 18px; border-radius: 12px; color: var(--mut); font: 600 14px var(--f-body); text-decoration: none; white-space: nowrap; }
-.tt-tabs a:hover { color: var(--ink); text-decoration: none; }
-.tt-tabs a.on { background: var(--sf); color: var(--ink); box-shadow: 0 1px 0 var(--line), 0 6px 16px -12px rgba(0,0,0,.4); }
-.tt-tabs a:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.tt-tabs a, .tt-tabs button { border: 0; cursor: pointer; background: transparent; min-height: 40px; display: inline-flex; align-items: center; padding: 0 18px; border-radius: 12px; color: var(--mut); font: 600 14px var(--f-body); text-decoration: none; white-space: nowrap; }
+.tt-tabs a:hover, .tt-tabs button:hover { color: var(--ink); text-decoration: none; }
+.tt-tabs a.on, .tt-tabs button.on { background: var(--sf); color: var(--ink); box-shadow: 0 1px 0 var(--line), 0 6px 16px -12px rgba(0,0,0,.4); }
+.tt-tabs a:focus-visible, .tt-tabs button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }

@@ -112,7 +112,7 @@ export function RunnerShell({ children, active }: { children: ReactNode; active:
               <Link href="/runs" className={active === 'runs' || active === 'new' ? 'on' : ''}>Race</Link>
               <Link href="/training" className={active === 'training' || active === 'coach' ? 'on' : ''}>Tập luyện</Link>
               <Link href="/history" className={active === 'history' ? 'on' : ''}>Lịch sử</Link>
-              <PeopleLink on={active === 'people'} />
+              <Link href="/people" className={active === 'people' ? 'on' : ''}>Bạn chạy</Link>
             </>
           }
         >
@@ -164,25 +164,5 @@ export function AuthFrame({ title, lead, children }: { title: string; lead?: Rea
         </div>
       </main>
     </div>
-  );
-}
-
-/** "Bạn chạy" in the menu, with the number of follow requests waiting (asked once per page). */
-function PeopleLink({ on }: { on: boolean }) {
-  const ctx = useContext(Ctx);
-  const [waiting, setWaiting] = useState(0);
-  useEffect(() => {
-    if (!ctx) return;
-    ctx
-      .call<{ requests: unknown[] }>('/follows')
-      .then((r) => setWaiting(r.requests.length))
-      .catch(() => undefined);
-    // Once per page: the menu is not live.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctx?.token]);
-  return (
-    <Link href="/people" className={on ? 'on' : ''}>
-      Bạn chạy{waiting > 0 ? <span className="pp-badge" aria-label={`${waiting} lời mời theo dõi`}>{waiting}</span> : null}
-    </Link>
   );
 }
