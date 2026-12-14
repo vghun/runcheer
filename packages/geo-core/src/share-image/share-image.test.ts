@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cumulativeDistancesMeters } from '../route-metrics/cumulative-distance';
 import type { LatLon } from '../shared/haversine';
-import { DEFAULT_SHARE_IMAGE_CONFIG, shareImageNumbers, shareRouteLayout, trimRouteEnds, type Pt } from './share-image';
+import { DEFAULT_SHARE_IMAGE_CONFIG, publicRouteRange, shareImageNumbers, shareRouteLayout, trimRouteEnds, type Pt } from './share-image';
 
 // Synthetic routes only (not anyone's real track).
 const M_PER_DEG_LAT = 111_195;
@@ -114,5 +114,24 @@ describe('share image: the numbers', () => {
   it('shows "—" when a number is missing, never a made-up value', () => {
     expect(shareImageNumbers({ distanceMeters: 0 })).toEqual({ km: '—', time: '—', pace: '—' });
     expect(shareImageNumbers({ distanceMeters: 80, durationSeconds: 30 })).toEqual({ km: '0,08', time: '0:30', pace: '—' });
+  });
+});
+
+describe('publicRouteRange: what a public certificate may show', () => {
+  const line = Array.from({ length: 101 }, (_, i) => ({ lat: 10, lon: 106 + i * 0.0001 })); // ~10.9 m apart, ~1.09 km
+  it('cuts the given meters at both ends of the part run', () => {
+    const d = line.map((_, i) => i * 10);
+    expect(publicRouteRange(line, { meters: 300, distances: d })).toEqual({ from: 30, to: 70 });
+    expect(publicRouteRange(line, { meters: 300, distances: d, coveredMeters: 800 })).toEqual({ from: 30, to: 50 });
+  });
+  it('shows nothing when the run is too short once cut', () => {
+    const d = line.map((_, i) => i * 10);
+    expect(publicRouteRange(line, { meters: 300, distances: d, coveredMeters: 600 })).toBeUndefined();
+    expect(publicRouteRange(line.slice(0, 1), { meters: 0 })).toBeUndefined();
+  });
+  it('measures along the points when no distances are given', () => {
+    const r = publicRouteRange(line, { meters: 300 })!;
+    expect(r.from).toBeGreaterThan(25);
+    expect(r.to).toBeLessThan(75);
   });
 });

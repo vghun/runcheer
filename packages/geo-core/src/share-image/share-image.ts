@@ -251,3 +251,28 @@ function normalAt(path: readonly Pt[], i: number): Pt {
   const l = Math.hypot(dx, dy);
   return l > 0 ? [dy / l, -dx / l] : [0, 0];
 }
+
+/**
+ * Which stored route points a public page may show (a certificate link, which does not expire): the part run, less
+ * `meters` at each end so the start and finish (often home) stay private. Indices into `points`, both included;
+ * undefined when the part run is too short to show anything after cutting. Unlike the share image (kept on the
+ * phone), a short run is never shown whole.
+ */
+export function publicRouteRange(
+  points: readonly LatLon[],
+  options: { meters: number; distances?: readonly number[]; coveredMeters?: number },
+): { from: number; to: number } | undefined {
+  if (points.length < 2) return undefined;
+  const dist = validDistances(points, options.distances) ?? cumulativeDistancesMeters(points);
+  const end = Math.min(dist[dist.length - 1]!, options.coveredMeters ?? Infinity) - options.meters;
+  const start = dist[0]! + options.meters;
+  let from = -1;
+  let to = -1;
+  for (let i = 0; i < dist.length; i++) {
+    if (dist[i]! >= start && dist[i]! <= end) {
+      if (from < 0) from = i;
+      to = i;
+    }
+  }
+  return from >= 0 && to > from ? { from, to } : undefined;
+}
