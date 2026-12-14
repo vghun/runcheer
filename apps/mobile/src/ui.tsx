@@ -88,7 +88,8 @@ export function BackButton({ onPress, tone = 'sf2' }: { onPress: () => void; ton
  * Where a figure comes from (CLAUDE.md rule 2). Solid border for figures from the file or confirmed by the Runner,
  * dashed for estimates.
  */
-export function SourceTag({ label, onDark, filled }: { label: 'ROUTE' | 'GPS' | 'ESTIMATED' | 'CONFIRMED'; onDark?: boolean; filled?: boolean }) {
+/** `text` replaces the shown words (FILE · Garmin); the label still decides the look. */
+export function SourceTag({ label, onDark, filled, text }: { label: 'ROUTE' | 'GPS' | 'ESTIMATED' | 'CONFIRMED' | 'FILE'; onDark?: boolean; filled?: boolean; text?: string }) {
   const color = filled ? '#ffffff' : onDark ? colors.blkmut : colors.mut;
   return (
     <View
@@ -103,7 +104,7 @@ export function SourceTag({ label, onDark, filled }: { label: 'ROUTE' | 'GPS' | 
         backgroundColor: filled ? colors.ok : 'transparent',
       }}
     >
-      <Text style={{ fontFamily: fonts.semi, fontSize: 9.5, lineHeight: 11, letterSpacing: 1, color }}>{label}</Text>
+      <Text style={{ fontFamily: fonts.semi, fontSize: 9.5, lineHeight: 11, letterSpacing: 1, color }}>{text ?? label}</Text>
     </View>
   );
 }

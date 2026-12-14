@@ -1,4 +1,4 @@
-import { prepareSessionRoute, type PreparedRoute } from '@runcheer/geo-core';
+import { prepareSessionRoute, readActivityFile, type PreparedRoute } from '@runcheer/geo-core';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { Pressable, Text, View } from 'react-native';
@@ -18,6 +18,16 @@ export async function pickGpx(): Promise<Picked | undefined> {
   const asset = res.assets?.[0];
   if (res.canceled || !asset) return undefined;
   const bytes = new Uint8Array(await new File(asset.uri).arrayBuffer());
+  // A run already done (watch file) belongs to the history, not to a race: say where it goes.
+  const read = readActivityFile(asset.name, bytes);
+  if (read.kind === 'ACTIVITY') {
+    const date = new Date(read.activity.startedAt).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' });
+    return {
+      kind: 'rejected',
+      fileName: asset.name,
+      errors: [`File này là buổi đã chạy ngày ${date}, ${km(read.activity.distanceMeters)} km, không phải tuyến. Để thêm vào lịch sử: trang chủ → Lịch sử race → "Thêm buổi đã chạy".`],
+    };
+  }
   // No DEM adapter yet: a GPX without elevation stays "no elevation data", never filled in.
   const prepared = await prepareSessionRoute(bytes, { makeId: newRunId });
   if (prepared.status === 'REJECTED') return { kind: 'rejected', fileName: asset.name, errors: prepared.errors.map((e) => e.message) };

@@ -31,6 +31,7 @@ export function Route3DView({
   topInset = 0,
   flush = false,
   run,
+  plannedRoute,
 }: {
   points: readonly LatLon[];
   checkpoints: ReadonlyArray<LatLon & { name: string; type?: string }>;
@@ -45,15 +46,18 @@ export function Route3DView({
   flush?: boolean;
   /** A finished run (history): covered part of the route and km marks (geo-core `runMap`, ESTIMATED). */
   run?: { done: readonly LatLon[]; marks: readonly KmMark[] };
+  /** A race's planned route, drawn grey under the path run (a run imported from a watch file). */
+  plannedRoute?: readonly LatLon[];
 }) {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);
   const inject = useMemo(() => {
     const route = { bottomInset, topInset, points: thin(points, MAX_POINTS).map((p) => ({ lat: p.lat, lon: p.lon })), checkpoints: checkpoints.map((c) => ({ name: c.name, lat: c.lat, lon: c.lon, ...(c.type ? { type: c.type } : {}) })),
       ...(run ? { run: { done: thin(run.done, MAX_POINTS).map((p) => ({ lat: p.lat, lon: p.lon })), marks: run.marks } } : {}),
+      ...(plannedRoute && plannedRoute.length >= 2 ? { plannedRoute: thin(plannedRoute, MAX_POINTS).map((p) => ({ lat: p.lat, lon: p.lon })) } : {}),
     };
     return `window.__RUNCHEER_ROUTE__ = ${JSON.stringify(route)}; true;`;
-  }, [points, checkpoints, bottomInset, topInset, run]);
+  }, [points, checkpoints, bottomInset, topInset, run, plannedRoute]);
 
   // A new route (GPX changed) needs the page loaded again: the route is injected before the page loads.
   const routeKey = points.length < 2 ? '' : `${points.length}:${points[0]!.lat},${points[0]!.lon}:${points[points.length - 1]!.lat}`;

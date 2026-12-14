@@ -16,6 +16,8 @@ export class ApiError extends Error {
     readonly status: number,
     message: string,
     readonly code?: string,
+    /** The whole error body (e.g. the run already in the history for a DUPLICATE import). */
+    readonly data?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -42,7 +44,7 @@ async function request(url: string, init: { method: string; token?: string | und
 async function errorOf(res: Response): Promise<ApiError> {
   try {
     const data = (await res.json()) as { message?: unknown; error?: unknown };
-    return new ApiError(res.status, typeof data.message === 'string' ? data.message : 'Có lỗi xảy ra.', typeof data.error === 'string' ? data.error : undefined);
+    return new ApiError(res.status, typeof data.message === 'string' ? data.message : 'Có lỗi xảy ra.', typeof data.error === 'string' ? data.error : undefined, data as Record<string, unknown>);
   } catch {
     return new ApiError(res.status, 'Có lỗi xảy ra.');
   }
@@ -114,7 +116,7 @@ export interface ShareLink {
 }
 
 /** The share-link calls need the saved sign-in; a missing token is the same as an expired one. */
-async function authed<T>(path: string, init: { method: string; json?: unknown }): Promise<T> {
+async function authed<T>(path: string, init: { method: string; json?: unknown; timeoutMs?: number }): Promise<T> {
   const token = await readToken();
   if (!token) throw new ApiError(401, 'Bạn cần đăng nhập.', 'NOT_SIGNED_IN');
   return call<T>(await readServerUrl(), path, { ...init, token });
@@ -128,6 +130,9 @@ export interface SessionSummary {
   startedAt: number;
   endedAt?: number;
   status: 'LIVE' | 'ENDED';
+  /** FILE: added afterwards from a watch file. Absent from API versions before 14/12/2026 (= APP). */
+  source?: 'APP' | 'FILE';
+  imported?: { source: 'GARMIN' | 'STRAVA' | 'OTHER'; device?: string; distanceMeters: number; timerSeconds?: number };
 }
 
 export const listSessions = () => authed<{ sessions: SessionSummary[] }>('/sessions', { method: 'GET' });
@@ -142,7 +147,20 @@ export const getRunResult = (id: string) =>
     /** Sent by API versions from 13/12/2026 on. */
     route?: { points: Array<{ lat: number; lon: number }> };
     checkpoints?: Array<{ name: string; lat: number; lon: number; type?: string }>;
+    /** A run imported from a watch file (label FILE). */
+    import?: { source: 'GARMIN' | 'STRAVA' | 'OTHER'; device?: string; timerSeconds?: number; distanceMeters: number; routeDistances: number[] };
+    /** Heart rate / cadence: only ever sent to the owner. */
+    metrics?: Array<{ time: number; heartRate?: number; cadence?: number }>;
+    /** The planned route of the race an imported run belongs to. */
+    raceRoute?: { points: Array<{ lat: number; lon: number }> };
   }>(`/sessions/${encodeURIComponent(id)}/result`, { method: 'GET' });
+
+/**
+ * A finished run read from a watch file on the phone (thinned by geo-core; never the file itself).
+ * 409 with `data.duplicate` when the history already has a run starting at the same moment.
+ */
+export const importSession = (body: { activity: unknown; raceId?: string; name?: string; replaceSessionId?: string }) =>
+  authed<{ session: SessionSummary }>('/sessions/import', { method: 'POST', json: body, timeoutMs: WAKE_TIMEOUT_MS });
 
 /** Training calendar: the Runner's own plan (days YYYY-MM-DD). */
 /** Own workouts, plus (API from 13/12/2026) workouts from coaches' groups with the Runner's own status. */
