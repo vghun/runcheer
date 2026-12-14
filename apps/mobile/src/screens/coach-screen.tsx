@@ -86,7 +86,7 @@ export function CoachListScreen({ onBack, onOpen, onSignedOut }: { onBack: () =>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 60, paddingBottom: 48, gap: 14 }}>
         <BackButton onPress={onBack} />
         <Text style={{ fontFamily: fonts.semi, fontSize: 11, letterSpacing: 1.5, color: colors.mut }}>HUẤN LUYỆN VIÊN</Text>
-        <Text style={[s.h1, { marginBottom: 0 }]}>Nhóm của bạn</Text>
+        <Text style={[s.h1, { marginBottom: 0 }]}>Nhóm HLV</Text>
         <Text style={s.p}>Tạo nhóm, gửi mã mời cho học viên, rồi dán giáo án cả tuần để giao một lần. Bạn chỉ thấy học viên đánh dấu và phản hồi, không thấy lịch sử chạy hay email của họ.</Text>
         {!groups && !error ? <ActivityIndicator color={colors.ink} /> : null}
         {groups?.map((g) => (

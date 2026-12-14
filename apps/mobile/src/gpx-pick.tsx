@@ -25,7 +25,7 @@ export async function pickGpx(): Promise<Picked | undefined> {
     return {
       kind: 'rejected',
       fileName: asset.name,
-      errors: [`File này là buổi đã chạy ngày ${date}, ${km(read.activity.distanceMeters)} km, không phải tuyến. Để thêm vào lịch sử: trang chủ → Lịch sử race → "Thêm buổi đã chạy".`],
+      errors: [`File này là buổi đã chạy ngày ${date}, ${km(read.activity.distanceMeters)} km, không phải tuyến. Để thêm vào lịch sử: trang chủ → Lịch sử → "Thêm buổi đã chạy".`],
     };
   }
   // No DEM adapter yet: a GPX without elevation stays "no elevation data", never filled in.

@@ -402,12 +402,13 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
         </CoverPhoto>
 
         <View style={{ paddingHorizontal: 18, paddingTop: 18, gap: 20 }}>
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Tile title="Lịch tập" sub="Bài hôm nay, lịch, nhóm HLV" onPress={onTraining} />
-          <Tile title="Lịch sử race" sub="Kết quả, pace từng km" onPress={onHistory} />
-        </View>
-        <View style={{ flexDirection: 'row', marginTop: -10 }}>
-          <Tile title="Bạn chạy" sub="Theo dõi nhau, xem hồ sơ và lịch sử race" onPress={onPeople} badge={requests} />
+        {/* Same three sections as the web menu (Race is this screen itself); owner's choice 14/12/2026. */}
+        <View style={{ gap: 10 }}>
+          <Tile title="Tập luyện" sub="Bài hôm nay, lịch, nhóm HLV" onPress={onTraining} />
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Tile title="Lịch sử" sub="Kết quả, pace từng km" onPress={onHistory} />
+            <Tile title="Bạn chạy" sub="Theo dõi nhau" onPress={onPeople} badge={requests} />
+          </View>
         </View>
         {countdown ? <CountdownBanner countdown={countdown} /> : null}
 

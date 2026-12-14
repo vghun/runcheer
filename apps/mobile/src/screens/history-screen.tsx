@@ -125,7 +125,7 @@ export function HistoryScreen({ onBack, onSignedOut }: { onBack: () => void; onS
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 60, paddingBottom: 48, gap: 16 }}>
       <BackButton onPress={onBack} />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <Text style={[s.h1, { marginBottom: 0, flex: 1 }]} accessibilityRole="header">Lịch sử race</Text>
+        <Text style={[s.h1, { marginBottom: 0, flex: 1 }]} accessibilityRole="header">Lịch sử</Text>
       </View>
       <DashedButton onPress={() => setImporting(true)} title="+ Thêm buổi đã chạy" sub="Từ file Garmin, Strava (.tcx, .fit, .gpx, .zip)" />
       {error ? <Text style={[s.err, { marginTop: 0 }]}>{error}</Text> : null}

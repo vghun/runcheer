@@ -158,7 +158,7 @@ export function TrainingTodayScreen({ onBack, onCalendar, onCoach, onSignedOut }
         ) : null}
 
         <Button title="Xem cả lịch" tone="ink" onPress={onCalendar} />
-        <Button title="Nhóm bạn làm HLV" tone="soft" onPress={onCoach} />
+        <Button title="Nhóm HLV" tone="soft" onPress={onCoach} />
       </ScrollView>
     </View>
   );

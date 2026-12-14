@@ -357,7 +357,7 @@ export function PersonScreen({ personId, onBack, onSignedOut }: { personId: stri
 
         <View style={{ paddingHorizontal: 18, paddingTop: 18, gap: 14 }}>
           {error ? <Text style={[s.err, { marginTop: 0 }]}>{error}</Text> : null}
-          {person ? <SectionTitle {...(rows ? { count: rows.length } : {})} style={{ marginBottom: 0 }}>Lịch sử race</SectionTitle> : null}
+          {person ? <SectionTitle {...(rows ? { count: rows.length } : {})} style={{ marginBottom: 0 }}>Lịch sử</SectionTitle> : null}
           {!rows && !error ? <ActivityIndicator color={colors.ink} /> : null}
           {rows && rows.length === 0 ? <Empty>Người này chưa có buổi chạy nào kết thúc.</Empty> : null}
           {rows?.map((row) => <RunCard key={row.result.session.id} row={row} onPress={() => setOpen(row)} />)}
