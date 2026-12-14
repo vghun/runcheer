@@ -1,6 +1,6 @@
 'use client';
 
-import { BrandMark, SiteFooter, SiteNav } from '../chrome';
+import { BrandMark, SiteFooter, SiteNav, TAGLINE_VI } from '../chrome';
 import { PHOTOS } from '../photos';
 import './runner.css';
 import Link from 'next/link';
@@ -145,13 +145,16 @@ export function AuthFrame({ title, lead, children }: { title: string; lead?: Rea
         <a className="au-credit" href={photo.page} target="_blank" rel="noopener noreferrer">
           Ảnh: {photo.by} / Unsplash
         </a>
-        <p className="au-claim">
-          Chạy.
-          <br />
-          Người thân
-          <br />
-          <em>dõi theo.</em>
-        </p>
+        <div className="au-claim">
+          <p lang="en">
+            Always
+            <br />
+            by your
+            <br />
+            <em>side.</em>
+          </p>
+          <span>{TAGLINE_VI}</span>
+        </div>
       </div>
       <main className="au-side">
         <div className="au-panel">

@@ -1,6 +1,10 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
+/** RunCheer's message, kept in English as the slogan (owner's choice, 14/12/2026); the Vietnamese line explains it. */
+export const TAGLINE = 'Always by your side';
+export const TAGLINE_VI = 'Luôn bên bạn trên từng km.';
+
 /** The small progress bar after the wordmark: a track, the part already run, the runner's dot. */
 export function BrandMark() {
   return (
@@ -35,6 +39,9 @@ export function SiteFooter({ note, map = false }: { note?: ReactNode; map?: bool
           <span>{note ?? 'Người thân xem bạn chạy, không cần cài app.'}</span>
           {map ? <span>Bản đồ: OpenFreeMap · © OpenMapTiles · dữ liệu © OpenStreetMap</span> : null}
         </div>
+        <p className="sp-foot-tag">
+          <span lang="en">{TAGLINE}.</span> {TAGLINE_VI}
+        </p>
         <div className="sp-wordmark" aria-hidden>
           RunCheer
         </div>

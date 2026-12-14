@@ -203,6 +203,8 @@
 .sp-foot { margin-top: 72px; border-top: 1px solid var(--line); overflow: hidden; padding-bottom: env(safe-area-inset-bottom); }
 .sp-foot-in { max-width: var(--max); margin: 0 auto; padding: 28px var(--pad) 0; }
 .sp-foot-note { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin: 0; color: var(--mut); font-size: 12.5px; line-height: 1.6; }
+.sp-foot-tag { margin: 28px 0 0; font: 600 clamp(20px, 3vw, 28px)/1.15 var(--f-display); letter-spacing: -.03em; color: var(--ink); }
+.sp-foot-tag span { color: var(--acTx, #4a6a00); }
 .sp-wordmark { font-family: var(--f-display); font-weight: 700; font-size: clamp(80px, 18vw, 260px); line-height: .78; letter-spacing: -.07em; color: var(--sf2); margin: 24px 0 0; transform: translateY(12%); white-space: nowrap; user-select: none; }
 
 /* Real photos (app/photos.tsx). */

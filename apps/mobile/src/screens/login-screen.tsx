@@ -2,7 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { ApiError, login } from '../api';
-import { Brand } from '../brand';
+import { Brand, TAGLINE_VI } from '../brand';
 import { PHOTOS, PhotoCredit, PhotoShade } from '../photos';
 import { ServerField } from '../server-field';
 import { DEFAULT_SERVER_URL, saveAuth, saveServerUrl } from '../storage';
@@ -59,10 +59,13 @@ export function LoginScreen({ onDone, onRegister, onForgot, onVerify, notice }: 
         </View>
 
         <View style={{ paddingHorizontal: 22, marginTop: -56, gap: 22 }}>
-          <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 44, lineHeight: 44, letterSpacing: -2 }} accessibilityRole="header">
-            Chạy.{'\n'}Người thân{'\n'}
-            <Text style={{ color: colors.acTx }}>dõi theo.</Text>
-          </Text>
+          <View style={{ gap: 10 }}>
+            <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 44, lineHeight: 44, letterSpacing: -2 }} accessibilityRole="header">
+              Always{'\n'}by your{'\n'}
+              <Text style={{ color: colors.acTx }}>side.</Text>
+            </Text>
+            <Text style={{ color: colors.mut, fontFamily: fonts.medium, fontSize: 15 }}>{TAGLINE_VI}</Text>
+          </View>
 
           <View style={{ gap: 12 }}>
             <View>

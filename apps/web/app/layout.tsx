@@ -2,7 +2,11 @@ import { Be_Vietnam_Pro, Bricolage_Grotesque } from 'next/font/google';
 import type { ReactNode } from 'react';
 import './globals.css';
 
-export const metadata = { title: 'RunCheer' };
+export const metadata = {
+  title: 'RunCheer · Always by your side',
+  description: 'Always by your side. Luôn bên bạn trên từng km: chạy với app, người thân theo dõi và cổ vũ qua link, không cần cài app.',
+  openGraph: { siteName: 'RunCheer', title: 'RunCheer · Always by your side', description: 'Luôn bên bạn trên từng km.' },
+};
 
 // Phones: the page is laid out for the device width and never zoomed by the browser on its own.
 export const viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#F2F1EC' };

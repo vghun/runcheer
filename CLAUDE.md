@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Dự án RunCheer
 
-RunCheer là nền tảng đồng hành chạy bộ. Runner chạy với app điện thoại (ghi GPS nền, nghe nhắc nhở). Cổ động viên mở link Runner chia sẻ để xem trên web và gửi cổ vũ, nhắc nhở. Cổ động viên không cần đăng nhập.
+RunCheer là nền tảng đồng hành chạy bộ. Khẩu hiệu (chủ dự án chốt 14/12/2026): **"Always by your side"**, giữ tiếng Anh, kèm câu "Luôn bên bạn trên từng km."; hằng số `TAGLINE` ở `apps/web/app/chrome.tsx` và `apps/mobile/src/brand.tsx`; hiện ở màn đăng nhập/đăng ký, chân trang và tiêu đề tab web, trang chủ app. Runner chạy với app điện thoại (ghi GPS nền, nghe nhắc nhở). Cổ động viên mở link Runner chia sẻ để xem trên web và gửi cổ vũ, nhắc nhở. Cổ động viên không cần đăng nhập.
 
 Đặc tả đầy đủ: SRS v1.2 – https://claude.ai/artifact/ExPBitfWYZHhd4sMQPMkqo
 Nghiên cứu công cụ và kiến trúc: https://claude.ai/artifact/JvbUHmgVwdLp46ot2fWuem

@@ -221,7 +221,9 @@ a.rl-past-name:hover { color: var(--acTx); }
 .au-credit { position: absolute; z-index: 1; right: 16px; top: calc(32px + env(safe-area-inset-top)); font-size: 10.5px; color: rgba(255, 255, 255, .8); text-decoration: none; }
 .au-credit:hover { color: #fff; text-decoration: underline; }
 .au-claim { position: absolute; z-index: 1; left: clamp(24px, 4vw, 48px); right: 24px; bottom: clamp(28px, 5vw, 56px); margin: 0; font: 600 clamp(44px, 6vw, 84px)/.92 var(--f-display); letter-spacing: -.055em; }
+.au-claim p { margin: 0; }
 .au-claim em { font-style: normal; color: var(--ac); }
+.au-claim span { display: block; margin-top: 14px; font: 500 15px/1.4 var(--f-body); letter-spacing: 0; color: rgba(255, 255, 255, .85); }
 .au-side { display: flex; align-items: center; justify-content: center; padding: clamp(28px, 5vw, 64px) clamp(20px, 4vw, 48px) calc(clamp(28px, 5vw, 64px) + env(safe-area-inset-bottom)); }
 .au-panel { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 22px; animation: rcIn .45s var(--ease) both; }
 .au-head { display: flex; flex-direction: column; gap: 8px; }

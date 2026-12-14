@@ -6,6 +6,7 @@ import { ServerField } from '../server-field';
 import { DEFAULT_SERVER_URL, saveAuth, saveServerUrl } from '../storage';
 import { colors, fonts, s } from '../theme';
 import { BackButton, Button, Field } from '../ui';
+import { Tagline } from '../brand';
 
 /** Hint under the passwords: turns green when met. Only checks what the form already asks for. */
 function Check({ ok, text }: { ok: boolean; text: string }) {
@@ -75,6 +76,7 @@ export function RegisterScreen({ onDone, onBack, verifyEmail, serverUrl: initial
         <View style={{ gap: 18 }}>
           <BackButton onPress={step === 'code' && !verifyEmail ? () => { setStep('form'); setError(undefined); } : onBack} />
           <View>
+            {step === 'code' ? null : <View style={{ marginBottom: 10 }}><Tagline /></View>}
             <Text style={s.h1} accessibilityRole="header">{step === 'code' ? 'Nhập mã' : 'Đăng ký'}</Text>
             <Text style={s.p}>
               {step === 'code' ? (

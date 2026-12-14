@@ -8,6 +8,7 @@ import { askNotificationPermission, cancelReadyReminder } from '../notifications
 import { PickedSummary, pickGpx, type Picked } from '../gpx-pick';
 import { analyzeRaceRoute, armRace, cachedRaceDetail, canPressReady, loadRaces, raceDetail, readyOpensAt } from '../races';
 import { clearAuth, readServerUrl, readToken, saveNewRun } from '../storage';
+import { Tagline } from '../brand';
 import { PHOTOS, PhotoCredit, PhotoShade } from '../photos';
 import { colors, fonts, s } from '../theme';
 import { Button, Card, Chevron, DashedButton, Dot, Field, LockIcon, RoundButton, ShareIcon, Sheet } from '../ui';
@@ -335,6 +336,7 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
   return (
     <>
       <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 60, paddingBottom: 48, gap: 20 }}>
+        <Tagline />
         {countdown ? <CountdownBanner countdown={countdown} /> : null}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <Pressable onPress={onProfile} accessibilityRole="button" accessibilityLabel="Hồ sơ" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
