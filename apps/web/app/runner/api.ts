@@ -54,6 +54,10 @@ export interface Profile {
   email: string;
   displayName: string;
   hasAvatar: boolean;
+  /** Own cover photo; absent or false: the default photo. */
+  hasCover?: boolean;
+  /** Changes with each new cover. */
+  coverUpdatedAt?: number;
   role?: 'RUNNER';
 }
 

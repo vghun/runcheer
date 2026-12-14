@@ -5,6 +5,9 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { PhotoStrip } from '../photos';
 import { type RaceSummary, type SessionSummary, type ShareLink } from './api';
+import { Avatar } from './avatar';
+import { Cover } from './cover';
+import { TAGLINE, TAGLINE_VI } from '../chrome';
 import { RunnerShell, useRunner } from './runner-shell';
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
@@ -39,7 +42,7 @@ function DateBlock({ ms, small = false }: { ms: number; small?: boolean }) {
 type PastItem = { kind: 'race'; race: RaceSummary; at: number } | { kind: 'run'; run: SessionSummary; at: number };
 
 function Runs() {
-  const { call } = useRunner();
+  const { call, profile } = useRunner();
   const [sessions, setSessions] = useState<SessionSummary[]>();
   const [races, setRaces] = useState<RaceSummary[]>();
   const [links, setLinks] = useState<ShareLink[]>([]);
@@ -161,6 +164,16 @@ function Runs() {
 
   return (
     <div className="rn-page rl-page">
+      <Cover className="rl-cover">
+        <div className="cv-over">
+          <Avatar size={56} />
+          <div className="cv-text">
+            <span className="cv-hello">Chào {profile.displayName}</span>
+            <span className="cv-tag"><span lang="en">{TAGLINE}.</span> {TAGLINE_VI}</span>
+          </div>
+          <Link href="/account#cover" className="cv-edit">Đổi ảnh bìa</Link>
+        </div>
+      </Cover>
       {nextRace && (
         <p className={`rl-countdown${nextRace.kind === 'TODAY' ? ' today' : ''}`} role="status">
           {nextRace.kind === 'DAYS' && (
