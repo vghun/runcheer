@@ -26,9 +26,18 @@ export interface RunMap {
  * km with its pace. Drawn on the GPX route from estimated progress (ESTIMATED), not from a raw GPS trace,
  * which is not kept.
  */
-export function runMap(route: readonly LatLon[], summary: Pick<RunSummary, 'distanceMeters' | 'splits' | 'fastestIndex' | 'slowestIndex'>): RunMap {
+export function runMap(
+  route: readonly LatLon[],
+  summary: Pick<RunSummary, 'distanceMeters' | 'splits' | 'fastestIndex' | 'slowestIndex'>,
+  /**
+   * Distance at each route point as a watch counted it (a run imported from a file, label FILE). Without it the
+   * distances are measured along the route. Ignored unless there is one per point and they never go back.
+   */
+  pointDistances?: readonly number[],
+): RunMap {
   if (route.length < 2 || summary.distanceMeters <= 0) return { done: [], marks: [] };
-  const dist = cumulativeDistancesMeters(route);
+  const own = pointDistances && pointDistances.length === route.length && pointDistances.every((d, i) => i === 0 || d >= pointDistances[i - 1]!);
+  const dist = own ? [...pointDistances] : cumulativeDistancesMeters(route);
   const withDist = route.map((p, i) => ({ lat: p.lat, lon: p.lon, distanceMeters: dist[i]! }));
   const end = Math.min(summary.distanceMeters, dist[dist.length - 1]!);
 

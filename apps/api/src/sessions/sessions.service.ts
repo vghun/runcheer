@@ -1,18 +1,21 @@
 import type { SessionDirectory, SessionInfo } from '../share-links/types.js';
-import { parseStartInput, parseUpdateInput } from './validate.js';
-import type { CheckpointData, RouteData, SampleData, SessionRecord, SessionRepository, SessionsConfig, StartedBy, StartOptions } from './types.js';
+import { parseImportInput, parseStartInput, parseUpdateInput } from './validate.js';
+import type { CheckpointData, ImportInfo, MetricData, RouteData, SampleData, SessionRecord, SessionRepository, SessionsConfig, SessionSource, StartedBy, StartOptions } from './types.js';
 
 export const DEFAULT_SESSIONS_CONFIG: SessionsConfig = {
   maxRoutePoints: 50_000,
   maxCheckpoints: 200,
   maxSamplesPerUpdate: 500,
   maxSamplesStored: 20_000,
+  maxImportPoints: 5000,
+  maxImportMeters: 300_000,
+  duplicateWindowMs: 60_000,
 };
 
 /** A confirmation time sent from the phone may be a little ahead of the server clock; more than this is refused. */
 const CONFIRM_CLOCK_SKEW_MS = 60_000;
 
-export type SessionError = 'INVALID_INPUT' | 'NOT_FOUND' | 'ALREADY_LIVE' | 'ENDED' | 'LIVE';
+export type SessionError = 'INVALID_INPUT' | 'NOT_FOUND' | 'ALREADY_LIVE' | 'ENDED' | 'LIVE' | 'DUPLICATE';
 export type SessionResult<T> = ({ ok: true } & T) | { ok: false; error: SessionError; message: string };
 
 /** What the Runner sees in a list: no route, no samples. */
@@ -24,6 +27,17 @@ export interface SessionSummary {
   startedAt: number;
   endedAt?: number;
   status: 'LIVE' | 'ENDED';
+  source: SessionSource;
+  /** Imported runs: the watch's total distance and running time (label FILE). */
+  imported?: { source: ImportInfo['source']; device?: string; distanceMeters: number; timerSeconds?: number };
+}
+
+/** A run already in the history that starts at the same moment as the one being imported. */
+export interface DuplicateRun {
+  id: string;
+  startedAt: number;
+  raceName?: string;
+  raceId?: string;
 }
 
 const NOT_FOUND = { ok: false, error: 'NOT_FOUND', message: 'Không tìm thấy buổi chạy.' } as const;
@@ -38,6 +52,17 @@ const summary = (r: SessionRecord): SessionSummary => ({
   startedAt: r.startedAt,
   ...(r.endedAt !== undefined ? { endedAt: r.endedAt } : {}),
   status: r.endedAt === undefined ? 'LIVE' : 'ENDED',
+  source: r.source ?? 'APP',
+  ...(r.import
+    ? {
+        imported: {
+          source: r.import.source,
+          ...(r.import.device ? { device: r.import.device } : {}),
+          distanceMeters: r.import.distanceMeters,
+          ...(r.import.timerSeconds !== undefined ? { timerSeconds: r.import.timerSeconds } : {}),
+        },
+      }
+    : {}),
 });
 
 /**
@@ -185,7 +210,9 @@ export class SessionsService implements SessionDirectory {
   async getResult(
     runnerId: string,
     sessionId: string,
-  ): Promise<SessionResult<{ session: SessionSummary; routeName?: string; samples: SampleData[]; route: RouteData; checkpoints: CheckpointData[] }>> {
+  ): Promise<
+    SessionResult<{ session: SessionSummary; routeName?: string; samples: SampleData[]; route: RouteData; checkpoints: CheckpointData[]; import?: ImportInfo; metrics?: MetricData[] }>
+  > {
     const record = await this.owned(runnerId, sessionId);
     if (!record) return NOT_FOUND;
     return {
@@ -195,7 +222,66 @@ export class SessionsService implements SessionDirectory {
       samples: record.samples,
       route: record.route,
       checkpoints: record.checkpoints,
+      // Heart rate and cadence: the owner's own result only (this method is owner-only).
+      ...(record.import ? { import: record.import, metrics: record.metrics ?? [] } : {}),
     };
+  }
+
+  /**
+   * A finished run added afterwards from a watch file (label FILE). Never twice: a run of the Runner's starting within
+   * `duplicateWindowMs` is the same run, reported as DUPLICATE, unless `replaceSessionId` names it (then it is
+   * replaced). `race` (already checked by the races module) links the run to a race that had none.
+   */
+  async importRun(
+    runnerId: string,
+    raw: unknown,
+    now: number,
+    race?: { id: string; name: string },
+  ): Promise<SessionResult<{ session: SessionSummary }> | { ok: false; error: 'DUPLICATE'; message: string; duplicate: DuplicateRun }> {
+    const parsed = parseImportInput(raw, this.config, now);
+    if (!parsed.ok) return { ok: false, error: 'INVALID_INPUT', message: parsed.message };
+    const input = parsed.value;
+    const replaceId = typeof (raw as Record<string, unknown>)['replaceSessionId'] === 'string' ? ((raw as Record<string, unknown>)['replaceSessionId'] as string) : undefined;
+    const same = (await this.repo.listByRunner(runnerId)).filter((s) => Math.abs(s.startedAt - input.startedAt) <= this.config.duplicateWindowMs);
+    for (const dup of same) {
+      if (dup.id !== replaceId) {
+        return {
+          ok: false,
+          error: 'DUPLICATE',
+          message: 'Buổi chạy này đã có trong Lịch sử.',
+          duplicate: { id: dup.id, startedAt: dup.startedAt, ...(dup.raceName ? { raceName: dup.raceName } : {}), ...(dup.raceId ? { raceId: dup.raceId } : {}) },
+        };
+      }
+    }
+    if (replaceId && same.some((s) => s.id === replaceId)) {
+      const removed = await this.deleteSession(runnerId, replaceId);
+      if (!removed.ok) return removed;
+    }
+    const last = input.samples[input.samples.length - 1]!;
+    const raceName = race?.name ?? input.name;
+    const record: SessionRecord = {
+      id: this.newId(),
+      runnerId,
+      ...(raceName ? { raceName } : {}),
+      route: input.route,
+      checkpoints: [],
+      startedAt: input.startedAt,
+      endedAt: last.time,
+      ...(race ? { raceId: race.id } : {}),
+      startedBy: 'IMPORT',
+      samples: input.samples,
+      lastUpdateAt: last.time,
+      source: 'FILE',
+      import: input.info,
+      metrics: input.metrics,
+    };
+    await this.repo.insert(record);
+    return { ok: true, session: summary(record) };
+  }
+
+  /** Whether the Runner's race already has a run (a race holds one run at most). */
+  async hasRunForRace(runnerId: string, raceId: string): Promise<boolean> {
+    return (await this.repo.listByRunner(runnerId)).some((s) => s.raceId === raceId);
   }
 
   async listForRunner(runnerId: string): Promise<SessionSummary[]> {

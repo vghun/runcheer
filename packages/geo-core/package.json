@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "@runcheer/shared-types": "workspace:*",
-    "fast-xml-parser": "^5.12.1"
+    "fast-xml-parser": "^5.12.1",
+    "fflate": "^0.8.4"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

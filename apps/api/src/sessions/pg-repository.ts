@@ -1,5 +1,5 @@
 import type { Db } from '../db/db.js';
-import type { SampleData, SessionRecord, SessionRepository } from './types.js';
+import type { MetricData, SampleData, SessionRecord, SessionRepository } from './types.js';
 
 interface Row {
   id: string;
@@ -14,7 +14,9 @@ interface Row {
   gps_lost_since_ms: string | number | null;
   last_update_at: string | number;
   race_id: string | null;
-  started_by: 'AUTO_GPS' | 'MANUAL' | null;
+  started_by: 'AUTO_GPS' | 'MANUAL' | 'IMPORT' | null;
+  source: 'APP' | 'FILE' | null;
+  import: SessionRecord['import'] | null;
 }
 
 function toRecord(r: Row, samples: SampleData[]): SessionRecord {
@@ -34,6 +36,8 @@ function toRecord(r: Row, samples: SampleData[]): SessionRecord {
   if (r.match) rec.match = r.match;
   if (r.last_fix) rec.lastFix = r.last_fix;
   if (r.gps_lost_since_ms !== null) rec.gpsLostSinceMs = Number(r.gps_lost_since_ms);
+  if (r.source) rec.source = r.source;
+  if (r.import) rec.import = r.import;
   return rec;
 }
 
@@ -43,11 +47,17 @@ export class PgSessionRepository implements SessionRepository {
 
   async insert(r: SessionRecord): Promise<void> {
     await this.db.query(
-      `insert into run_sessions (id, runner_id, race_name, route, checkpoints, started_at, ended_at, match, last_fix, gps_lost_since_ms, last_update_at, race_id, started_by)
-       values ($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7,$8::jsonb,$9::jsonb,$10,$11,$12,$13)`,
-      [r.id, r.runnerId, r.raceName ?? null, JSON.stringify(r.route), JSON.stringify(r.checkpoints), r.startedAt, r.endedAt ?? null, json(r.match), json(r.lastFix), r.gpsLostSinceMs ?? null, r.lastUpdateAt, r.raceId ?? null, r.startedBy ?? null],
+      `insert into run_sessions (id, runner_id, race_name, route, checkpoints, started_at, ended_at, match, last_fix, gps_lost_since_ms, last_update_at, race_id, started_by, source, import)
+       values ($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7,$8::jsonb,$9::jsonb,$10,$11,$12,$13,$14,$15::jsonb)`,
+      [r.id, r.runnerId, r.raceName ?? null, JSON.stringify(r.route), JSON.stringify(r.checkpoints), r.startedAt, r.endedAt ?? null, json(r.match), json(r.lastFix), r.gpsLostSinceMs ?? null, r.lastUpdateAt, r.raceId ?? null, r.startedBy ?? null, r.source ?? 'APP', json(r.import)],
     );
     await this.appendSamples(r.id, r.samples);
+    if (r.metrics?.length) {
+      await this.db.query(
+        'insert into session_metrics (session_id, time, heart_rate, cadence) select $1, t, h, c from unnest($2::bigint[], $3::smallint[], $4::smallint[]) as x(t, h, c)',
+        [r.id, r.metrics.map((m) => m.time), r.metrics.map((m) => m.heartRate ?? null), r.metrics.map((m) => m.cadence ?? null)],
+      );
+    }
   }
 
   /** Saves the scalar fields and the checkpoints (their confirmations change). Samples are added with `appendSamples`. */
@@ -69,7 +79,10 @@ export class PgSessionRepository implements SessionRepository {
   async findById(id: string): Promise<SessionRecord | undefined> {
     const { rows } = await this.db.query<Row>('select * from run_sessions where id=$1', [id]);
     const row = rows[0];
-    return row && toRecord(row, await this.samplesOf(id));
+    if (!row) return undefined;
+    const rec = toRecord(row, await this.samplesOf(id));
+    if (rec.source === 'FILE') rec.metrics = await this.metricsOf(id);
+    return rec;
   }
 
   /** Without samples (they can be many): use `findById` when they are needed. */
@@ -78,13 +91,21 @@ export class PgSessionRepository implements SessionRepository {
     return rows.map((r) => toRecord(r, []));
   }
 
-  /** session_samples go with it (on delete cascade). */
+  /** session_samples and session_metrics go with it (on delete cascade). */
   async delete(id: string): Promise<void> {
     await this.db.query('delete from run_sessions where id=$1', [id]);
   }
 
   async deleteByRunner(runnerId: string): Promise<void> {
     await this.db.query('delete from run_sessions where runner_id=$1', [runnerId]);
+  }
+
+  private async metricsOf(id: string): Promise<MetricData[]> {
+    const { rows } = await this.db.query<{ time: string | number; heart_rate: number | null; cadence: number | null }>(
+      'select time, heart_rate, cadence from session_metrics where session_id=$1 order by time',
+      [id],
+    );
+    return rows.map((r) => ({ time: Number(r.time), ...(r.heart_rate !== null ? { heartRate: r.heart_rate } : {}), ...(r.cadence !== null ? { cadence: r.cadence } : {}) }));
   }
 
   private async samplesOf(id: string): Promise<SampleData[]> {

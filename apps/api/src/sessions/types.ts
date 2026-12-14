@@ -32,6 +32,30 @@ export interface SampleData {
   progressMeters: number;
 }
 
+/** Heart rate / cadence of an imported run at one moment. Health data: only the owner ever gets it. */
+export interface MetricData {
+  time: number;
+  heartRate?: number;
+  /** Steps per minute. */
+  cadence?: number;
+}
+
+/** Where an imported run came from (label FILE): the numbers are the watch's, not estimated. */
+export interface ImportInfo {
+  source: 'GARMIN' | 'STRAVA' | 'OTHER';
+  format: 'TCX' | 'FIT' | 'GPX';
+  device?: string;
+  /** Watch running time (pauses left out), when the file had it. */
+  timerSeconds?: number;
+  /** The watch's total distance (or summed from positions when `distanceFromPositions`). */
+  distanceMeters: number;
+  distanceFromPositions: boolean;
+  /** Watch distance at each route point (same order), so km marks sit where the watch counted them. */
+  routeDistances: number[];
+}
+
+export type SessionSource = 'APP' | 'FILE';
+
 export interface LiveState {
   match?: { confidence?: { value: number; level: 'HIGH' | 'MEDIUM' | 'LOW' }; status: MatchStatusName };
   lastFix?: { lat: number; lon: number; time: number };
@@ -53,9 +77,14 @@ export interface SessionRecord extends LiveState {
   samples: SampleData[];
   /** Last time the Runner's app sent data (epoch ms). */
   lastUpdateAt: number;
+  /** APP (recorded live by the phone) unless it was added afterwards from a watch file. */
+  source?: SessionSource;
+  import?: ImportInfo;
+  /** Imported runs only; never sent to spectators or coaches. */
+  metrics?: MetricData[];
 }
 
-export type StartedBy = 'AUTO_GPS' | 'MANUAL';
+export type StartedBy = 'AUTO_GPS' | 'MANUAL' | 'IMPORT';
 
 /** Set by the races module when a race becomes a run: the phone chose the id and the start time (it may have been offline). */
 export interface StartOptions {
@@ -85,6 +114,21 @@ export interface SessionsConfig {
   maxCheckpoints: number;
   maxSamplesPerUpdate: number;
   maxSamplesStored: number;
+  /** Imported runs: at most this many points (the phone or browser thins the file first). Proposed. */
+  maxImportPoints: number;
+  /** Imported runs longer than this are refused as a broken file. Proposed. */
+  maxImportMeters: number;
+  /** Two runs starting this close together are the same run (no double import). Proposed. */
+  duplicateWindowMs: number;
+}
+
+export interface ImportRunInput {
+  name?: string;
+  route: RouteData;
+  samples: SampleData[];
+  metrics: MetricData[];
+  startedAt: number;
+  info: ImportInfo;
 }
 
 export interface StartSessionInput {

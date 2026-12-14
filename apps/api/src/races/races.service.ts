@@ -163,6 +163,23 @@ export class RacesService implements RaceDirectory {
     return { ok: true, race: await this.detail(record) };
   }
 
+  /**
+   * Which race an imported run (from a watch file) goes to, checked before the sessions module stores it: the Runner's
+   * own race, already past its start, without a run yet (or whose run is the one being replaced). No `raceId`: none.
+   */
+  async raceForImport(runnerId: string, raw: unknown, now: number): Promise<RaceResult<{ race?: { id: string; name: string } }>> {
+    if (!isObj(raw)) return invalid('Dữ liệu không hợp lệ.');
+    const raceId = raw['raceId'];
+    if (raceId === undefined || raceId === null) return { ok: true };
+    if (typeof raceId !== 'string' || !UUID.test(raceId)) return NOT_FOUND;
+    const record = await this.owned(runnerId, raceId);
+    if (!record) return NOT_FOUND;
+    if (record.scheduledStartAt > now) return invalid('Race này chưa tới giờ xuất phát.');
+    const existing = await this.sessions.findByRace(runnerId, raceId);
+    if (existing && existing.id !== raw['replaceSessionId']) return { ok: false, error: 'STARTED', message: 'Race này đã có buổi chạy.' };
+    return { ok: true, race: { id: record.id, name: record.name } };
+  }
+
   /** For share links: who owns a race. */
   async getRaceOwner(raceId: string): Promise<string | undefined> {
     return (await this.repo.findById(raceId))?.runnerId;

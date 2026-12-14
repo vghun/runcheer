@@ -104,7 +104,7 @@ const count = async (table: string) => Number((await db.query<{ n: string | numb
 describe('database: schema and migrations', () => {
   it('applies each migration once', async () => {
     expect(await runMigrations(db)).toEqual([]);
-    expect(await count('schema_migrations')).toBe(7);
+    expect(await count('schema_migrations')).toBe(8);
   });
 
   it('turns row level security on for every table, so the public Supabase key reads nothing', async () => {
@@ -112,7 +112,7 @@ describe('database: schema and migrations', () => {
       `select c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
        where n.nspname = 'public' and c.relkind = 'r' and c.relname <> 'schema_migrations'`,
     );
-    expect(rows.map((r) => r.relname).sort()).toEqual(['accounts', 'assignment_targets', 'auth_attempts', 'auth_sessions', 'coach_assignments', 'coach_groups', 'coach_members', 'email_otps', 'messages', 'races', 'run_sessions', 'session_samples', 'share_links', 'training_workouts']);
+    expect(rows.map((r) => r.relname).sort()).toEqual(['accounts', 'assignment_targets', 'auth_attempts', 'auth_sessions', 'coach_assignments', 'coach_groups', 'coach_members', 'email_otps', 'messages', 'races', 'run_sessions', 'session_metrics', 'session_samples', 'share_links', 'training_workouts']);
     expect(rows.every((r) => r.relrowsecurity)).toBe(true);
   });
 
@@ -422,5 +422,29 @@ describe('database: coach groups (migration 007)', () => {
     expect(await b.accounts.deleteAccount(coach, 'matkhau-dai', T0 + 6)).toMatchObject({ ok: true });
     expect(await count('coach_groups')).toBe(0);
     expect(await count('coach_assignments')).toBe(0);
+  });
+});
+
+describe('database: runs imported from a watch file (migration 008)', () => {
+  it('keeps the run, its source and heart rate across a restart; deleting the account removes them', async () => {
+    const a = boot();
+    const runner = (await activated(a)).profile.id;
+    const at = T0 - 24 * HOUR;
+    const points = [0, 1, 2].map((i) => ({ time: at + i * 60_000, distanceMeters: i * 250, lat: 21 + i * 0.002, lon: 105, ele: 10, heartRate: 150 + i, cadence: 170 }));
+    const r = await a.sessions.importRun(runner, { activity: { format: 'FIT', source: 'GARMIN', startedAt: at, timerSeconds: 120, distanceMeters: 500, distanceFromPositions: false, points } }, T0);
+    if (!r.ok) throw new Error(r.message);
+
+    const b = boot(); // restart
+    const result = await b.sessions.getResult(runner, r.session.id);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.session).toMatchObject({ source: 'FILE', startedBy: 'IMPORT', status: 'ENDED', imported: { source: 'GARMIN', distanceMeters: 500, timerSeconds: 120 } });
+    expect(result.samples.map((s) => s.progressMeters)).toEqual([0, 250, 500]);
+    expect(result.metrics).toEqual(points.map((p) => ({ time: p.time, heartRate: p.heartRate, cadence: 170 })));
+    expect(await b.sessions.importRun(runner, { activity: { format: 'FIT', source: 'GARMIN', startedAt: at, distanceMeters: 500, distanceFromPositions: false, points } }, T0)).toMatchObject({ ok: false, error: 'DUPLICATE' });
+    await expect(db.query(`update run_sessions set source='WATCH'`)).rejects.toThrow();
+
+    expect(await b.accounts.deleteAccount(runner, 'matkhau-dai', T0 + 1)).toMatchObject({ ok: true });
+    expect(await count('session_metrics')).toBe(0);
+    expect(await count('run_sessions')).toBe(0);
   });
 });

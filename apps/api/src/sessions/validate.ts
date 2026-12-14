@@ -1,5 +1,5 @@
 import type {
-  CheckpointData, CheckpointTypeName, LiveState, RouteData, SampleData, SessionUpdateInput, SessionsConfig, StartSessionInput,
+  CheckpointData, CheckpointTypeName, ImportInfo, ImportRunInput, LiveState, MetricData, RouteData, SampleData, SessionUpdateInput, SessionsConfig, StartSessionInput,
 } from './types.js';
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; message: string };
@@ -120,4 +120,80 @@ export function parseUpdateInput(raw: unknown, cfg: SessionsConfig): Parsed<Sess
   const live = parseLive(raw);
   if (!live.ok) return live;
   return { ok: true, value: { samples, ...live.value } };
+}
+
+const IMPORT_SOURCES = ['GARMIN', 'STRAVA', 'OTHER'] as const;
+const IMPORT_FORMATS = ['TCX', 'FIT', 'GPX'] as const;
+/** A clock a little ahead of the server's is fine; a run finishing later than this is refused. */
+const IMPORT_CLOCK_SKEW_MS = 10 * 60_000;
+const isInt = (v: unknown, lo: number, hi: number): v is number => isNum(v) && Number.isInteger(v) && v >= lo && v <= hi;
+
+/**
+ * A run read from a watch file on the phone or in the browser (geo-core `thinActivity`). The server keeps it as it
+ * came and does no route math: the route is the path run, samples are (time, the watch's distance), heart rate and
+ * cadence go apart. Order, ranges and sizes are checked; nothing is corrected.
+ */
+export function parseImportInput(raw: unknown, cfg: SessionsConfig, now: number): Parsed<ImportRunInput> {
+  if (!isObj(raw) || !isObj(raw['activity'])) return fail('Dữ liệu không hợp lệ.');
+  const a = raw['activity'];
+  const source = IMPORT_SOURCES.find((x) => x === a['source']);
+  const format = IMPORT_FORMATS.find((x) => x === a['format']);
+  if (!source || !format) return fail('Nguồn file không hợp lệ.');
+  const points = a['points'];
+  if (!Array.isArray(points) || points.length < 2) return fail('Buổi chạy cần ít nhất 2 điểm.');
+  if (points.length > cfg.maxImportPoints) return fail(`Buổi chạy tối đa ${cfg.maxImportPoints} điểm.`);
+  if (!isNum(a['startedAt'])) return fail('Giờ bắt đầu không hợp lệ.');
+  const startedAt = ms(a['startedAt']);
+  const total = a['distanceMeters'];
+  if (!isNum(total) || total <= 0 || total > cfg.maxImportMeters) return fail(`Cự ly phải từ 0 đến ${cfg.maxImportMeters / 1000} km.`);
+
+  const samples: SampleData[] = [];
+  const metrics: MetricData[] = [];
+  const routePoints: RouteData['points'] = [];
+  const routeDistances: number[] = [];
+  let lastTime = Number.NEGATIVE_INFINITY;
+  let lastDistance = 0;
+  for (const p of points) {
+    if (!isObj(p) || !isNum(p['time']) || !isNum(p['distanceMeters']) || p['distanceMeters'] < 0) return fail('Điểm của buổi chạy không hợp lệ.');
+    const time = ms(p['time']);
+    if (time <= lastTime) return fail('Các điểm phải theo thứ tự thời gian.');
+    if (time < startedAt) return fail('Có điểm trước giờ bắt đầu.');
+    if (p['distanceMeters'] < lastDistance) return fail('Quãng đường của đồng hồ không được lùi.');
+    lastTime = time;
+    lastDistance = p['distanceMeters'];
+    samples.push({ time, progressMeters: p['distanceMeters'] });
+    if (p['lat'] !== undefined || p['lon'] !== undefined) {
+      if (!isLat(p['lat']) || !isLon(p['lon'])) return fail('Tọa độ không hợp lệ.');
+      if (p['ele'] !== undefined && !isNum(p['ele'])) return fail('Độ cao không hợp lệ.');
+      routePoints.push(p['ele'] === undefined ? { lat: p['lat'], lon: p['lon'] } : { lat: p['lat'], lon: p['lon'], ele: p['ele'] });
+      routeDistances.push(p['distanceMeters']);
+    }
+    const m: MetricData = { time };
+    if (p['heartRate'] !== undefined) {
+      if (!isInt(p['heartRate'], 20, 250)) return fail('Nhịp tim không hợp lệ.');
+      m.heartRate = p['heartRate'];
+    }
+    if (p['cadence'] !== undefined) {
+      if (!isInt(p['cadence'], 0, 300)) return fail('Nhịp chân không hợp lệ.');
+      m.cadence = p['cadence'];
+    }
+    if (m.heartRate !== undefined || m.cadence !== undefined) metrics.push(m);
+  }
+  if (lastTime > now + IMPORT_CLOCK_SKEW_MS) return fail('Buổi chạy ở trong tương lai.');
+  if (routePoints.length < 2) return fail('File không có tọa độ để vẽ đường chạy.');
+
+  const info: ImportInfo = { source, format, distanceMeters: total, distanceFromPositions: a['distanceFromPositions'] === true, routeDistances };
+  const device = text(a['device'], 60);
+  if (device?.trim()) info.device = device.trim();
+  if (a['timerSeconds'] !== undefined) {
+    const timer = a['timerSeconds'];
+    if (!isNum(timer) || timer <= 0 || timer > (lastTime - startedAt) / 1000 + 60) return fail('Thời gian đồng hồ không hợp lệ.');
+    info.timerSeconds = timer;
+  }
+  const withEle = routePoints.every((p) => p.ele !== undefined);
+  const route: RouteData = { points: routePoints, elevationSource: withEle ? 'GPX' : 'NONE' };
+  const rawName = raw['name'] ?? a['name'];
+  const name = typeof rawName === 'string' ? rawName.trim().slice(0, 200) : '';
+  if (name) route.name = name;
+  return { ok: true, value: { ...(name ? { name } : {}), route, samples, metrics, startedAt, info } };
 }
