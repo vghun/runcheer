@@ -5,11 +5,13 @@ import {
   ownWorkoutSteps,
   shortDayLabel,
   todayFocus,
+  isPlanItem,
   workoutSteps,
   workoutTypeInfo,
   WORKOUT_STATUS_LABEL,
   type AssignedWorkout,
   type FocusItem,
+  type PersonalPlanDay,
   type IsoDate,
   type Workout,
   type WorkoutStatus,
@@ -17,7 +19,7 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { ApiError, listWorkouts, updateWorkout } from '../api';
-import { AssignedActions, kmText, StepsList, toneOf } from '../plan-ui';
+import { AssignedActions, kmText, PersonalStatus, StepsList, toneOf } from '../plan-ui';
 import { clearAuth } from '../storage';
 import { colors, fonts, s } from '../theme';
 import { BackButton, Button } from '../ui';
@@ -25,16 +27,17 @@ import { BackButton, Button } from '../ui';
 const WEEKDAY_LONG = ['THỨ HAI', 'THỨ BA', 'THỨ TƯ', 'THỨ NĂM', 'THỨ SÁU', 'THỨ BẢY', 'CHỦ NHẬT'];
 const LOOK_AHEAD_DAYS = 30;
 
-const colorsOf = (item: FocusItem) => (item.kind === 'ASSIGNED' ? toneOf(item.workout.title) : workoutTypeInfo(item.workout.type));
-const titleOf = (item: FocusItem) => (item.kind === 'ASSIGNED' ? item.workout.title : workoutTypeInfo(item.workout.type).label);
+const colorsOf = (item: FocusItem) => (isPlanItem(item) ? toneOf(item.workout.title) : workoutTypeInfo(item.workout.type));
+const titleOf = (item: FocusItem) => (isPlanItem(item) ? item.workout.title : workoutTypeInfo(item.workout.type).label);
 const kmOf = (item: FocusItem) =>
-  item.kind === 'ASSIGNED' ? (item.workout.plannedKm !== undefined ? kmText(item.workout.plannedKm) : undefined) : describeWorkout(item.workout) || undefined;
+  isPlanItem(item) ? (item.workout.plannedKm !== undefined ? kmText(item.workout.plannedKm) : undefined) : describeWorkout(item.workout) || undefined;
 
 /** "Bài tập hôm nay": today's workout step by step; the calendar is one tap away. */
 export function TrainingTodayScreen({ onBack, onCalendar, onCoach, onSignedOut }: { onBack: () => void; onCalendar: () => void; onCoach: () => void; onSignedOut: () => void }) {
   const [today] = useState<IsoDate>(() => localDate(Date.now()));
   const [own, setOwn] = useState<Workout[]>();
   const [assigned, setAssigned] = useState<AssignedWorkout[]>([]);
+  const [personal, setPersonal] = useState<PersonalPlanDay[]>([]);
   const [error, setError] = useState<string>();
   const [refreshing, setRefreshing] = useState(false);
 
@@ -55,6 +58,7 @@ export function TrainingTodayScreen({ onBack, onCalendar, onCoach, onSignedOut }
       const r = await listWorkouts(today, addDays(today, LOOK_AHEAD_DAYS));
       setOwn(r.workouts);
       setAssigned(r.assigned ?? []);
+      setPersonal(r.personal ?? []);
       setError(undefined);
     } catch (e) {
       await fail(e, 'Không tải được lịch tập.');
@@ -62,7 +66,7 @@ export function TrainingTodayScreen({ onBack, onCalendar, onCoach, onSignedOut }
   }, [today, fail]);
   useEffect(() => void load(), [load]);
 
-  const focus = own ? todayFocus(own, assigned, today) : undefined;
+  const focus = own ? todayFocus(own, assigned, today, personal) : undefined;
   const weekday = WEEKDAY_LONG[(new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7];
 
   const setOwnStatus = async (w: Workout, status: WorkoutStatus) => {
@@ -90,7 +94,7 @@ export function TrainingTodayScreen({ onBack, onCalendar, onCoach, onSignedOut }
         {focus && focus.today.length === 0 ? (
           <View style={{ gap: 10, padding: 22, borderRadius: 28, backgroundColor: colors.sf, borderWidth: 1, borderColor: colors.line }}>
             <Text style={{ fontFamily: fonts.display, fontSize: 36, lineHeight: 38, letterSpacing: -1.4, color: colors.ink }}>Hôm nay không có bài tập</Text>
-            <Text style={s.p}>Bạn có thể tự thêm bài trong lịch, hoặc nhập mã mời của HLV để nhận giáo án.</Text>
+            <Text style={s.p}>Bạn có thể tự thêm bài hoặc dán cả giáo án trong lịch, hoặc nhập mã mời của HLV để nhận giáo án.</Text>
           </View>
         ) : null}
 
@@ -107,20 +111,22 @@ export function TrainingTodayScreen({ onBack, onCalendar, onCoach, onSignedOut }
                 </View>
               </View>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {item.kind === 'ASSIGNED' && item.workout.plannedKm !== undefined && item.workout.plannedKm > 0 ? (
+                {isPlanItem(item) && item.workout.plannedKm !== undefined && item.workout.plannedKm > 0 ? (
                   <Chip text={`${kmText(item.workout.plannedKm)} dự kiến`} bg={colors.ac} ink={colors.acInk} />
                 ) : null}
-                <Chip text={item.kind === 'ASSIGNED' ? `HLV ${item.workout.group.coachName} · ${item.workout.group.name}` : 'Bài bạn tự thêm'} bg="rgba(255,255,255,0.09)" ink={colors.onblk} />
+                <Chip text={item.kind === 'ASSIGNED' ? `HLV ${item.workout.group.coachName} · ${item.workout.group.name}` : item.kind === 'PERSONAL' ? 'Giáo án bạn tự dán' : 'Bài bạn tự thêm'} bg="rgba(255,255,255,0.09)" ink={colors.onblk} />
                 {item.workout.status !== 'PLANNED' ? (
                   <Chip text={WORKOUT_STATUS_LABEL[shown]} bg={item.workout.status === 'DONE' ? colors.ok : colors.bad} ink="#fff" />
                 ) : null}
               </View>
-              <StepsList steps={item.kind === 'ASSIGNED' ? workoutSteps(item.workout.detail) : ownWorkoutSteps(item.workout)} dark accent={c} />
+              <StepsList steps={isPlanItem(item) ? workoutSteps(item.workout.detail) : ownWorkoutSteps(item.workout)} dark accent={c} />
               {item.kind === 'OWN' && item.workout.notes ? (
                 <Text style={{ fontFamily: fonts.body, fontSize: 15, lineHeight: 22, color: colors.onblk }}>{item.workout.notes}</Text>
               ) : null}
               {item.kind === 'ASSIGNED' ? (
                 <AssignedActions workout={item.workout} dark onFail={fail} onChange={(w) => setAssigned((list) => list.map((x) => (x.id === w.id ? w : x)))} />
+              ) : item.kind === 'PERSONAL' ? (
+                <PersonalStatus day={item.workout} dark onFail={fail} onChange={(d) => setPersonal((list) => list.map((x) => (x.id === d.id ? d : x)))} />
               ) : (
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   {(['DONE', 'SKIPPED'] as const).map((st) => {

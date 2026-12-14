@@ -1,4 +1,4 @@
-import type { AssignedWorkout, PlanDay, Workout, WorkoutStatus } from '@runcheer/geo-core';
+import type { AssignedWorkout, PersonalPlanDay, PlanDay, Workout, WorkoutStatus } from '@runcheer/geo-core';
 import type { Checkpoint, UpdatePayload } from '@runcheer/geo-core';
 import type { FetchOutcome, RemoteMessage, RunInfo, StartOp, UploadOutcome, Uploader } from './engine/types';
 import { currentServerUrl } from './server-url';
@@ -169,7 +169,13 @@ export const importSession = (body: { activity: unknown; raceId?: string; name?:
 
 /** Training calendar: the Runner's own plan (days YYYY-MM-DD). */
 /** Own workouts, plus (API from 13/12/2026) workouts from coaches' groups with the Runner's own status. */
-export const listWorkouts = (from: string, to: string) => authed<{ workouts: Workout[]; assigned?: AssignedWorkout[] }>(`/training?from=${from}&to=${to}`, { method: 'GET' });
+export const listWorkouts = (from: string, to: string) =>
+  authed<{ workouts: Workout[]; assigned?: AssignedWorkout[]; personal?: PersonalPlanDay[] }>(`/training?from=${from}&to=${to}`, { method: 'GET' });
+/** The Runner's own pasted plan (written like a coach's; API from 14/12/2026). `replace`: the days pasted before on those dates go. */
+export const addPlanDays = (days: PlanDay[], replace: boolean) => authed<{ days: PersonalPlanDay[] }>('/training/plan', { method: 'POST', json: { days, replace } });
+export const updatePlanDay = (id: string, body: Partial<Omit<PlanDay, 'plannedKm'>> & { status?: WorkoutStatus; plannedKm?: number | null }) =>
+  authed<{ day: PersonalPlanDay }>(`/training/plan/${encodeURIComponent(id)}`, { method: 'PATCH', json: body });
+export const deletePlanDay = (id: string) => authed<{ ok: true }>(`/training/plan/${encodeURIComponent(id)}`, { method: 'DELETE' });
 export const createWorkout = (body: Record<string, unknown>) => authed<{ workout: Workout }>('/training', { method: 'POST', json: body });
 export const updateWorkout = (id: string, body: Record<string, unknown>) => authed<{ workout: Workout }>(`/training/${encodeURIComponent(id)}`, { method: 'PATCH', json: body });
 export const deleteWorkout = (id: string) => authed<{ ok: true }>(`/training/${encodeURIComponent(id)}`, { method: 'DELETE' });

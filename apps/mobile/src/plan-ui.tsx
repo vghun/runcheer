@@ -1,7 +1,7 @@
-import { planTone, PLAN_TONES, type AssignedWorkout, type WorkoutStatus, type WorkoutSteps } from '@runcheer/geo-core';
+import { planTone, PLAN_TONES, type AssignedWorkout, type PersonalPlanDay, type WorkoutStatus, type WorkoutSteps } from '@runcheer/geo-core';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, Text, TextInput, View } from 'react-native';
-import { ApiError, joinGroup, leaveGroup, myGroups, previewInvite, updateMyAssignment, type JoinedGroup } from './api';
+import { ApiError, joinGroup, leaveGroup, myGroups, previewInvite, updateMyAssignment, updatePlanDay, type JoinedGroup } from './api';
 import { colors, fonts, s } from './theme';
 import { Button } from './ui';
 
@@ -41,6 +41,41 @@ export function StepsList({ steps, dark = false, accent }: { steps: WorkoutSteps
 }
 
 /** Done / skipped and a line to the coach, for one assigned workout. */
+/** Done / skipped buttons for a day the Runner pasted for themself. */
+export function PersonalStatus({ day, onChange, dark = false, onFail }: { day: PersonalPlanDay; onChange: (d: PersonalPlanDay) => void; dark?: boolean; onFail: (e: unknown, fallback: string) => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const save = async (status: WorkoutStatus) => {
+    setBusy(true);
+    try {
+      onChange((await updatePlanDay(day.id, { status })).day);
+    } catch (e) {
+      await onFail(e, 'Không lưu được.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const mark = (status: WorkoutStatus, label: string, onColor: string, offBg: string, offInk: string) => {
+    const on = day.status === status;
+    return (
+      <Pressable
+        onPress={() => void save(on ? 'PLANNED' : status)}
+        disabled={busy}
+        accessibilityRole="button"
+        accessibilityState={{ selected: on, disabled: busy }}
+        style={({ pressed }) => ({ flex: 1, height: 54, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? onColor : offBg, opacity: busy ? 0.6 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] })}
+      >
+        <Text style={{ fontFamily: fonts.semi, fontSize: 15.5, color: on ? '#fff' : offInk }}>{label}</Text>
+      </Pressable>
+    );
+  };
+  return (
+    <View style={{ flexDirection: 'row', gap: 8 }}>
+      {mark('DONE', '✓ Hoàn thành', colors.ok, dark ? colors.ac : colors.sf2, colors.ink)}
+      {mark('SKIPPED', 'Bỏ lỡ', colors.bad, dark ? 'rgba(255,255,255,0.1)' : colors.sf2, dark ? colors.onblk : colors.ink)}
+    </View>
+  );
+}
+
 export function AssignedActions({ workout, onChange, dark = false, onFail }: { workout: AssignedWorkout; onChange: (w: AssignedWorkout) => void; dark?: boolean; onFail: (e: unknown, fallback: string) => Promise<void> }) {
   const [feedback, setFeedback] = useState(workout.feedback ?? '');
   const [busy, setBusy] = useState(false);

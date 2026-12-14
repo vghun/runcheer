@@ -281,10 +281,13 @@ export function CoachGroupScreen({ groupId, onBack, onSignedOut }: { groupId: st
   );
 }
 
-/** Paste a week as written, check the days, then give them. */
-function PlanPaste({ today, members, onAssign, onFail }: {
+/**
+ * Paste a week as written, check the days, then give them. Without `members` it is the Runner's own plan
+ * (owner request 14/12/2026): no audience, "Thêm vào lịch".
+ */
+export function PlanPaste({ today, members, onAssign, onFail }: {
   today: IsoDate;
-  members: CoachMember[];
+  members?: CoachMember[];
   onAssign: (body: { days: PlanDay[]; runnerIds?: string[]; replace: boolean }) => Promise<void>;
   onFail: (e: unknown, fallback: string) => Promise<void>;
 }) {
@@ -297,6 +300,7 @@ function PlanPaste({ today, members, onAssign, onFail }: {
   const [replace, setReplace] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string>();
+  const self = members === undefined;
 
   const preview = () => {
     const plan = parsePlan(text, today);
@@ -330,16 +334,16 @@ function PlanPaste({ today, members, onAssign, onFail }: {
 
   const submit = async () => {
     if (!rows?.length || bad) return;
-    if (!everyone && !chosen.length) return Alert.alert('Chọn ít nhất một học viên.');
+    if (!self && !everyone && !chosen.length) return Alert.alert('Chọn ít nhất một học viên.');
     setBusy(true);
     try {
       const days = rows.map(({ date, title, detail, plannedKm }) => ({ date, title, detail, ...(plannedKm !== undefined ? { plannedKm } : {}) }));
-      await onAssign({ days, ...(everyone ? {} : { runnerIds: chosen }), replace });
-      setDone(`Đã giao ${days.length} ngày.`);
+      await onAssign({ days, ...(everyone || self ? {} : { runnerIds: chosen }), replace });
+      setDone(self ? `Đã thêm ${days.length} ngày vào lịch.` : `Đã giao ${days.length} ngày.`);
       setRows(undefined);
       setText('');
     } catch (e) {
-      await onFail(e, 'Không giao được.');
+      await onFail(e, self ? 'Không thêm được.' : 'Không giao được.');
     } finally {
       setBusy(false);
     }
@@ -354,8 +358,12 @@ function PlanPaste({ today, members, onAssign, onFail }: {
   const totals = planTotals(rows ?? []);
   return (
     <View style={{ gap: 10, padding: 16, borderRadius: 22, backgroundColor: colors.sf, borderWidth: 1, borderColor: colors.line }}>
-      <Text style={{ fontFamily: fonts.display, fontSize: 20, color: colors.ink }}>Giao giáo án</Text>
-      <Text style={{ fontFamily: fonts.body, fontSize: 13, lineHeight: 19, color: colors.mut }}>Dán cả tuần như bạn vẫn viết (chép từ Zalo, Google Sheets…): mỗi ngày gồm ngày, tên bài, mô tả, số km. Xem trước rồi mới giao.</Text>
+      <Text style={{ fontFamily: fonts.display, fontSize: 20, color: colors.ink }}>{self ? 'Dán giáo án vào lịch' : 'Giao giáo án'}</Text>
+      <Text style={{ fontFamily: fonts.body, fontSize: 13, lineHeight: 19, color: colors.mut }}>
+        {self
+          ? 'Dán giáo án theo đúng mẫu của HLV (chép từ Zalo, Google Sheets…): mỗi ngày gồm ngày, tên bài, mô tả, số km. Xem trước, sửa rồi thêm vào lịch. Chỉ bạn thấy.'
+          : 'Dán cả tuần như bạn vẫn viết (chép từ Zalo, Google Sheets…): mỗi ngày gồm ngày, tên bài, mô tả, số km. Xem trước rồi mới giao.'}
+      </Text>
       <TextInput
         value={text}
         onChangeText={setText}
@@ -415,12 +423,16 @@ function PlanPaste({ today, members, onAssign, onFail }: {
               </View>
             );
           })}
-          <Text style={[s.label, { marginTop: 4, marginBottom: 0 }]}>Giao cho</Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {pill(`Cả nhóm (${members.length})`, everyone, () => setEveryone(true))}
-            {pill('Chọn người', !everyone, () => setEveryone(false))}
-          </View>
-          {!everyone ? (
+          {members ? (
+            <>
+              <Text style={[s.label, { marginTop: 4, marginBottom: 0 }]}>Giao cho</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {pill(`Cả nhóm (${members.length})`, everyone, () => setEveryone(true))}
+                {pill('Chọn người', !everyone, () => setEveryone(false))}
+              </View>
+            </>
+          ) : null}
+          {members && !everyone ? (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {members.map((m) => pill(m.displayName, chosen.includes(m.runnerId), () => setChosen((c) => (c.includes(m.runnerId) ? c.filter((x) => x !== m.runnerId) : [...c, m.runnerId]))))}
             </View>
@@ -429,10 +441,10 @@ function PlanPaste({ today, members, onAssign, onFail }: {
             <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: colors.ink, backgroundColor: replace ? colors.ink : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
               {replace ? <Text style={{ color: colors.bg, fontFamily: fonts.bold, fontSize: 13 }}>✓</Text> : null}
             </View>
-            <Text style={{ flex: 1, fontFamily: fonts.body, fontSize: 14, color: colors.ink }}>Thay các bài nhóm đã có trong những ngày này</Text>
+            <Text style={{ flex: 1, fontFamily: fonts.body, fontSize: 14, color: colors.ink }}>{self ? 'Thay các bài đã dán trước trong những ngày này' : 'Thay các bài nhóm đã có trong những ngày này'}</Text>
           </Pressable>
-          <Button title={`Giao ${rows.length} ngày`} onPress={() => void submit()} busy={busy} disabled={bad || rows.length === 0} />
-          {bad ? <Text style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.mut }}>Sửa các ngày tô đỏ trước khi giao.</Text> : null}
+          <Button title={self ? `Thêm ${rows.length} ngày vào lịch` : `Giao ${rows.length} ngày`} onPress={() => void submit()} busy={busy} disabled={bad || rows.length === 0} />
+          {bad ? <Text style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.mut }}>Sửa các ngày tô đỏ trước khi {self ? 'thêm' : 'giao'}.</Text> : null}
         </View>
       ) : null}
     </View>

@@ -16,14 +16,16 @@ import {
   workoutSteps,
   type AssignedWorkout,
   type IsoDate,
+  type PersonalPlanDay,
   type Workout,
   type WorkoutStatus,
   type WorkoutType,
 } from '@runcheer/geo-core';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
-import { ApiError, createWorkout, deleteWorkout, listWorkouts, updateWorkout } from '../api';
-import { AssignedActions, kmText, MyGroups, StepsList, toneOf } from '../plan-ui';
+import { addPlanDays, ApiError, createWorkout, deletePlanDay, deleteWorkout, listWorkouts, updatePlanDay, updateWorkout } from '../api';
+import { AssignedActions, kmText, MyGroups, PersonalStatus, StepsList, toneOf } from '../plan-ui';
+import { PlanPaste } from './coach-screen';
 import { clearAuth } from '../storage';
 import { colors, fonts, s } from '../theme';
 import { BackButton, Button, Chevron, Field, RoundButton, Sheet } from '../ui';
@@ -45,6 +47,10 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
   const [workouts, setWorkouts] = useState<Workout[]>();
   const [assigned, setAssigned] = useState<AssignedWorkout[]>([]);
   const [openAssigned, setOpenAssigned] = useState<string>();
+  /** Days the Runner pasted for themself (free text, like a coach's plan). */
+  const [personal, setPersonal] = useState<PersonalPlanDay[]>([]);
+  const [openPersonal, setOpenPersonal] = useState<string>();
+  const [pasting, setPasting] = useState(false);
   const [error, setError] = useState<string>();
   const [editing, setEditing] = useState<{ workout?: Workout; date: IsoDate }>();
   const now = todayVN();
@@ -70,6 +76,7 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
       const r = await listWorkouts(from, to);
       setWorkouts(r.workouts);
       setAssigned(r.assigned ?? []);
+      setPersonal(r.personal ?? []);
       setError(undefined);
     } catch (e) {
       await fail(e, 'Không tải được lịch tập.');
@@ -92,6 +99,13 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
     return map;
   }, [assigned]);
   const opened = assigned.find((w) => w.id === openAssigned);
+  const personalByDay = useMemo(() => {
+    const map = new Map<IsoDate, PersonalPlanDay[]>();
+    for (const d of personal) map.set(d.date, [...(map.get(d.date) ?? []), d]);
+    return map;
+  }, [personal]);
+  const openedPersonal = personal.find((d) => d.id === openPersonal);
+  const updatePersonal = (d: PersonalPlanDay) => setPersonal((list) => list.map((x) => (x.id === d.id ? d : x)));
 
   const move = (step: number) => {
     const next = view === 'week' ? addDays(anchor, 7 * step) : addMonths(anchor, step);
@@ -113,8 +127,8 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
   const label = view === 'week' ? `${shortDate(week[0]!)} – ${shortDate(week[6]!)}` : `${MONTHS[grid.month - 1]} ${grid.year}`;
   const inView = (date: IsoDate) => view === 'week' || date.slice(0, 7) === anchor.slice(0, 7);
   const inPeriod = (workouts ?? []).filter((w) => inView(w.date));
-  const assignedInPeriod = assigned.filter((w) => inView(w.date));
-  // Own workouts: the km entered; coach workouts: the km the coach wrote.
+  const assignedInPeriod = [...assigned, ...personal].filter((w) => inView(w.date));
+  // Own workouts: the km entered; coach and pasted days: the km written in the plan.
   const plannedKm =
     inPeriod.reduce((sum, w) => sum + (w.distanceMeters ?? (w.intervals ? w.intervals.reps * w.intervals.repMeters : 0)), 0) / 1000 +
     assignedInPeriod.reduce((sum, w) => sum + (w.plannedKm ?? 0), 0);
@@ -124,7 +138,8 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
   const dayBlock = (day: IsoDate, compact: boolean) => {
     const list = byDay.get(day) ?? [];
     const fromCoach = assignedByDay.get(day) ?? [];
-    const empty = list.length + fromCoach.length === 0;
+    const pasted = personalByDay.get(day) ?? [];
+    const empty = list.length + fromCoach.length + pasted.length === 0;
     return (
       <View key={day} style={{ padding: 12, gap: 8, borderRadius: 20, backgroundColor: colors.sf, borderWidth: day === now ? 2 : 1, borderColor: day === now ? colors.ink : colors.line }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -139,7 +154,10 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
           {compact && empty ? <AddButton onPress={() => setEditing({ date: day })} /> : null}
         </View>
         {fromCoach.map((w) => (
-          <AssignedCard key={w.id} workout={w} today={now} onOpen={() => setOpenAssigned(w.id)} />
+          <AssignedCard key={w.id} workout={w} label={`HLV · ${w.group.name}`} today={now} onOpen={() => setOpenAssigned(w.id)} />
+        ))}
+        {pasted.map((d) => (
+          <AssignedCard key={d.id} workout={d} label="Tự dán" today={now} onOpen={() => setOpenPersonal(d.id)} />
         ))}
         {list.map((w) => (
           <WorkoutCard key={w.id} workout={w} today={now} onOpen={() => setEditing({ workout: w, date: w.date })} onStatus={(st) => void setStatus(w, st)} />
@@ -166,6 +184,22 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
             ))}
           </View>
         </View>
+
+        {pasting ? (
+          <View style={{ gap: 8 }}>
+            <PlanPaste
+              today={now}
+              onFail={fail}
+              onAssign={async (body) => {
+                await addPlanDays(body.days, body.replace);
+                await load();
+              }}
+            />
+            <Button title="Đóng" tone="soft" height={46} onPress={() => setPasting(false)} />
+          </View>
+        ) : (
+          <Button title="Dán giáo án" tone="ink" height={48} onPress={() => setPasting(true)} />
+        )}
 
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {WORKOUT_TYPES.map((t) => (
@@ -210,7 +244,7 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
               <View key={row[0]} style={{ flexDirection: 'row', gap: 4 }}>
                 {row.map((day) => {
                   const list = byDay.get(day) ?? [];
-                  const fromCoach = assignedByDay.get(day) ?? [];
+                  const fromCoach = [...(assignedByDay.get(day) ?? []), ...(personalByDay.get(day) ?? [])];
                   const outside = day.slice(0, 7) !== anchor.slice(0, 7);
                   return (
                     <Pressable
@@ -258,6 +292,8 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
         ) : null}
       </Sheet>
 
+      <PersonalSheet key={openedPersonal?.id ?? 'none'} day={openedPersonal} today={now} onClose={() => setOpenPersonal(undefined)} onChange={updatePersonal} onDeleted={() => { setOpenPersonal(undefined); void load(); }} onFail={fail} />
+
       <WorkoutSheet
         key={editing ? `${editing.workout?.id ?? 'new'}-${editing.date}` : 'closed'}
         open={!!editing}
@@ -287,7 +323,8 @@ function AddButton({ onPress, wide }: { onPress: () => void; wide?: boolean }) {
   );
 }
 
-function AssignedCard({ workout, today, onOpen }: { workout: AssignedWorkout; today: IsoDate; onOpen: () => void }) {
+/** A day written as free text: from a coach (label "HLV · nhóm") or pasted by the Runner ("Tự dán"). */
+function AssignedCard({ workout, label, today, onOpen }: { workout: AssignedWorkout | PersonalPlanDay; label: string; today: IsoDate; onOpen: () => void }) {
   const tone = toneOf(workout.title);
   const shown = displayStatus(workout, today);
   const bad = shown === 'MISSED' || shown === 'SKIPPED';
@@ -296,7 +333,7 @@ function AssignedCard({ workout, today, onOpen }: { workout: AssignedWorkout; to
       <View style={{ width: 6, alignSelf: 'stretch', backgroundColor: tone.color }} />
       <View style={{ flex: 1, paddingVertical: 10, paddingLeft: 12, gap: 3 }}>
         <View style={{ alignSelf: 'flex-start', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 99, backgroundColor: colors.ink }}>
-          <Text style={{ fontFamily: fonts.semi, fontSize: 10.5, color: colors.bg }}>HLV · {workout.group.name}</Text>
+          <Text style={{ fontFamily: fonts.semi, fontSize: 10.5, color: colors.bg }}>{label}</Text>
         </View>
         <Text style={{ fontFamily: fonts.display, fontSize: 15.5, color: colors.ink, textDecorationLine: workout.status === 'DONE' ? 'line-through' : 'none' }}>
           {workout.title}
@@ -308,6 +345,88 @@ function AssignedCard({ workout, today, onOpen }: { workout: AssignedWorkout; to
         <Text style={{ fontFamily: fonts.semi, fontSize: 11, color: workout.status === 'DONE' ? '#fff' : bad ? '#8a1418' : colors.mut }}>{WORKOUT_STATUS_LABEL[shown]}</Text>
       </View>
     </Pressable>
+  );
+}
+
+/** One pasted day: steps, done / skipped, edit (the Runner wrote it), delete. */
+function PersonalSheet({ day, today, onClose, onChange, onDeleted, onFail }: {
+  day: PersonalPlanDay | undefined;
+  today: IsoDate;
+  onClose: () => void;
+  onChange: (d: PersonalPlanDay) => void;
+  onDeleted: () => void;
+  onFail: (e: unknown, fallback: string) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [date, setDate] = useState(day?.date ?? today);
+  const [title, setTitle] = useState(day?.title ?? '');
+  const [detail, setDetail] = useState(day?.detail ?? '');
+  const [km, setKm] = useState(day?.plannedKm !== undefined ? String(day.plannedKm).replace('.', ',') : '');
+  const [busy, setBusy] = useState(false);
+  if (!day) return <Sheet open={false} onClose={onClose}>{null}</Sheet>;
+
+  const save = async () => {
+    const k = km.trim() === '' ? null : num(km);
+    if (k === undefined) return Alert.alert('Số km không hợp lệ.');
+    setBusy(true);
+    try {
+      const r = await updatePlanDay(day.id, { date, title, detail, plannedKm: k });
+      onChange(r.day);
+      setEditing(false);
+      if (r.day.date !== day.date) onDeleted(); // moved: reload the period
+    } catch (e) {
+      await onFail(e, 'Không lưu được.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = () =>
+    Alert.alert(`Xoá bài "${day.title}"?`, `Ngày ${shortDate(day.date)}. Không khôi phục được.`, [
+      { text: 'Giữ lại', style: 'cancel' },
+      {
+        text: 'Xoá',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deletePlanDay(day.id);
+            onDeleted();
+          } catch (e) {
+            await onFail(e, 'Không xoá được.');
+          }
+        },
+      },
+    ]);
+
+  return (
+    <Sheet open onClose={onClose} title={day.title}>
+      <Text style={{ fontFamily: fonts.body, fontSize: 13.5, color: colors.mut }}>
+        <Text style={{ fontFamily: fonts.semi, color: colors.ink }}>{weekdayShort(day.date)} {shortDate(day.date)}</Text>
+        {day.plannedKm !== undefined ? ` · ${kmText(day.plannedKm)} dự kiến` : ''} · giáo án bạn tự dán
+      </Text>
+      {editing ? (
+        <View style={{ gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <RoundButton label="Ngày trước" tone="sf" size={38} onPress={() => setDate(addDays(date, -1))}><Chevron dir="left" size={7} /></RoundButton>
+            <Text style={{ flex: 1, textAlign: 'center', fontFamily: fonts.display, fontSize: 17, color: colors.ink }}>{weekdayShort(date)} {shortDate(date)}</Text>
+            <RoundButton label="Ngày sau" tone="sf" size={38} onPress={() => setDate(addDays(date, 1))}><Chevron size={7} /></RoundButton>
+          </View>
+          <Field label="Tên bài" value={title} onChangeText={setTitle} maxLength={40} />
+          <Field label="Mô tả" value={detail} onChangeText={setDetail} maxLength={1000} multiline style={{ height: 110, paddingTop: 14, textAlignVertical: 'top' }} />
+          <Field label="Km dự kiến" value={km} onChangeText={setKm} keyboardType="decimal-pad" placeholder="Bỏ trống nếu không ghi" />
+          <Button title="Lưu" onPress={() => void save()} busy={busy} disabled={!title.trim()} />
+          <Button title="Huỷ" tone="soft" onPress={() => setEditing(false)} />
+        </View>
+      ) : (
+        <>
+          <StepsList steps={workoutSteps(day.detail)} />
+          <PersonalStatus day={day} onChange={onChange} onFail={onFail} />
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Button title="Sửa" tone="soft" height={46} style={{ flex: 1 }} onPress={() => setEditing(true)} />
+            <Button title="Xoá" tone="soft" height={46} style={{ flex: 1 }} onPress={remove} />
+          </View>
+        </>
+      )}
+    </Sheet>
   );
 }
 
