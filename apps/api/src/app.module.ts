@@ -22,7 +22,7 @@ import { SpectatorController } from './spectator/spectator.controller.js';
 import { SpectatorService } from './spectator/spectator.service.js';
 import { CoachingCleaner, CoachingService } from './coaching/index.js';
 import { CoachController, MemberController } from './coaching/coaching.controller.js';
-import { TrainingCleaner, TrainingService } from './training/index.js';
+import { PlanDaysService, TrainingCleaner, TrainingService } from './training/index.js';
 import { TrainingController } from './training/training.controller.js';
 import { FollowsCleaner, FollowsService } from './follows/index.js';
 import { FollowsController } from './follows/follows.controller.js';
@@ -79,6 +79,7 @@ function createMailer(config: AppConfig): Mailer {
       },
     },
     { provide: TrainingService, inject: [PERSISTENCE], useFactory: (p: Persistence) => new TrainingService(p.training, randomUUID) },
+    { provide: PlanDaysService, inject: [PERSISTENCE], useFactory: (p: Persistence) => new PlanDaysService(p.planDays, randomUUID) },
     {
       provide: CoachingService,
       inject: [PERSISTENCE],
@@ -107,14 +108,14 @@ function createMailer(config: AppConfig): Mailer {
     },
     {
       provide: AccountsService,
-      inject: [PERSISTENCE, ShareLinksService, SessionsService, RacesService, MessagesService, TrainingService, CoachingService, FollowsService],
-      useFactory: (p: Persistence, links: ShareLinksService, sessions: SessionsService, races: RacesService, messages: MessagesService, training: TrainingService, coaching: CoachingService, follows: FollowsService) =>
+      inject: [PERSISTENCE, ShareLinksService, SessionsService, RacesService, MessagesService, TrainingService, CoachingService, FollowsService, PlanDaysService],
+      useFactory: (p: Persistence, links: ShareLinksService, sessions: SessionsService, races: RacesService, messages: MessagesService, training: TrainingService, coaching: CoachingService, follows: FollowsService, planDays: PlanDaysService) =>
         new AccountsService(
           p.accounts,
           new ScryptPasswordHasher(),
           p.avatars,
           createMailer(readConfig()),
-          [new MessagesCleaner(messages), new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races), new TrainingCleaner(training), new CoachingCleaner(coaching), new FollowsCleaner(follows)],
+          [new MessagesCleaner(messages), new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races), new TrainingCleaner(training, planDays), new CoachingCleaner(coaching), new FollowsCleaner(follows)],
           randomUUID,
           resolveOtpSecret(readConfig()),
         ),

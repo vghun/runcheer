@@ -456,12 +456,35 @@ export interface AssignedWorkout extends PlanDay {
   updatedAt: number;
 }
 
-export type FocusItem = { kind: 'ASSIGNED'; workout: AssignedWorkout } | { kind: 'OWN'; workout: Workout };
+/**
+ * A day the Runner pasted for themself, written like a coach's plan (owner request 14/12/2026): free name,
+ * description and km. The Runner may edit or delete it, unlike a coach's.
+ */
+export interface PersonalPlanDay extends PlanDay {
+  id: string;
+  status: WorkoutStatus;
+  createdAt: number;
+  updatedAt: number;
+}
 
-/** Today's workouts (coach's first, then the Runner's own) and the first one after today. */
-export function todayFocus(own: readonly Workout[], assigned: readonly AssignedWorkout[], today: IsoDate): { today: FocusItem[]; next?: FocusItem } {
+export type FocusItem =
+  | { kind: 'ASSIGNED'; workout: AssignedWorkout }
+  | { kind: 'PERSONAL'; workout: PersonalPlanDay }
+  | { kind: 'OWN'; workout: Workout };
+
+/** A day written as free text (from a coach, or pasted by the Runner), not one of the four workout types. */
+export const isPlanItem = (item: FocusItem): item is Extract<FocusItem, { kind: 'ASSIGNED' | 'PERSONAL' }> => item.kind !== 'OWN';
+
+/** Today's workouts (coach's first, then the pasted personal plan, then the Runner's own) and the first one after today. */
+export function todayFocus(
+  own: readonly Workout[],
+  assigned: readonly AssignedWorkout[],
+  today: IsoDate,
+  personal: readonly PersonalPlanDay[] = [],
+): { today: FocusItem[]; next?: FocusItem } {
   const items: FocusItem[] = [
     ...[...assigned].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt).map((w) => ({ kind: 'ASSIGNED' as const, workout: w })),
+    ...[...personal].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt).map((w) => ({ kind: 'PERSONAL' as const, workout: w })),
     ...[...own].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt).map((w) => ({ kind: 'OWN' as const, workout: w })),
   ];
   const todays = items.filter((i) => i.workout.date === today);

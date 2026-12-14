@@ -24,6 +24,8 @@ import { PgTrainingRepository } from '../training/pg-repository.js';
 import type { Db } from './db.js';
 import { runMigrations } from './migrate.js';
 import { FollowsCleaner, FollowsService, PgFollowsRepository } from '../follows/index.js';
+import { PlanDaysService } from '../training/plan-days.js';
+import { PgPlanDaysRepository } from '../training/plan-days-pg.js';
 
 /** Real PostgreSQL (PGlite, in this process) so the SQL and the schema are tested for real, with no server. */
 function pgliteDb(pg: PGlite): Db {
@@ -61,6 +63,7 @@ function boot(avatars = new InMemoryAvatarStorage(), mailer = new OutboxMailer()
   const links = new ShareLinksService(new PgShareLinkRepository(db), sessions, randomUUID, {}, { getRaceOwner: async (id) => (await raceRepo.findById(id))?.runnerId });
   const races = new RacesService(raceRepo, sessions, links, randomUUID);
   const training = new TrainingService(new PgTrainingRepository(db), randomUUID);
+  const planDays = new PlanDaysService(new PgPlanDaysRepository(db), randomUUID);
   const accountRepo = new PgAccountRepository(db);
   const coaching = new CoachingService(
     new PgCoachingRepository(db),
@@ -76,7 +79,7 @@ function boot(avatars = new InMemoryAvatarStorage(), mailer = new OutboxMailer()
     },
     { record: (k, at) => accountRepo.recordAttempt(k, at), since: (k, since) => accountRepo.attemptsSince(k, since) },
   );
-  const accounts = new AccountsService(accountRepo, hasher, avatars, mailer, [new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races), new TrainingCleaner(training), new CoachingCleaner(coaching), new FollowsCleaner(follows)], randomUUID, 'test-secret');
+  const accounts = new AccountsService(accountRepo, hasher, avatars, mailer, [new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races), new TrainingCleaner(training, planDays), new CoachingCleaner(coaching), new FollowsCleaner(follows)], randomUUID, 'test-secret');
   const spectator = new SpectatorService(
     links,
     sessions,
@@ -89,7 +92,7 @@ function boot(avatars = new InMemoryAvatarStorage(), mailer = new OutboxMailer()
   const messages = new MessagesService(new PgMessageRepository(db), (t, n) => spectator.resolveTarget(t, n), races, sessions, randomUUID, voices);
   races.onDelete((id, runner) => messages.deleteForRace(id, runner));
   sessions.onDelete((id, runner) => messages.deleteForSession(id, runner));
-  return { sessions, links, races, accounts, spectator, avatars, mailer, messages, training, coaching, follows };
+  return { sessions, links, races, accounts, spectator, avatars, mailer, messages, training, planDays, coaching, follows };
 }
 
 beforeEach(async () => {
@@ -113,7 +116,7 @@ const count = async (table: string) => Number((await db.query<{ n: string | numb
 describe('database: schema and migrations', () => {
   it('applies each migration once', async () => {
     expect(await runMigrations(db)).toEqual([]);
-    expect(await count('schema_migrations')).toBe(10);
+    expect(await count('schema_migrations')).toBe(11);
   });
 
   it('turns row level security on for every table, so the public Supabase key reads nothing', async () => {
@@ -121,7 +124,7 @@ describe('database: schema and migrations', () => {
       `select c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
        where n.nspname = 'public' and c.relkind = 'r' and c.relname <> 'schema_migrations'`,
     );
-    expect(rows.map((r) => r.relname).sort()).toEqual(['accounts', 'assignment_targets', 'auth_attempts', 'auth_sessions', 'coach_assignments', 'coach_groups', 'coach_members', 'email_otps', 'follows', 'messages', 'profile_codes', 'races', 'run_sessions', 'session_metrics', 'session_samples', 'share_links', 'training_workouts']);
+    expect(rows.map((r) => r.relname).sort()).toEqual(['accounts', 'assignment_targets', 'auth_attempts', 'auth_sessions', 'coach_assignments', 'coach_groups', 'coach_members', 'email_otps', 'follows', 'messages', 'personal_plan_days', 'profile_codes', 'races', 'run_sessions', 'session_metrics', 'session_samples', 'share_links', 'training_workouts']);
     expect(rows.every((r) => r.relrowsecurity)).toBe(true);
   });
 
@@ -481,5 +484,30 @@ describe('database: following each other (migration 010)', () => {
     expect(await b.accounts.deleteAccount(binh, 'matkhau-dai', T0 + 2)).toMatchObject({ ok: true });
     expect(await count('follows')).toBe(0);
     expect(await count('profile_codes')).toBe(0);
+  });
+});
+
+describe('database: personal plan pasted by the Runner (migration 011)', () => {
+  it('keeps the pasted days, km and status across a restart; replace and account delete clean up', async () => {
+    const a = boot();
+    const id = (await activated(a)).profile.id;
+    const added = await a.planDays.add(id, { days: [
+      { date: '2026-12-15', title: 'Interval', detail: 'KĐ 2 km, 6×1 km @4:40', plannedKm: 10.5 },
+      { date: '2026-12-16', title: 'Nghỉ', detail: '' },
+    ] }, T0);
+    if (!added.ok) throw new Error(added.message);
+    expect(await a.planDays.update(id, added.days[0]!.id, { status: 'DONE' }, T0 + 1)).toMatchObject({ ok: true });
+    expect(await a.planDays.update(id, 'not-a-uuid', { status: 'DONE' }, T0 + 1)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+
+    const b = boot(); // restart
+    expect(await b.planDays.list(id, '2026-12-14', '2026-12-20')).toEqual([
+      { id: added.days[0]!.id, date: '2026-12-15', title: 'Interval', detail: 'KĐ 2 km, 6×1 km @4:40', plannedKm: 10.5, status: 'DONE', createdAt: T0, updatedAt: T0 + 1 },
+      { id: added.days[1]!.id, date: '2026-12-16', title: 'Nghỉ', detail: '', status: 'PLANNED', createdAt: T0 + 1, updatedAt: T0 + 1 },
+    ]);
+    expect(await b.planDays.add(id, { days: [{ date: '2026-12-16', title: 'Tempo', detail: '' }], replace: true }, T0 + 2)).toMatchObject({ ok: true });
+    expect((await b.planDays.list(id, '2026-12-16', '2026-12-16')).map((d) => d.title)).toEqual(['Tempo']);
+
+    expect(await b.accounts.deleteAccount(id, 'matkhau-dai', T0 + 3)).toMatchObject({ ok: true });
+    expect(await count('personal_plan_days')).toBe(0);
   });
 });

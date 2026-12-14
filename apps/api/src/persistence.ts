@@ -22,6 +22,8 @@ import type { CoachingRepository } from './coaching/types.js';
 import { InMemoryTrainingRepository } from './training/in-memory.js';
 import { PgTrainingRepository } from './training/pg-repository.js';
 import type { TrainingRepository } from './training/types.js';
+import { InMemoryPlanDaysRepository, type PlanDaysRepository } from './training/plan-days.js';
+import { PgPlanDaysRepository } from './training/plan-days-pg.js';
 import { InMemoryFollowsRepository } from './follows/in-memory.js';
 import { PgFollowsRepository } from './follows/pg-repository.js';
 import type { FollowsRepository } from './follows/types.js';
@@ -33,6 +35,8 @@ export interface Persistence {
   races: RaceRepository;
   messages: MessageRepository;
   training: TrainingRepository;
+  /** Personal plan pasted by the Runner (migration 011). */
+  planDays: PlanDaysRepository;
   coaching: CoachingRepository;
   follows: FollowsRepository;
   avatars: AvatarStorage;
@@ -63,6 +67,7 @@ export async function createPersistence(config: AppConfig, log: (line: string) =
       races: new InMemoryRaceRepository(),
       messages: new InMemoryMessageRepository(),
       training: new InMemoryTrainingRepository(),
+      planDays: new InMemoryPlanDaysRepository(),
       coaching: new InMemoryCoachingRepository(),
       follows: new InMemoryFollowsRepository(),
       avatars,
@@ -88,6 +93,7 @@ export async function createPersistence(config: AppConfig, log: (line: string) =
     races: new PgRaceRepository(db),
     messages: new PgMessageRepository(db),
     training: new PgTrainingRepository(db),
+    planDays: new PgPlanDaysRepository(db),
     coaching: new PgCoachingRepository(db),
     follows: new PgFollowsRepository(db),
     avatars,

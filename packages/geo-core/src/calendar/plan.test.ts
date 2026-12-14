@@ -7,6 +7,7 @@ import {
   planTone,
   planTotals,
   todayFocus,
+  isPlanItem,
   validatePlanDay,
   workoutSteps,
   type AssignedWorkout,
@@ -188,6 +189,12 @@ describe('todayFocus and assignmentProgress', () => {
     expect(f.today.map((i) => i.workout.id)).toEqual(['a1', 'o1']);
     expect(f.next?.workout.id).toBe('a2');
     expect(todayFocus([], [], '2026-12-15')).toEqual({ today: [] });
+    const mine = { id: 'p1', date: '2026-12-15', title: 'Tempo', detail: '8 km', status: 'PLANNED' as const, createdAt: 1, updatedAt: 1 };
+    const later = { ...mine, id: 'p2', date: '2026-12-16' };
+    const g = todayFocus([own('o1', '2026-12-15')], [assigned('a1', '2026-12-15')], '2026-12-15', [later, mine]);
+    expect(g.today.map((i) => `${i.kind}:${i.workout.id}`)).toEqual(['ASSIGNED:a1', 'PERSONAL:p1', 'OWN:o1']);
+    expect(g.next).toMatchObject({ kind: 'PERSONAL', workout: { id: 'p2' } });
+    expect(g.today.filter(isPlanItem).map((i) => i.workout.title)).toHaveLength(2);
   });
 
   it('counts a past unmarked workout as missed', () => {

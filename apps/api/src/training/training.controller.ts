@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import { AccountsService } from '../accounts/accounts.service.js';
 import { requireAccountId } from '../accounts/http-auth.js';
 import { CoachingService } from '../coaching/coaching.service.js';
+import { PlanDaysService } from './plan-days.js';
 import { TrainingService, type TrainingError } from './training.service.js';
 
 const STATUS: Record<TrainingError, number> = { INVALID_INPUT: 400, NOT_FOUND: 404, LIMIT: 409 };
@@ -14,6 +15,7 @@ export class TrainingController {
     @Inject(AccountsService) private readonly accounts: AccountsService,
     @Inject(TrainingService) private readonly training: TrainingService,
     @Inject(CoachingService) private readonly coaching: CoachingService,
+    @Inject(PlanDaysService) private readonly planDays: PlanDaysService,
   ) {}
 
   @Get()
@@ -22,7 +24,29 @@ export class TrainingController {
     const own = await this.training.list(runnerId, from, to);
     if (!own.ok) return this.reply(res, own);
     // Workouts from coaches' groups, with the Runner's own status (read-only content).
-    return { ...own, assigned: await this.coaching.assignedTo(runnerId, from as string, to as string) };
+    return {
+      ...own,
+      assigned: await this.coaching.assignedTo(runnerId, from as string, to as string),
+      // Days the Runner pasted for themself (API from 14/12/2026).
+      personal: await this.planDays.list(runnerId, from as string, to as string),
+    };
+  }
+
+  /** `{days: PlanDay[], replace?}`: the Runner's own pasted plan (read by geo-core `parsePlan` on web and app). */
+  @Post('plan')
+  async addPlan(@Req() req: Request, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+    return this.reply(res, await this.planDays.add(await requireAccountId(this.accounts, req), body, Date.now()));
+  }
+
+  @Patch('plan/:id')
+  async updatePlanDay(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+    return this.reply(res, await this.planDays.update(await requireAccountId(this.accounts, req), id, body, Date.now()));
+  }
+
+  @Delete('plan/:id')
+  @HttpCode(200)
+  async removePlanDay(@Req() req: Request, @Param('id') id: string, @Res({ passthrough: true }) res: Response) {
+    return this.reply(res, await this.planDays.delete(await requireAccountId(this.accounts, req), id));
   }
 
   @Post()
