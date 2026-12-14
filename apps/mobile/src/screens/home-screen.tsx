@@ -1,7 +1,7 @@
 import { createTracker, daysBetween, DEFAULT_RACE_START_CONFIG, localDate, raceCountdown, type RaceCountdown } from '@runcheer/geo-core';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Text, View } from 'react-native';
-import { ApiError, startSession, type RaceSummary } from '../api';
+import { ApiError, avatarSource, getMe, startSession, type RaceSummary } from '../api';
 import { initialRunState, type RunInfo } from '../engine/types';
 import { askLocationPermissions, startTracking } from '../location';
 import { askNotificationPermission, cancelReadyReminder } from '../notifications';
@@ -271,6 +271,24 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
   const [error, setError] = useState<string>();
   const [sheet, setSheet] = useState<'none' | 'menu' | 'free'>('none');
   const [allRaces, setAllRaces] = useState<RaceSummary[]>([]);
+  const [photo, setPhoto] = useState<{ uri: string; headers: Record<string, string> }>();
+  // The avatar is loaded each time the home screen opens (also after the profile screen changed it).
+  // Without network the initial stays: the photo is a nice-to-have, never a reason to show an error.
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const { profile } = await getMe();
+        const src = profile.hasAvatar ? await avatarSource(Date.now()) : undefined;
+        if (live) setPhoto(src);
+      } catch {
+        /* keep the initial */
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
   const countdown = raceCountdown(
     allRaces.map((r) => ({ name: r.name, scheduledStartAt: r.scheduledStartAt, finished: r.status === 'FINISHED' })),
     Date.now(),
@@ -328,8 +346,9 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
 
   const initial = (displayName.trim()[0] ?? '?').toUpperCase();
   const avatar = (size: number) => (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' }}>
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
       <Text style={{ fontFamily: fonts.display, fontSize: size * 0.42, color: colors.bg }}>{initial}</Text>
+      {photo ? <Image source={photo} style={{ position: 'absolute', width: size, height: size }} resizeMode="cover" accessibilityIgnoresInvertColors onError={() => setPhoto(undefined)} /> : null}
     </View>
   );
 
