@@ -116,7 +116,7 @@ const count = async (table: string) => Number((await db.query<{ n: string | numb
 describe('database: schema and migrations', () => {
   it('applies each migration once', async () => {
     expect(await runMigrations(db)).toEqual([]);
-    expect(await count('schema_migrations')).toBe(11);
+    expect(await count('schema_migrations')).toBe(12);
   });
 
   it('turns row level security on for every table, so the public Supabase key reads nothing', async () => {
@@ -464,26 +464,49 @@ describe('database: runs imported from a watch file (migration 008)', () => {
   });
 });
 
-describe('database: following each other (migration 010)', () => {
-  it('keeps codes and follows across a restart; deleting an account ends them both ways', async () => {
+describe('database: friends through a link (migrations 010, 012)', () => {
+  it('keeps codes and friendships across a restart; deleting an account ends them', async () => {
     const a = boot();
     const an = (await activated(a, 'an@gmail.com', 'An')).profile.id;
     const binh = (await activated(a, 'binh@gmail.com', 'Bình')).profile.id;
-    const code = await a.follows.myCode(binh);
+    const code = await a.follows.myCode(binh, T0);
     if (!code.ok) throw new Error(code.message);
-    expect(await a.follows.request(an, { code: code.code }, T0)).toMatchObject({ ok: true, relation: 'PENDING' });
+    expect(await a.follows.join(an, { code: code.code }, T0)).toMatchObject({ ok: true, relation: 'FRIEND' });
+    expect(await count('follows')).toBe(2);
 
     const b = boot(); // restart
-    expect(await b.follows.myCode(binh)).toMatchObject({ code: code.code });
-    expect(await b.follows.canView(an, binh)).toBe(false);
-    expect(await b.follows.accept(binh, an, T0 + 1)).toMatchObject({ ok: true });
-    expect(await b.follows.profile(an, binh)).toMatchObject({ ok: true, person: { displayName: 'Bình', followerCount: 1 } });
+    expect(await b.follows.myCode(binh, T0 + 1)).toEqual({ ok: true, code: code.code, expiresAt: T0 + 7 * 24 * HOUR });
+    expect(await b.follows.canView(an, binh)).toBe(true);
+    expect(await b.follows.canView(binh, an)).toBe(true);
+    expect(await b.follows.profile(an, binh)).toMatchObject({ ok: true, person: { displayName: 'Bình', friendCount: 1 } });
     expect(await b.follows.canView(an, 'not-a-uuid')).toBe(false);
-    await expect(db.query('insert into follows (follower_id, followee_id, status, created_at) values ($1, $1, $2, 1)', [an, 'PENDING'])).rejects.toThrow();
+    await expect(db.query('insert into follows (follower_id, followee_id, status, created_at) values ($1, $1, $2, 1)', [an, 'ACCEPTED'])).rejects.toThrow();
 
-    expect(await b.accounts.deleteAccount(binh, 'matkhau-dai', T0 + 2)).toMatchObject({ ok: true });
+    expect(await b.follows.removeFriend(binh, an)).toEqual({ ok: true });
+    expect(await count('follows')).toBe(0);
+    expect(await b.follows.join(an, { code: code.code }, T0 + 2)).toMatchObject({ ok: true });
+    expect(await b.accounts.deleteAccount(binh, 'matkhau-dai', T0 + 3)).toMatchObject({ ok: true });
     expect(await count('follows')).toBe(0);
     expect(await count('profile_codes')).toBe(0);
+  });
+
+  it('migration 012 drops requests and turns accepted follows into friendships both ways', async () => {
+    const a = boot();
+    const an = (await activated(a, 'an@gmail.com', 'An')).profile.id;
+    const binh = (await activated(a, 'binh@gmail.com', 'Bình')).profile.id;
+    const chi = (await activated(a, 'chi@gmail.com', 'Chi')).profile.id;
+    await db.query(`insert into follows (follower_id, followee_id, status, created_at, accepted_at) values ($1, $2, 'ACCEPTED', 1, 2), ($3, $2, 'PENDING', 3, null)`, [an, binh, chi]);
+    await db.query(`insert into profile_codes (account_id, code) values ($1, 'OLDC2222')`, [binh]);
+    const { readFile } = await import('node:fs/promises');
+    const { MIGRATIONS_DIR } = await import('./migrate.js');
+    await db.query(await readFile(`${MIGRATIONS_DIR}012_friends.sql`, 'utf8'));
+    expect(await a.follows.canView(binh, an)).toBe(true);
+    expect(await a.follows.canView(an, binh)).toBe(true);
+    expect(await a.follows.canView(chi, binh)).toBe(false);
+    expect(await count('follows')).toBe(2);
+    // A code from before 012 has no issue time: it no longer works, and its owner gets a new one.
+    expect(await a.follows.previewCode(chi, 'OLDC2222', T0)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    expect(await a.follows.myCode(binh, T0)).toMatchObject({ ok: true, expiresAt: T0 + 7 * 24 * HOUR });
   });
 });
 

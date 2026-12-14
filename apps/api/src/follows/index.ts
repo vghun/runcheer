@@ -7,7 +7,7 @@ export { InMemoryFollowsRepository } from './in-memory.js';
 export { PgFollowsRepository } from './pg-repository.js';
 export type * from './types.js';
 
-/** Deleting an account ends every follow in both directions and its profile code. */
+/** Deleting an account ends every friendship and its invite code. */
 export class FollowsCleaner implements AccountDataCleaner {
   readonly name = 'follows';
   constructor(private readonly follows: FollowsService) {}

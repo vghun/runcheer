@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Query, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { AccountsService } from '../accounts/accounts.service.js';
 import { requireAccountId } from '../accounts/http-auth.js';
@@ -23,8 +23,9 @@ function reply<T extends Result>(res: Response, result: T) {
 }
 
 /**
- * Following each other. Every read of another Runner goes through `FollowsService.canView` (oneself or an accepted
- * follow); anyone else gets the same 404 as for an account that does not exist. Never the email, never heart rate.
+ * Friends (kết bạn qua link) and their feed. Every read of another Runner goes through `FollowsService.canView`
+ * (oneself or a friend); anyone else gets the same 404 as for an account that does not exist. Never the email, never
+ * heart rate.
  */
 @Controller()
 export class FollowsController {
@@ -44,17 +45,17 @@ export class FollowsController {
     return r.ok ? { ...r, url: `${this.webBaseUrl.replace(/\/$/, '')}/u/${r.code}` } : r;
   }
 
-  /** The Runner's own profile code and link (`/u/<code>`), made on first use. */
+  /** The Runner's invite code and link (`/u/<code>`) while it works; a new one once it has expired. */
   @Get('me/profile-code')
   async myCode(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    return reply(res, this.withUrl(await this.follows.myCode(await this.me(req))));
+    return reply(res, this.withUrl(await this.follows.myCode(await this.me(req), Date.now())));
   }
 
-  /** A new code: the old link stops working; people already following stay. */
+  /** A new code: the old link stops working; friends stay friends. */
   @Post('me/profile-code')
   @HttpCode(200)
   async renewCode(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    return reply(res, this.withUrl(await this.follows.renewCode(await this.me(req))));
+    return reply(res, this.withUrl(await this.follows.renewCode(await this.me(req), Date.now())));
   }
 
   @Get('people/code/:code')
@@ -62,36 +63,28 @@ export class FollowsController {
     return reply(res, await this.follows.previewCode(await this.me(req), code, Date.now()));
   }
 
-  @Get('follows')
-  async list(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    return reply(res, await this.follows.list(await this.me(req)));
+  @Get('friends')
+  async friends(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return reply(res, await this.follows.friends(await this.me(req)));
   }
 
-  /** Body `{ code }`: asks to follow the owner of the code. */
-  @Post('follows')
+  /** Body `{ code }`: becomes friends with the owner of the link at once. */
+  @Post('friends')
   @HttpCode(200)
-  async request(@Req() req: Request, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
-    return reply(res, await this.follows.request(await this.me(req), body, Date.now()));
+  async join(@Req() req: Request, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+    return reply(res, await this.follows.join(await this.me(req), body, Date.now()));
   }
 
-  /** Cancels the Runner's request, or stops following. */
-  @Delete('follows/:userId')
+  @Delete('friends/:userId')
   @HttpCode(200)
-  async unfollow(@Req() req: Request, @Param('userId') userId: string, @Res({ passthrough: true }) res: Response) {
-    return reply(res, await this.follows.unfollow(await this.me(req), userId));
+  async removeFriend(@Req() req: Request, @Param('userId') userId: string, @Res({ passthrough: true }) res: Response) {
+    return reply(res, await this.follows.removeFriend(await this.me(req), userId));
   }
 
-  @Post('follows/requests/:userId/accept')
-  @HttpCode(200)
-  async accept(@Req() req: Request, @Param('userId') userId: string, @Res({ passthrough: true }) res: Response) {
-    return reply(res, await this.follows.accept(await this.me(req), userId, Date.now()));
-  }
-
-  /** Declines a request or removes a follower. */
-  @Delete('follows/followers/:userId')
-  @HttpCode(200)
-  async removeFollower(@Req() req: Request, @Param('userId') userId: string, @Res({ passthrough: true }) res: Response) {
-    return reply(res, await this.follows.removeFollower(await this.me(req), userId));
+  /** Finished runs of friends, newest first; `?before=<startedAt>&limit=` pages back. */
+  @Get('feed')
+  async feed(@Req() req: Request, @Query('before') before: string | undefined, @Query('limit') limit: string | undefined, @Res({ passthrough: true }) res: Response) {
+    return reply(res, await this.follows.feed(await this.me(req), { before, limit }, (id) => this.sessions.listForRunner(id)));
   }
 
   /** Name, photos (flags), counts, and the finished runs (newest first). */

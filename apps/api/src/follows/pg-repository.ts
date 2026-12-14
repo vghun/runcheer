@@ -19,44 +19,47 @@ const toRecord = (r: Row): FollowRecord => ({
   ...(r.accepted_at !== null ? { acceptedAt: Number(r.accepted_at) } : {}),
 });
 
-/** Tables `profile_codes` and `follows` (migration 010). Ids that are not UUIDs find nothing. */
+const issued = (v: string | number | null) => (v === null ? {} : { issuedAt: Number(v) });
+
+/** Tables `profile_codes` and `follows` (migrations 010, 012). Ids that are not UUIDs find nothing. */
 export class PgFollowsRepository implements FollowsRepository {
   constructor(private readonly db: Db) {}
 
   async findCode(accountId: string) {
-    const { rows } = await this.db.query<{ code: string }>('select code from profile_codes where account_id=$1', [accountId]);
-    return rows[0]?.code;
+    const { rows } = await this.db.query<{ code: string; issued_at: string | number | null }>('select code, issued_at from profile_codes where account_id=$1', [accountId]);
+    return rows[0] && { code: rows[0].code, ...issued(rows[0].issued_at) };
   }
   async findAccountByCode(code: string) {
-    const { rows } = await this.db.query<{ account_id: string }>('select account_id from profile_codes where code=$1', [code]);
-    return rows[0]?.account_id;
+    const { rows } = await this.db.query<{ account_id: string; issued_at: string | number | null }>('select account_id, issued_at from profile_codes where code=$1', [code]);
+    return rows[0] && { accountId: rows[0].account_id, ...issued(rows[0].issued_at) };
   }
-  async setCode(accountId: string, code: string) {
-    await this.db.query('insert into profile_codes (account_id, code) values ($1, $2) on conflict (account_id) do update set code=excluded.code', [accountId, code]);
+  async setCode(accountId: string, code: string, issuedAt: number) {
+    await this.db.query(
+      'insert into profile_codes (account_id, code, issued_at) values ($1, $2, $3) on conflict (account_id) do update set code=excluded.code, issued_at=excluded.issued_at',
+      [accountId, code, issuedAt],
+    );
   }
   async find(followerId: string, followeeId: string) {
     if (!UUID.test(followerId) || !UUID.test(followeeId)) return undefined;
     const { rows } = await this.db.query<Row>('select * from follows where follower_id=$1 and followee_id=$2', [followerId, followeeId]);
     return rows[0] && toRecord(rows[0]);
   }
-  async save(r: FollowRecord) {
+  async saveFriendship(a: string, b: string, at: number) {
+    if (!UUID.test(a) || !UUID.test(b)) return;
+    // One statement for both rows: never half a friendship.
     await this.db.query(
-      `insert into follows (follower_id, followee_id, status, created_at, accepted_at) values ($1, $2, $3, $4, $5)
-       on conflict (follower_id, followee_id) do update set status=excluded.status, accepted_at=excluded.accepted_at`,
-      [r.followerId, r.followeeId, r.status, r.createdAt, r.acceptedAt ?? null],
+      `insert into follows (follower_id, followee_id, status, created_at, accepted_at) values ($1, $2, 'ACCEPTED', $3, $3), ($2, $1, 'ACCEPTED', $3, $3)
+       on conflict (follower_id, followee_id) do update set status='ACCEPTED', accepted_at=coalesce(follows.accepted_at, excluded.accepted_at)`,
+      [a, b, at],
     );
   }
-  async remove(followerId: string, followeeId: string) {
-    if (!UUID.test(followerId) || !UUID.test(followeeId)) return;
-    await this.db.query('delete from follows where follower_id=$1 and followee_id=$2', [followerId, followeeId]);
+  async removeFriendship(a: string, b: string) {
+    if (!UUID.test(a) || !UUID.test(b)) return;
+    await this.db.query('delete from follows where (follower_id=$1 and followee_id=$2) or (follower_id=$2 and followee_id=$1)', [a, b]);
   }
   async listByFollower(id: string) {
     if (!UUID.test(id)) return [];
     return (await this.db.query<Row>('select * from follows where follower_id=$1', [id])).rows.map(toRecord);
-  }
-  async listByFollowee(id: string) {
-    if (!UUID.test(id)) return [];
-    return (await this.db.query<Row>('select * from follows where followee_id=$1', [id])).rows.map(toRecord);
   }
   async deleteAllOf(id: string) {
     // Foreign keys cascade when the account row goes; this also covers deleting the data alone.

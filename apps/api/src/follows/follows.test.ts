@@ -34,87 +34,132 @@ beforeEach(() => {
   );
 });
 
-async function codeOf(id: string) {
-  const r = await follows.myCode(id);
+const DAY = 24 * HOUR;
+
+async function codeOf(id: string, now = T0) {
+  const r = await follows.myCode(id, now);
   if (!r.ok) throw new Error(r.message);
   return r.code;
 }
 
-describe('follows: ask with a profile code, the other accepts (owner decision 14/12/2026)', () => {
-  it('gives each Runner one code, made on first use; renewing it ends the old one', async () => {
+async function befriend(a: string, b: string, now = T0) {
+  const r = await follows.join(a, { code: await codeOf(b, now) }, now);
+  if (!r.ok) throw new Error(r.message);
+}
+
+describe('friends: join through a link, both ways at once (owner decision 14/12/2026)', () => {
+  it('keeps one code while it works, makes a new one after 7 days or on renew', async () => {
     const code = await codeOf('B');
-    expect(await codeOf('B')).toBe(code);
-    const renewed = await follows.renewCode('B');
-    expect(renewed).toMatchObject({ ok: true, code: 'BBBB3333' });
-    expect(await follows.previewCode('A', code, T0)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
-    expect(await follows.previewCode('A', 'bbbb-3333', T0)).toMatchObject({ ok: true, person: { id: 'B', displayName: 'Bình', hasAvatar: false }, relation: 'NONE' });
+    expect(await follows.myCode('B', T0 + DAY)).toEqual({ ok: true, code, expiresAt: T0 + 7 * DAY });
+    expect(await follows.previewCode('A', 'aaaa-2222', T0 + DAY)).toMatchObject({ ok: true, person: { id: 'B', displayName: 'Bình', hasAvatar: false }, relation: 'NONE' });
+    // Expired: refused, and the owner gets a new one.
+    expect(await follows.previewCode('A', code, T0 + 7 * DAY)).toMatchObject({ ok: false, error: 'NOT_FOUND', message: 'Link kết bạn không đúng hoặc đã hết hạn.' });
+    expect(await follows.join('A', { code }, T0 + 7 * DAY)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    expect(await follows.myCode('B', T0 + 7 * DAY)).toMatchObject({ code: 'BBBB3333', expiresAt: T0 + 14 * DAY });
+    const renewed = await follows.renewCode('B', T0 + 8 * DAY);
+    expect(renewed).toMatchObject({ ok: true, code: 'CCCC4444' });
+    expect(await follows.previewCode('A', 'BBBB3333', T0 + 8 * DAY)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
   });
 
-  it('shows nothing until the request is accepted, everything after, nothing once removed', async () => {
+  it('makes both friends at once: each sees the other, nothing for anyone else', async () => {
     const code = await codeOf('B');
-    expect(await follows.request('A', { code }, T0)).toMatchObject({ ok: true, relation: 'PENDING' });
-    expect(await follows.request('A', { code }, T0 + 1)).toMatchObject({ ok: true, relation: 'PENDING' });
     expect(await follows.canView('A', 'B')).toBe(false);
     expect(await follows.profile('A', 'B')).toMatchObject({ ok: false, error: 'NOT_FOUND' });
-
-    const listB = await follows.list('B');
-    expect(listB).toMatchObject({ ok: true, requests: [{ id: 'A', displayName: 'An' }], followers: [], following: [] });
-    expect(JSON.stringify(listB)).not.toContain('@');
-
-    expect(await follows.accept('B', 'A', T0 + 2)).toMatchObject({ ok: true, follower: { id: 'A' } });
+    expect(await follows.join('A', { code }, T0)).toMatchObject({ ok: true, person: { id: 'B' }, relation: 'FRIEND' });
+    expect(await follows.join('A', { code }, T0 + 1)).toMatchObject({ ok: true, relation: 'FRIEND' });
     expect(await follows.canView('A', 'B')).toBe(true);
-    expect(await follows.profile('A', 'B')).toMatchObject({ ok: true, person: { displayName: 'Bình', hasCover: true, coverUpdatedAt: T0, followerCount: 1, followingCount: 0 } });
-    // One way: B does not see A because A follows B.
-    expect(await follows.canView('B', 'A')).toBe(false);
-    expect(await follows.request('A', { code }, T0 + 3)).toMatchObject({ relation: 'ACCEPTED' });
+    expect(await follows.canView('B', 'A')).toBe(true);
+    expect(await follows.canView('C', 'B')).toBe(false);
+    expect(await follows.previewCode('A', code, T0)).toMatchObject({ relation: 'FRIEND' });
+    expect(await follows.profile('A', 'B')).toMatchObject({ ok: true, person: { displayName: 'Bình', hasCover: true, coverUpdatedAt: T0, friendCount: 1 } });
+    const listA = await follows.friends('A');
+    expect(listA).toEqual({ ok: true, friends: [{ id: 'B', displayName: 'Bình', hasAvatar: false, since: T0 }] });
+    expect(await follows.friends('B')).toMatchObject({ friends: [{ id: 'A', displayName: 'An' }] });
+    expect(JSON.stringify(listA)).not.toContain('@');
+  });
 
-    expect(await follows.removeFollower('B', 'A')).toEqual({ ok: true });
+  it('renewing the link keeps friends; removing a friend ends access both ways', async () => {
+    await befriend('A', 'B');
+    await follows.renewCode('B', T0 + 1);
+    expect(await follows.canView('A', 'B')).toBe(true);
+    expect(await follows.removeFriend('B', 'A')).toEqual({ ok: true });
     expect(await follows.canView('A', 'B')).toBe(false);
-    expect(await follows.list('A')).toMatchObject({ following: [] });
+    expect(await follows.canView('B', 'A')).toBe(false);
+    expect(await follows.friends('A')).toEqual({ ok: true, friends: [] });
+    expect(await follows.removeFriend('A', 'B')).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    expect(await follows.removeFriend('A', 'A')).toMatchObject({ ok: false, error: 'NOT_FOUND' });
   });
 
-  it('lets the follower cancel or unfollow; declining a request removes it', async () => {
-    const code = await codeOf('B');
-    await follows.request('A', { code }, T0);
-    expect(await follows.unfollow('A', 'B')).toEqual({ ok: true });
-    expect(await follows.list('B')).toMatchObject({ requests: [] });
-    await follows.request('C', { code }, T0);
-    expect(await follows.removeFollower('B', 'C')).toEqual({ ok: true });
-    expect(await follows.accept('B', 'C', T0)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
-    expect(await follows.unfollow('A', 'B')).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+  it('a one-way row left from the old follows does not count as a friendship', async () => {
+    await repo.saveFriendship('A', 'B', T0);
+    await repo.removeFriendship('A', 'B');
+    // Simulate an old accepted follow A -> B only.
+    (repo as unknown as { follows: unknown[] }).follows.push({ followerId: 'A', followeeId: 'B', status: 'ACCEPTED', createdAt: T0, acceptedAt: T0 });
+    expect(await follows.canView('A', 'B')).toBe(false);
+    expect(await follows.friends('A')).toEqual({ ok: true, friends: [] });
   });
 
-  it('refuses following oneself and limits wrong codes', async () => {
+  it('refuses one\'s own link and limits wrong codes', async () => {
     const own = await codeOf('A');
     expect(await follows.previewCode('A', own, T0)).toMatchObject({ ok: true, relation: 'SELF' });
-    expect(await follows.request('A', { code: own }, T0)).toMatchObject({ ok: false, error: 'INVALID_INPUT' });
+    expect(await follows.join('A', { code: own }, T0)).toMatchObject({ ok: false, error: 'INVALID_INPUT' });
     for (let i = 0; i < 20; i++) expect(await follows.previewCode('C', 'ZZZZ9999', T0 + i)).toMatchObject({ error: 'NOT_FOUND' });
     expect(await follows.previewCode('C', own, T0 + 30)).toMatchObject({ ok: false, error: 'TOO_MANY_TRIES' });
     expect(await follows.previewCode('C', own, T0 + 2 * HOUR)).toMatchObject({ ok: true });
   });
 
-  it('caps pending requests per person', async () => {
-    const small = new FollowsService(repo, async (id) => people[id] ?? { displayName: id, hasAvatar: false, hasCover: false }, { record: async () => {}, since: async () => [] }, { maxPendingRequests: 1 }, () => codes.shift()!);
-    const code = (await small.myCode('B')) as { code: string };
-    expect(await small.request('A', { code: code.code }, T0)).toMatchObject({ ok: true });
-    expect(await small.request('C', { code: code.code }, T0)).toMatchObject({ ok: false, error: 'LIMIT' });
+  it('caps the number of friends', async () => {
+    const small = new FollowsService(repo, async (id) => people[id] ?? { displayName: id, hasAvatar: false, hasCover: false }, { record: async () => {}, since: async () => [] }, { maxFriends: 1 }, () => codes.shift()!);
+    const b = (await small.myCode('B', T0)) as { code: string };
+    expect(await small.join('A', { code: b.code }, T0)).toMatchObject({ ok: true });
+    expect(await small.join('C', { code: b.code }, T0)).toMatchObject({ ok: false, error: 'LIMIT' });
   });
 
-  it('deleting an account ends follows both ways and its code', async () => {
+  it('deleting an account ends its friendships and its code', async () => {
+    await befriend('A', 'B');
+    await befriend('C', 'B');
     const b = await codeOf('B');
-    const c = await codeOf('C');
-    await follows.request('A', { code: b }, T0);
-    await follows.accept('B', 'A', T0);
-    await follows.request('B', { code: c }, T0);
     await follows.deleteAllOf('B');
-    expect(await follows.list('A')).toMatchObject({ following: [] });
-    expect(await follows.list('C')).toMatchObject({ requests: [] });
+    expect(await follows.friends('A')).toEqual({ ok: true, friends: [] });
+    expect(await follows.friends('C')).toEqual({ ok: true, friends: [] });
     expect(await follows.previewCode('A', b, T0)).toMatchObject({ error: 'NOT_FOUND' });
   });
 });
 
-describe('follows: a followed Runner\'s run', () => {
-  it('is readable only after acceptance, only when finished, never with heart rate', async () => {
+describe('friends: the feed', () => {
+  const run = (id: string, startedAt: number, status: 'LIVE' | 'ENDED' = 'ENDED') => ({ id, startedAt, status });
+  const runs: Record<string, ReturnType<typeof run>[]> = {
+    A: [run('a1', T0 - 5 * HOUR)],
+    B: [run('b1', T0 - 1 * HOUR), run('b2', T0 - 3 * HOUR), run('b3', T0, 'LIVE')],
+    C: [run('c1', T0 - 2 * HOUR), run('c2', T0 - 4 * HOUR)],
+  };
+  const runsOf = async (id: string) => runs[id] ?? [];
+
+  it('lists finished runs of friends only, newest first, page by page', async () => {
+    await befriend('A', 'B');
+    await befriend('A', 'C');
+    const first = await follows.feed('A', { limit: '3' }, runsOf);
+    expect(first.ok && first.items.map((i) => [i.person.displayName, i.session.id])).toEqual([['Bình', 'b1'], ['Chi', 'c1'], ['Bình', 'b2']]);
+    expect(first).toMatchObject({ next: T0 - 3 * HOUR });
+    const second = await follows.feed('A', { before: String(T0 - 3 * HOUR), limit: '3' }, runsOf);
+    expect(second.ok && second.items.map((i) => i.session.id)).toEqual(['c2']);
+    expect(second.ok && 'next' in second).toBe(false);
+    // B is friends with A only: sees A's run, not C's.
+    const b = await follows.feed('B', {}, runsOf);
+    expect(b.ok && b.items.map((i) => i.session.id)).toEqual(['a1']);
+    expect(JSON.stringify(b)).not.toContain('@');
+  });
+
+  it('is empty without friends and refuses bad paging', async () => {
+    expect(await follows.feed('C', {}, runsOf)).toEqual({ ok: true, items: [] });
+    expect(await follows.feed('A', { limit: '0' }, runsOf)).toMatchObject({ ok: false, error: 'INVALID_INPUT' });
+    expect(await follows.feed('A', { limit: '31' }, runsOf)).toMatchObject({ ok: false, error: 'INVALID_INPUT' });
+    expect(await follows.feed('A', { before: 'abc' }, runsOf)).toMatchObject({ ok: false, error: 'INVALID_INPUT' });
+  });
+});
+
+describe('friends: a friend\'s run', () => {
+  it('is readable only by friends, only when finished, never with heart rate', async () => {
     let seq = 0;
     const sessions = new SessionsService(new InMemorySessionRepository(), () => `s${++seq}`);
     const raceRepo = new InMemoryRaceRepository();
@@ -127,9 +172,7 @@ describe('follows: a followed Runner\'s run', () => {
     const id = imported.session.id;
 
     expect(await personRun(follows, sessions, races, 'A', 'B', id)).toBeUndefined();
-    await follows.request('A', { code: await codeOf('B') }, T0);
-    expect(await personRun(follows, sessions, races, 'A', 'B', id)).toBeUndefined();
-    await follows.accept('B', 'A', T0);
+    await befriend('A', 'B');
     const run = await personRun(follows, sessions, races, 'A', 'B', id);
     expect(run).toMatchObject({ session: { id, source: 'FILE' }, import: { source: 'GARMIN' } });
     expect(run && 'metrics' in run).toBe(false);

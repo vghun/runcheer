@@ -1,4 +1,7 @@
-/** PENDING: asked, not yet accepted. ACCEPTED: the follower sees the followee's profile and finished runs. */
+/**
+ * A friendship is stored as two rows, A->B and B->A, both ACCEPTED (migration 012). PENDING is no longer written;
+ * the value stays in the type because the column allows it.
+ */
 export type FollowStatus = 'PENDING' | 'ACCEPTED';
 
 export interface FollowRecord {
@@ -9,18 +12,24 @@ export interface FollowRecord {
   acceptedAt?: number;
 }
 
+/** An invite code and when it was issued (undefined for codes from before migration 012: treated as expired). */
+export interface InviteCode {
+  code: string;
+  issuedAt?: number;
+}
+
 export interface FollowsRepository {
-  /** The personal profile code of an account (absent until first asked for). */
-  findCode(accountId: string): Promise<string | undefined>;
-  findAccountByCode(code: string): Promise<string | undefined>;
+  /** The invite code of an account (absent until first asked for). */
+  findCode(accountId: string): Promise<InviteCode | undefined>;
+  findAccountByCode(code: string): Promise<{ accountId: string; issuedAt?: number } | undefined>;
   /** Sets or replaces the account's code: the old one stops working. */
-  setCode(accountId: string, code: string): Promise<void>;
+  setCode(accountId: string, code: string, issuedAt: number): Promise<void>;
   find(followerId: string, followeeId: string): Promise<FollowRecord | undefined>;
-  /** Inserts or replaces the pair. */
-  save(record: FollowRecord): Promise<void>;
-  remove(followerId: string, followeeId: string): Promise<void>;
+  /** Both rows of a friendship, in one statement. Already friends: unchanged. */
+  saveFriendship(a: string, b: string, at: number): Promise<void>;
+  /** Both rows, in one statement. */
+  removeFriendship(a: string, b: string): Promise<void>;
   listByFollower(followerId: string): Promise<FollowRecord[]>;
-  listByFollowee(followeeId: string): Promise<FollowRecord[]>;
   /** Both directions and the code (account deleted). */
   deleteAllOf(accountId: string): Promise<void>;
 }
@@ -42,10 +51,13 @@ export interface AttemptCounter {
 
 /** Proposed limits, not approved by the owner. */
 export interface FollowsConfig {
-  /** Accounts one Runner follows or asked to follow. */
-  maxFollowing: number;
-  /** Requests waiting for one Runner's answer. */
-  maxPendingRequests: number;
-  /** Wrong profile codes per account per hour. */
+  /** Friends per Runner. */
+  maxFriends: number;
+  /** How long an invite link works after it is issued. */
+  inviteTtlMs: number;
+  /** Wrong invite codes per account per hour. */
   maxCodeTriesPerHour: number;
+  /** Runs per page of the feed, and the most one page may ask for. */
+  feedPageSize: number;
+  feedMaxPageSize: number;
 }
