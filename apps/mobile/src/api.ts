@@ -158,7 +158,16 @@ export interface RunResultBody {
     metrics?: Array<{ time: number; heartRate?: number; cadence?: number }>;
     /** The planned route of the race an imported run belongs to. */
     raceRoute?: { points: Array<{ lat: number; lon: number }> };
+    /** The run's race, with what the Runner said it is (API from 15/12/2026). */
+    race?: RaceKindInfo & { id: string; name: string; createdAt: number };
+    /** The award, worked out by the server each time (own runs only). */
+    award?: AwardView;
 }
+
+export type AwardReason = 'NOT_EVENT' | 'NOT_ENDED' | 'RACE_TOO_LATE' | 'INCOMPLETE';
+export type AwardView =
+  | { eligible: true; race: { name: string; eventDistance: EventDistance; eventMeters?: number; bib?: string }; signatures: Stroke[][] }
+  | { eligible: false; reason: AwardReason };
 
 /**
  * A finished run read from a watch file on the phone (thinned by geo-core; never the file itself).
@@ -316,8 +325,19 @@ export const revokeShareLink = (id: string) => authed<{ link: ShareLink }>(`/sha
 export const deleteShareLink = (id: string) => authed<{ ok: true }>(`/share-links/${encodeURIComponent(id)}`, { method: 'DELETE' });
 export const regenerateShareLink = (id: string) => authed<{ link: ShareLink; url: string }>(`/share-links/${id}/regenerate`, { method: 'POST', json: {} });
 
+/** "Giải chạy" or "Buổi tập có người theo dõi" (owner's decision 14/12/2026); absent: an old race not classified yet. */
+export type RaceKind = 'EVENT' | 'TRAINING';
+export type EventDistance = '5K' | '10K' | 'HALF' | 'FULL' | 'OTHER';
+export interface RaceKindInfo {
+  kind?: RaceKind;
+  /** A race ("Giải chạy") only: the registered distance; OTHER comes with `eventMeters`. */
+  eventDistance?: EventDistance;
+  eventMeters?: number;
+  bib?: string;
+}
+
 /** FR-063. DRAFT/SHARED: not started yet. */
-export interface RaceSummary {
+export interface RaceSummary extends RaceKindInfo {
   id: string;
   name: string;
   scheduledStartAt: number;
@@ -416,17 +436,28 @@ async function post(url: string, json: unknown, method = 'POST', notFoundIsRejec
   return { kind: 'OFFLINE', message: 'Máy chủ đang bận. Dữ liệu vẫn lưu trên máy và sẽ gửi lại.' };
 }
 
-// Certificates (owner's decision 14/12/2026): issued for a record, a race or a run; the link opens on the web.
-export type CertificateKind = 'PR' | 'RACE' | 'RUN';
-export interface CertificateItem {
+// Handwritten signatures on a race's award (owner's decision 14/12/2026): drawn by supporters in the cheer link.
+/** Pen strokes, points [x, y] in 0..1 of the signing box (geo-core `Stroke`). */
+export type Stroke = Array<[number, number]>;
+export interface RunnerSignature {
   id: string;
-  sessionId: string;
-  kind: CertificateKind;
-  effortKey?: string;
-  withSignatures: boolean;
+  strokes: Stroke[];
+  hidden: boolean;
+  /** Order on the award (0 first). */
+  position: number;
   createdAt: number;
-  revoked: boolean;
+  updatedAt: number;
 }
-/** The link is returned only now: the server keeps its hash. */
-export const createCertificate = (sessionId: string, body: { kind: CertificateKind; effortKey?: string; withSignatures: boolean; route?: { from: number; to: number } }) =>
-  authed<{ certificate: CertificateItem; url: string }>(`/sessions/${encodeURIComponent(sessionId)}/certificates`, { method: 'POST', json: body });
+/** In award order. */
+export const listRaceSignatures = (raceId: string) => authed<{ signatures: RunnerSignature[] }>(`/races/${enc(raceId)}/signatures`, { method: 'GET' });
+/** Every signature id of the race, in the new order. */
+export const orderRaceSignatures = (raceId: string, ids: string[]) =>
+  authed<{ signatures: RunnerSignature[] }>(`/races/${enc(raceId)}/signatures/order`, { method: 'PUT', json: { ids } });
+export const setSignatureHidden = (id: string, hidden: boolean) => authed<{ signature: RunnerSignature }>(`/signatures/${enc(id)}`, { method: 'PATCH', json: { hidden } });
+
+/**
+ * "Thay bằng file đồng hồ": a finished run recorded by the app takes the watch file's numbers (same day, same
+ * route). The run keeps its id, so cheers, signatures and links stay. No way back to the app's numbers.
+ */
+export const replaceWithFile = (sessionId: string, activity: unknown) =>
+  authed<{ session: SessionSummary }>(`/sessions/${enc(sessionId)}/replace-with-file`, { method: 'POST', json: { activity }, timeoutMs: WAKE_TIMEOUT_MS });

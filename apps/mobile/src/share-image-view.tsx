@@ -40,6 +40,19 @@ export function shareInputOf(result: RunResultData, view: RunView, title: string
 
 export type ShareInput = NonNullable<ReturnType<typeof shareInputOf>>;
 
+/** A PNG the web page drew (base64): written to the phone's cache, then the share sheet (save to Photos, send). */
+export async function sharePngFile(name: string, base64: string): Promise<void> {
+  try {
+    const file = new File(Paths.cache, name.replace(/[^A-Za-z0-9._-]/g, '') || 'runcheer.png');
+    if (file.exists) file.delete();
+    file.create();
+    file.write(base64, { encoding: 'base64' });
+    await Share.share({ url: file.uri });
+  } catch (e) {
+    Alert.alert('Không chia sẻ được ảnh', e instanceof Error ? e.message : 'Thử lại sau.');
+  }
+}
+
 /**
  * "Ảnh chia sẻ": the web page /embed/share-image draws the transparent PNG in a WebView (same drawing as the
  * web), gets the run's figures on the phone, and posts the PNG back. Nothing goes to a server; needs a network
@@ -49,18 +62,6 @@ export function ShareImageModal({ input, open, onClose }: { input: ShareInput; o
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);
   const inject = useMemo(() => `window.__RUNCHEER_SHARE__ = ${JSON.stringify(input)}; true;`, [input]);
-
-  const sharePng = async (name: string, base64: string) => {
-    try {
-      const file = new File(Paths.cache, name.replace(/[^A-Za-z0-9._-]/g, '') || 'runcheer.png');
-      if (file.exists) file.delete();
-      file.create();
-      file.write(base64, { encoding: 'base64' });
-      await Share.share({ url: file.uri });
-    } catch (e) {
-      Alert.alert('Không chia sẻ được ảnh', e instanceof Error ? e.message : 'Thử lại sau.');
-    }
-  };
 
   return (
     <Modal visible={open} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
@@ -85,7 +86,7 @@ export function ShareImageModal({ input, open, onClose }: { input: ShareInput; o
                 try {
                   const msg = JSON.parse(e.nativeEvent.data) as { type?: string; name?: string; base64?: string };
                   if (msg.type === 'ready') setState('ready');
-                  if (msg.type === 'png' && msg.base64) void sharePng(msg.name ?? 'runcheer.png', msg.base64);
+                  if (msg.type === 'png' && msg.base64) void sharePngFile(msg.name ?? 'runcheer.png', msg.base64);
                 } catch {
                   /* not ours */
                 }

@@ -4,6 +4,9 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'rea
 import { ApiError, deleteRace, deleteSession, getRunResult, listRaces, listSessions, type RaceSummary, type SessionSummary } from '../api';
 import { loadRaces } from '../races';
 import { Route3DView } from '../route-3d-view';
+import { AwardSection, ReplaceWithFileButton } from '../award';
+import { matchesFilter, type KindFilter } from '../race-kind';
+import { KindChip } from '../race-kind-fields';
 import { RecordsCard, RunRecords } from '../records';
 import { ShareImageModal, shareInputOf } from '../share-image-view';
 import { analyzeRun, clock, day, fileTagText, hm, km, pace, PaceChart, PaceTable, type RunResultData, type RunView } from '../run-view';
@@ -30,6 +33,8 @@ export function HistoryScreen({ onBack, onSignedOut }: { onBack: () => void; onS
   const [missed, setMissed] = useState<RaceSummary[]>([]);
   const [busy, setBusy] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [filter, setFilter] = useState<KindFilter>('ALL');
+  const shown = useMemo(() => rows?.filter((r) => matchesFilter(filter, r.result.race)), [rows, filter]);
 
   const load = useCallback(async () => {
     setError(undefined);
@@ -120,6 +125,16 @@ export function HistoryScreen({ onBack, onSignedOut }: { onBack: () => void; onS
         all={rows ?? []}
         busy={busy}
         onBack={() => setOpen(undefined)}
+        onSignedOut={onSignedOut}
+        onReload={async () => {
+          try {
+            const result = await getRunResult(open.result.session.id);
+            setOpen({ result, view: analyzeRun(result) });
+          } catch {
+            /* keep what is shown */
+          }
+          void load();
+        }}
         onDelete={() => remove({ kind: 'run', session: open.result.session, title: titleOf(open.result) }, () => setOpen(undefined))}
       />
     );
@@ -137,7 +152,26 @@ export function HistoryScreen({ onBack, onSignedOut }: { onBack: () => void; onS
         <Text style={[s.p, { padding: 18, borderRadius: 20, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.line }]}>Chưa có buổi chạy nào kết thúc. Kết quả sẽ hiện ở đây sau mỗi race, hoặc thêm buổi đã chạy bằng đồng hồ từ file.</Text>
       ) : null}
       {rows && rows.length > 0 ? <RecordsCard rows={rows} onOpen={setOpen} /> : null}
-      {rows?.map((row) => <RunCard key={row.result.session.id} row={row} onPress={() => setOpen(row)} />)}
+      {rows && rows.length > 0 ? (
+        <View style={{ flexDirection: 'row', gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Lọc">
+          {(
+            [
+              ['ALL', 'Tất cả'],
+              ['EVENT', 'Giải chạy'],
+              ['TRAINING', 'Tập'],
+            ] as const
+          ).map(([key, label]) => {
+            const on = filter === key;
+            return (
+              <Pressable key={key} onPress={() => setFilter(key)} accessibilityRole="radio" accessibilityState={{ selected: on }} style={{ height: 40, paddingHorizontal: 16, borderRadius: 20, justifyContent: 'center', backgroundColor: on ? colors.ink : 'transparent', borderWidth: on ? 0 : 1.5, borderColor: colors.line }}>
+                <Text style={{ fontFamily: fonts.semi, fontSize: 14, color: on ? colors.bg : colors.ink }}>{label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+      {rows && rows.length > 0 && shown?.length === 0 ? <Text style={[s.p, { fontSize: 14 }]}>{filter === 'EVENT' ? 'Chưa có giải chạy nào.' : 'Chưa có buổi tập nào.'}</Text> : null}
+      {shown?.map((row) => <RunCard key={row.result.session.id} row={row} onPress={() => setOpen(row)} />)}
       <Text style={{ fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.mut }}>
         ESTIMATED: cự ly đo dọc tuyến GPX từ vị trí GPS đã khớp tuyến, không phải quãng GPS thô; có thể khác số trên đồng hồ. FILE: số đọc từ file đồng hồ bạn đã thêm.
       </Text>
@@ -179,7 +213,10 @@ export function RunCard({ row, onPress }: { row: Row; onPress: () => void }) {
           <Num value={row.view.durationSeconds !== undefined ? clock(row.view.durationSeconds) : '—'} />
           <Num value={row.view.averagePaceSecondsPerKm !== undefined ? pace(row.view.averagePaceSecondsPerKm) : '—'} unit="/km" />
         </View>
-        <Tag view={row.view} />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+          <KindChip info={row.result.race} />
+          <Tag view={row.view} />
+        </View>
       </Card>
     </Pressable>
   );
@@ -198,7 +235,7 @@ export function Num({ value, unit }: { value: string; unit?: string }) {
  * One run: totals, the map, a column chart (taller = faster), and the table of each km.
  * Without `onDelete` it is someone else's run seen by a follower: read only.
  */
-export function RunResult({ row, onBack, onDelete, busy = false, owner, all }: { row: Row; onBack: () => void; onDelete?: () => void; busy?: boolean; owner?: string; all?: Row[] }) {
+export function RunResult({ row, onBack, onDelete, busy = false, owner, all, onReload, onSignedOut }: { row: Row; onBack: () => void; onDelete?: () => void; busy?: boolean; owner?: string; all?: Row[]; onReload?: () => void; onSignedOut?: () => void }) {
   const { result, view } = row;
   const summary = view.summary;
   const planned = result.raceRoute && result.raceRoute.points.length >= 2 ? result.raceRoute.points : undefined;
@@ -211,6 +248,7 @@ export function RunResult({ row, onBack, onDelete, busy = false, owner, all }: {
       <BackButton onPress={onBack} />
       <View>
         <Text style={[s.h1, { marginBottom: 4 }]} accessibilityRole="header">{titleOf(result)}</Text>
+        {!owner ? <View style={{ marginBottom: 6 }}><KindChip info={result.race} /></View> : null}
         <Text style={s.p}>{owner ? `${owner} · ` : ''}{day(result.session.startedAt)} · bắt đầu {hm(result.session.startedAt)}{view.file ? ` · ${view.sourceLabel}` : ''}</Text>
       </View>
 
@@ -238,6 +276,8 @@ export function RunResult({ row, onBack, onDelete, busy = false, owner, all }: {
         </View>
       </View>
       {!owner && all && result.session.status === 'ENDED' ? <RunRecords row={row} all={all} /> : null}
+      {!owner && all && onReload ? <AwardSection row={row} all={all} onChanged={onReload} {...(onSignedOut ? { onSignedOut } : {})} /> : null}
+      {!owner && onReload && !view.file && result.session.status === 'ENDED' ? <ReplaceWithFileButton row={row} onDone={onReload} {...(onSignedOut ? { onSignedOut } : {})} /> : null}
       {shareInput ? (
         <>
           <Button title="Ảnh chia sẻ" tone="ink" onPress={() => setSharing(true)} />

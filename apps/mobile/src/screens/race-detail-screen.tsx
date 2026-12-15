@@ -1,12 +1,15 @@
 import { CHECKPOINT_TYPE_LABELS, DEFAULT_RACE_START_CONFIG } from '@runcheer/geo-core';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
-import { ApiError, deleteRace, updateRace, type RaceDetail } from '../api';
+import { ApiError, deleteRace, updateRace, type RaceDetail, type RaceKindInfo } from '../api';
 import { cancelReadyReminder } from '../notifications';
 import { ElevationBars } from '../elevation-profile';
 import { PickedSummary, pickGpx, type Picked } from '../gpx-pick';
 import { formatDay, formatTime, pickFromMs, startAt, startProblem, type StartPick } from '../race-time';
+import { draftOf, emptyDraft, kindBody, kindLabel, type KindDraft } from '../race-kind';
+import { KindChip, KindPrompt, RaceKindFields } from '../race-kind-fields';
 import { analyzeRaceRoute, loadRaces, raceDetail } from '../races';
+import { SignaturesPanel } from '../signatures-panel';
 import { RaceMessages } from '../race-messages';
 import { Route3DView } from '../route-3d-view';
 import { StartTimePicker } from '../start-picker';
@@ -90,7 +93,8 @@ export function RaceDetailScreen({ raceId, onBack, onShare, onSignedOut }: { rac
   const [race, setRace] = useState<RaceDetail | null>();
   const [armedHere, setArmedHere] = useState(false);
   const [profileOpen, setProfileOpen] = useState(true);
-  const [editing, setEditing] = useState<'none' | 'time' | 'gpx' | 'name'>('none');
+  const [editing, setEditing] = useState<'none' | 'time' | 'gpx' | 'name' | 'kind'>('none');
+  const [kind, setKind] = useState<KindDraft>(emptyDraft);
   const [start, setStart] = useState<StartPick>();
   const [name, setName] = useState('');
   const [picked, setPicked] = useState<Picked>({ kind: 'idle' });
@@ -165,13 +169,14 @@ export function RaceDetailScreen({ raceId, onBack, onShare, onSignedOut }: { rac
     }
   }
 
-  function edit(what: 'time' | 'gpx' | 'name') {
+  function edit(what: 'time' | 'gpx' | 'name' | 'kind') {
     if (!race) return;
     setSaved(undefined);
     setError(undefined);
     if (what === 'time') setStart(pickFromMs(race.scheduledStartAt));
     if (what === 'gpx') setPicked({ kind: 'idle' });
     if (what === 'name') setName(race.name);
+    if (what === 'kind') setKind(draftOf(race));
     setEditing(what);
   }
 
@@ -243,6 +248,7 @@ export function RaceDetailScreen({ raceId, onBack, onShare, onSignedOut }: { rac
             <>
               <View style={{ gap: 8 }}>
                 <Text style={{ fontFamily: fonts.display, fontSize: 34, lineHeight: 40, letterSpacing: -0.75, color: colors.ink }} accessibilityRole="header">{race.name}</Text>
+                <KindChip info={race} />
                 <Text style={{ fontFamily: fonts.body, fontSize: 14.5, color: colors.mut }}>Xuất phát {formatTime(pickFromMs(race.scheduledStartAt))} · {formatDay(pickFromMs(race.scheduledStartAt).day, now)}</Text>
               </View>
 
@@ -266,6 +272,8 @@ export function RaceDetailScreen({ raceId, onBack, onShare, onSignedOut }: { rac
                 </View>
               </View>
 
+              {!race.kind ? <KindPrompt raceName={race.name} onSave={async (body) => void (await save(body, 'Đã lưu loại race.'))} /> : null}
+
               <View>
                 <SectionTitle>Ngày race</SectionTitle>
                 <Timeline steps={steps} />
@@ -285,6 +293,16 @@ export function RaceDetailScreen({ raceId, onBack, onShare, onSignedOut }: { rac
                   </View>
                   <Chevron color={colors.mut} />
                 </Pressable>
+              ) : null}
+
+              {race.kind === 'EVENT' ? (
+                <View>
+                  <SectionTitle>Chữ ký trên bằng khen</SectionTitle>
+                  <Text style={[s.p, { fontSize: 13.5, lineHeight: 20, marginBottom: 10 }]}>
+                    Người cổ vũ viết lời chúc và ký tay trong liên kết cổ vũ của giải, trước, trong và tới 24 giờ sau khi bạn về đích. Ẩn hoặc xếp thứ tự ở đây.
+                  </Text>
+                  <SignaturesPanel raceId={race.id} {...(onSignedOut ? { onSignedOut } : {})} />
+                </View>
               ) : null}
 
               <RaceMessages raceId={race.id} checkpoints={race.checkpoints} totalMeters={route.stats.totalDistanceMeters} {...(onSignedOut ? { onSignedOut } : {})} />
@@ -312,6 +330,7 @@ export function RaceDetailScreen({ raceId, onBack, onShare, onSignedOut }: { rac
                     <EditRow first label="Giờ xuất phát" value={formatTime(pickFromMs(race.scheduledStartAt))} onPress={() => edit('time')} />
                     <EditRow label="Tuyến GPX" value={`${km(route.stats.totalDistanceMeters)} km`} onPress={() => edit('gpx')} />
                     <EditRow label="Tên race" value={race.name} onPress={() => edit('name')} />
+                    {race.kind ? <EditRow label="Loại" value={kindLabel(race) ?? ''} onPress={() => edit('kind')} /> : null}
                   </Card>
                 )}
                 {saved ? (
@@ -348,6 +367,20 @@ export function RaceDetailScreen({ raceId, onBack, onShare, onSignedOut }: { rac
             <Button title="Dùng tuyến này" busy={busy} onPress={() => void save({ ...picked.payload }, 'Đã đổi tuyến.')} />
           </>
         ) : null}
+      </Sheet>
+
+      <Sheet open={editing === 'kind'} onClose={closeSheet} title="Loại race">
+        <RaceKindFields value={kind} onChange={setKind} disabled={busy} />
+        {error ? <Text style={[s.err, { marginTop: 0 }]}>{error}</Text> : null}
+        <Button
+          title="Lưu"
+          busy={busy}
+          disabled={!kindBody(kind).ok}
+          onPress={() => {
+            const k = kindBody(kind);
+            if (k.ok) void save(k.body, `Đã lưu loại: ${kindLabel(k.body as RaceKindInfo) ?? ''}.`);
+          }}
+        />
       </Sheet>
 
       <Sheet open={editing === 'name'} onClose={closeSheet} title="Đổi tên race">
