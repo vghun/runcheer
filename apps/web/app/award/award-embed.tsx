@@ -1,6 +1,6 @@
 'use client';
 
-import { Barlow_Condensed, Cormorant_Garamond } from 'next/font/google';
+import { Cormorant_Garamond, Manrope } from 'next/font/google';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { bodyFontFamily, canvasPng } from '../share-image-draw';
 import {
@@ -22,9 +22,9 @@ import {
 } from './award-draw';
 import '../runner/runner.css';
 
-// Only this page loads them: the certificate's serif name and condensed figures.
+// Only this page loads them: the certificate's serif name and its figures (Manrope, upright, since the redesign).
 const serif = Cormorant_Garamond({ subsets: ['latin', 'vietnamese'], weight: ['500'], style: ['normal', 'italic'], display: 'swap' });
-const numbers = Barlow_Condensed({ subsets: ['latin', 'vietnamese'], weight: ['500', '600'], display: 'swap' });
+const numbers = Manrope({ subsets: ['latin', 'vietnamese'], weight: ['500', '600'], display: 'swap' });
 
 declare global {
   interface Window {
@@ -89,10 +89,14 @@ export function AwardEmbed() {
   const [selected, setSelected] = useState<number>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [appUi, setAppUi] = useState(false);
   const boxes = useRef<Box[]>([]);
   const drag = useRef<Drag | undefined>(undefined);
+  // The latest save, for the app's `{make: 'png'}` (the message listener is set up once).
+  const saveRef = useRef<() => Promise<void>>(async () => undefined);
 
   useEffect(() => {
+    setAppUi(new URLSearchParams(window.location.search).get('ui') === 'app');
     const root = getComputedStyle(document.documentElement);
     const body = bodyFontFamily();
     const f: AwardFonts = {
@@ -106,9 +110,10 @@ export function AwardEmbed() {
     if (window.__RUNCHEER_AWARD_STYLE__) setStyle(styleOf(window.__RUNCHEER_AWARD_STYLE__));
     const onMessage = (e: MessageEvent) => {
       try {
-        const data = (typeof e.data === 'string' ? JSON.parse(e.data) : e.data) as { award?: unknown; style?: unknown };
+        const data = (typeof e.data === 'string' ? JSON.parse(e.data) : e.data) as { award?: unknown; style?: unknown; make?: unknown };
         if (awardValid(data?.award)) setInput(data.award);
         if (data?.style) setStyle(styleOf(data.style));
+        if (data?.make === 'png') void saveRef.current();
       } catch {
         /* not ours */
       }
@@ -200,7 +205,10 @@ export function AwardEmbed() {
   };
 
   const save = async () => {
-    if (!canvas.current || !input || !fonts) return;
+    if (!canvas.current || !input || !fonts) {
+      tell({ type: 'error', message: 'Bằng khen chưa vẽ xong, thử lại sau giây lát.' });
+      return;
+    }
     setBusy(true);
     setError(undefined);
     try {
@@ -208,15 +216,19 @@ export function AwardEmbed() {
       drawAward(canvas.current, input, style, fonts, images);
       tell({ type: 'png', name: awardFileName(input), base64: await base64Of(await canvasPng(canvas.current)) });
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Không tạo được ảnh.');
+      const message = e instanceof Error ? e.message : 'Không tạo được ảnh.';
+      setError(message);
+      tell({ type: 'error', message });
     } finally {
       boxes.current = drawAward(canvas.current, input, style, fonts, images, selected);
       setBusy(false);
     }
   };
 
+  saveRef.current = save;
+
   return (
-    <main className="si-embed aw-embed">
+    <main className={appUi ? 'si-embed aw-embed aw-app' : 'si-embed aw-embed'}>
       {!input ? <p className="rn-hint">Đang chờ dữ liệu bằng khen…</p> : null}
       <canvas
         ref={canvas}
@@ -228,7 +240,7 @@ export function AwardEmbed() {
         onPointerUp={onUp}
         onPointerCancel={onUp}
       />
-      {input ? (
+      {input && !appUi ? (
         <>
           {count > 0 ? (
             <p className="rn-hint aw-hint">{selected === undefined ? 'Chạm vào một chữ ký để chọn, kéo để đổi chỗ.' : 'Kéo chữ ký để đổi chỗ, kéo ô vuông ở góc để đổi cỡ. Chạm ra ngoài để bỏ chọn.'}</p>

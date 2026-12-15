@@ -1,5 +1,6 @@
 'use client';
 
+import { Manrope } from 'next/font/google';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { bodyFontFamily, canvasPng, drawShareImage, loadShareFonts, SHARE_STYLES, type ShareImageInput, type ShareStyle } from '../share-image-draw';
@@ -25,6 +26,9 @@ export function shareInputOf(result: RunResult, view: RunView, title: string): S
   };
 }
 
+/** Figures on the image (redesign 15/12/2026): Manrope, upright, 600/700. Only loaded where the image is drawn. */
+const manrope = Manrope({ subsets: ['latin', 'vietnamese'], weight: ['600', '700'], display: 'swap' });
+
 const fileName = (startedAt: number) => `runcheer-${new Date(startedAt).toISOString().slice(0, 10)}.png`;
 
 /** "Ảnh chia sẻ": a transparent image of this run to lay over a photo (owner's design, 14/12/2026). */
@@ -39,23 +43,41 @@ export function ShareImageButton({ input }: { input: ShareImageInput }) {
   );
 }
 
-/** Preview on a checkerboard, colour and trim choice; `actions` gets the PNG maker (web: download/share, app: hand to the phone). */
-export function ShareImageEditor({ input, actions }: { input: ShareImageInput; actions: (png: () => Promise<File>, ready: boolean) => ReactNode }) {
+/**
+ * Preview on a checkerboard, colour and trim choice; `actions` gets the PNG maker (web: download/share, app: hand to
+ * the phone). With `controlled` the colour and trim come from outside (the app draws its own buttons) and only the
+ * preview shows; `onTrimmed` tells whether the ends could be cut.
+ */
+export function ShareImageEditor({
+  input,
+  actions,
+  controlled,
+  onTrimmed,
+}: {
+  input: ShareImageInput;
+  actions: (png: () => Promise<File>, ready: boolean) => ReactNode;
+  controlled?: { style: ShareStyle; trim: boolean };
+  onTrimmed?: (trimmed: boolean) => void;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [style, setStyle] = useState<ShareStyle>('white');
-  const [trim, setTrim] = useState(true);
+  const [ownStyle, setStyle] = useState<ShareStyle>('white');
+  const [ownTrim, setTrim] = useState(true);
+  const style = controlled?.style ?? ownStyle;
+  const trim = controlled?.trim ?? ownTrim;
   const [family, setFamily] = useState<string>();
   const [trimmed, setTrimmed] = useState(true);
 
   useEffect(() => {
     const f = bodyFontFamily();
-    void loadShareFonts(f).then(() => setFamily(f));
+    void loadShareFonts(f, manrope.style.fontFamily).then(() => setFamily(f));
   }, []);
 
   useEffect(() => {
     if (!family || !canvas.current) return;
-    setTrimmed(drawShareImage(canvas.current, input, style, trim, family).trimmed);
-  }, [family, input, style, trim]);
+    const cut = drawShareImage(canvas.current, input, style, trim, family, manrope.style.fontFamily).trimmed;
+    setTrimmed(cut);
+    onTrimmed?.(cut);
+  }, [family, input, style, trim, onTrimmed]);
 
   const png = async () => {
     if (!canvas.current || !family) throw new Error('Ảnh chưa sẵn sàng.');
@@ -68,6 +90,7 @@ export function ShareImageEditor({ input, actions }: { input: ShareImageInput; a
         <canvas ref={canvas} className="si-canvas" aria-label={`Ảnh chia sẻ: ${input.title}`} />
         {!family ? <p className="rn-hint si-wait">Đang chuẩn bị ảnh…</p> : null}
       </div>
+      {controlled ? actions(png, !!family) : <>
       <p className="rn-hint">Nền trong suốt (ô caro là phần trong suốt): dán lên ảnh chụp của bạn trong Instagram, Zalo… Ảnh tạo ngay trên máy, không gửi lên máy chủ.</p>
       <div className="si-styles" role="radiogroup" aria-label="Màu">
         {(Object.keys(SHARE_STYLES) as ShareStyle[]).map((k) => (
@@ -83,6 +106,7 @@ export function ShareImageEditor({ input, actions }: { input: ShareImageInput; a
       </label>
       {trim && !trimmed ? <p className="rn-hint">Đường chạy ngắn hơn 600 m nên vẫn vẽ đủ.</p> : null}
       {actions(png, !!family)}
+      </>}
     </div>
   );
 }

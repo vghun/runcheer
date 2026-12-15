@@ -38,9 +38,14 @@ export function bodyFontFamily(): string {
   return getComputedStyle(document.body).fontFamily || '"Be Vietnam Pro", system-ui, sans-serif';
 }
 
-/** Waits for the weights the image uses, so the first drawing already has Vietnamese accents in the right font. */
-export async function loadShareFonts(family: string): Promise<void> {
-  await Promise.all([400, 600, 700].map((w) => document.fonts.load(`${w} 60px ${family}`, 'Chạy sáng ạ ế ở 0123')).map((p) => p.catch(() => [])));
+/**
+ * Waits for the weights the image uses, so the first drawing already has Vietnamese accents in the right font.
+ * `numbers`: the family of the figures (Manrope, redesign 15/12/2026), when it differs from the text.
+ */
+export async function loadShareFonts(family: string, numbers?: string): Promise<void> {
+  const loads = [400, 600, 700].map((w) => document.fonts.load(`${w} 60px ${family}`, 'Chạy sáng ạ ế ở 0123'));
+  if (numbers) loads.push(...[600, 700].map((w) => document.fonts.load(`${w} 60px ${numbers}`, '0123456789,:/km—')));
+  await Promise.all(loads.map((p) => p.catch(() => [])));
   await document.fonts.ready;
 }
 
@@ -48,8 +53,13 @@ export function shareLayout(input: ShareImageInput, trim: boolean): ShareRouteLa
   return shareRouteLayout(input.route, { ...(input.routeDistances ? { distances: input.routeDistances } : {}), trim });
 }
 
-/** Draws the image on `canvas` (sized 1080×1350). */
-export function drawShareImage(canvas: HTMLCanvasElement, input: ShareImageInput, style: ShareStyle, trim: boolean, family: string): ShareRouteLayout {
+/** Sizes of the figures (redesign 15/12/2026, proposed): the distance stays the largest, closer to time and pace. */
+export const SHARE_KM_PX = 150;
+export const SHARE_KM_MIN_PX = 110;
+export const SHARE_TIME_PX = 96;
+
+/** Draws the image on `canvas` (sized 1080×1350). `numbers` is the family of the figures (default: `family`). */
+export function drawShareImage(canvas: HTMLCanvasElement, input: ShareImageInput, style: ShareStyle, trim: boolean, family: string, numbers: string = family): ShareRouteLayout {
   const { width: W, height: H } = DEFAULT_SHARE_IMAGE_CONFIG;
   canvas.width = W;
   canvas.height = H;
@@ -64,6 +74,7 @@ export function drawShareImage(canvas: HTMLCanvasElement, input: ShareImageInput
     ctx.shadowOffsetY = 2;
   };
   const F = (weight: number, size: number) => `${weight} ${size}px ${family}`;
+  const N = (weight: number, size: number) => `${weight} ${size}px ${numbers}`;
   const spaced = (text: string, x: number, y: number, px: number) => {
     // letterSpacing is not in every browser's canvas yet: space the letters by hand.
     let at = x;
@@ -93,26 +104,31 @@ export function drawShareImage(canvas: HTMLCanvasElement, input: ShareImageInput
   ctx.font = F(400, 34);
   ctx.fillText(shareDate(input.startedAt), X, 240);
 
-  // Distance: as large as fits.
-  let size = 220; // the comma's tail must clear the time row below
-  ctx.font = F(700, size);
-  while (size > 120 && ctx.measureText(n.km).width > W - 2 * X - 140) ctx.font = F(700, (size -= 10));
+  // Distance: the largest figure, smaller when a long one would not fit.
+  let size = SHARE_KM_PX;
+  ctx.font = N(600, size);
+  while (size > SHARE_KM_MIN_PX && ctx.measureText(n.km).width > W - 2 * X - 140) ctx.font = N(600, (size -= 10));
   ctx.fillStyle = c.main;
-  ctx.fillText(n.km, X - 8, 1118);
+  ctx.fillText(n.km, X - 6, 1112);
   const kmW = ctx.measureText(n.km).width;
   ctx.fillStyle = c.buddy;
-  ctx.font = F(700, 64);
-  ctx.fillText('km', X - 8 + kmW + 14, 1118);
+  ctx.font = N(700, 54);
+  ctx.fillText('km', X - 6 + kmW + 16, 1112);
 
+  // Time and pace: one size, just under the distance (their tops clear the comma's tail).
   ctx.fillStyle = c.main;
-  ctx.font = F(700, 70);
-  ctx.fillText(n.time, X, 1234);
+  let tsize = SHARE_TIME_PX;
   const paceX = 540;
-  ctx.fillText(n.pace, paceX, 1234);
+  ctx.font = N(600, tsize);
+  // A long time ("1:42:05") must not run into the pace.
+  while (tsize > 64 && ctx.measureText(n.time).width > paceX - X - 30) ctx.font = N(600, (tsize -= 4));
+  ctx.fillText(n.time, X, 1236);
+  ctx.font = N(600, SHARE_TIME_PX);
+  ctx.fillText(n.pace, paceX, 1236);
   const pw = ctx.measureText(n.pace).width;
   ctx.fillStyle = c.mute;
-  ctx.font = F(600, 36);
-  if (n.pace !== '—') ctx.fillText('/km', paceX + pw + 10, 1234);
+  ctx.font = N(600, 38);
+  if (n.pace !== '—') ctx.fillText('/km', paceX + pw + 10, 1236);
   ctx.font = F(600, 26);
   spaced('THỜI GIAN', X, 1272, 4);
   spaced('PACE TRUNG BÌNH', paceX, 1272, 4);

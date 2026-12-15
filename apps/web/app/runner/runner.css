@@ -628,3 +628,11 @@ a.pp-who:hover b { text-decoration: underline; }
 .aw-compare small { color: var(--mut); font-size: 12px; }
 .aw-compare b { font-size: 22px; }
 .aw-compare span { font-size: 13px; color: var(--mut); }
+/* Share image inside the app (?ui=app): only the preview, as large as the WebView allows. */
+.si-embed.si-app { max-width: none; min-height: 100dvh; padding: 8px 18px; display: grid; place-items: center; }
+.si-app .si-wrap { width: 100%; }
+.si-app .si-preview { max-width: min(100%, calc((100dvh - 16px) * 1080 / 1350)); }
+.si-busy { text-align: center; margin: 0; }
+/* Certificate inside the app (?ui=app): only the sheet, as large as the WebView; the app draws the buttons. */
+.aw-embed.aw-app { max-width: none; padding: 0; min-height: 100dvh; display: grid; place-items: center; }
+.aw-app .aw-canvas { width: auto; max-width: 100%; max-height: 100dvh; aspect-ratio: 1080 / 1350; margin: 0; }

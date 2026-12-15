@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ShareImageEditor } from '../../runner/share-image';
-import type { ShareImageInput } from '../../share-image-draw';
+import type { ShareImageInput, ShareStyle } from '../../share-image-draw';
 
 declare global {
   interface Window {
     __RUNCHEER_SHARE__?: ShareImageInput;
+    __RUNCHEER_SHARE_STYLE__?: { style?: unknown; trim?: unknown };
   }
 }
 
@@ -23,18 +24,62 @@ const base64Of = (blob: Blob) =>
 const valid = (v: unknown): v is ShareImageInput =>
   !!v && typeof v === 'object' && Array.isArray((v as ShareImageInput).route) && typeof (v as ShareImageInput).distanceMeters === 'number';
 
-/** For the app: same editor as the web; "Chia sẻ ảnh" posts the PNG (base64) back to the app, which opens the phone's share sheet. */
+const STYLES: readonly ShareStyle[] = ['white', 'black', 'lime'];
+
+type Choice = { style: ShareStyle; trim: boolean };
+
+const choiceOf = (v: unknown, prev: Choice): Choice => {
+  if (!v || typeof v !== 'object') return prev;
+  const o = v as { style?: unknown; trim?: unknown };
+  return {
+    style: STYLES.includes(o.style as ShareStyle) ? (o.style as ShareStyle) : prev.style,
+    trim: typeof o.trim === 'boolean' ? o.trim : prev.trim,
+  };
+};
+
+/**
+ * For the app. With `?ui=app` (app builds from 15/12/2026) the page is only the preview: the app draws the colour,
+ * trim and share buttons itself and sends `{shareStyle}` / `{make: 'png'}`; the page answers `{type:'trimmed'}` and
+ * `{type:'png'}`. Without it (older app builds) the page keeps its own buttons.
+ * For the app: same editor as the web; "Chia sẻ ảnh" posts the PNG (base64) back to the app, which opens the phone's share sheet. */
 export function ShareImageEmbed() {
   const [input, setInput] = useState<ShareImageInput>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [appUi, setAppUi] = useState(false);
+  const [choice, setChoice] = useState<Choice>({ style: 'white', trim: true });
+  const png = useRef<() => Promise<File>>(undefined);
+  const ready = useRef(false);
+  const pending = useRef(false);
+
+  const send = useCallback(async (make: () => Promise<File>) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const file = await make();
+      tell({ type: 'png', name: file.name, base64: await base64Of(file) });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Không tạo được ảnh.';
+      setError(message);
+      tell({ type: 'error', message });
+    } finally {
+      setBusy(false);
+    }
+  }, []);
 
   useEffect(() => {
+    setAppUi(new URLSearchParams(window.location.search).get('ui') === 'app');
     if (valid(window.__RUNCHEER_SHARE__)) setInput(window.__RUNCHEER_SHARE__);
+    setChoice((c) => choiceOf(window.__RUNCHEER_SHARE_STYLE__, c));
     const onMessage = (e: MessageEvent) => {
       try {
-        const data = (typeof e.data === 'string' ? JSON.parse(e.data) : e.data) as { share?: unknown };
+        const data = (typeof e.data === 'string' ? JSON.parse(e.data) : e.data) as { share?: unknown; shareStyle?: unknown; make?: unknown };
         if (valid(data?.share)) setInput(data.share);
+        if (data?.shareStyle) setChoice((c) => choiceOf(data.shareStyle, c));
+        if (data?.make === 'png') {
+          if (ready.current && png.current) void send(png.current);
+          else pending.current = true;
+        }
       } catch {
         /* not ours */
       }
@@ -46,22 +91,32 @@ export function ShareImageEmbed() {
       window.removeEventListener('message', onMessage);
       document.removeEventListener('message', onMessage as EventListener);
     };
-  }, []);
+  }, [send]);
+
+  const onTrimmed = useCallback((trimmed: boolean) => tell({ type: 'trimmed', trimmed }), []);
 
   if (!input) return <main className="si-embed"><p className="rn-hint">Đang chờ dữ liệu buổi chạy…</p></main>;
 
-  const send = async (png: () => Promise<File>) => {
-    setBusy(true);
-    setError(undefined);
-    try {
-      const file = await png();
-      tell({ type: 'png', name: file.name, base64: await base64Of(file) });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Không tạo được ảnh.');
-    } finally {
-      setBusy(false);
-    }
-  };
+  if (appUi) {
+    return (
+      <main className="si-embed si-app">
+        <ShareImageEditor
+          input={input}
+          controlled={choice}
+          onTrimmed={onTrimmed}
+          actions={(make, isReady) => {
+            png.current = make;
+            ready.current = isReady;
+            if (isReady && pending.current) {
+              pending.current = false;
+              queueMicrotask(() => void send(make));
+            }
+            return busy ? <p className="rn-hint si-busy">Đang tạo ảnh…</p> : null;
+          }}
+        />
+      </main>
+    );
+  }
 
   return (
     <main className="si-embed">
