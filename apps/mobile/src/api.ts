@@ -213,6 +213,9 @@ export const previewInvite = (code: string) =>
   authed<{ group: { name: string; coachName: string; memberCount: number; joined: boolean; isCoach: boolean } }>(`/groups/join/${enc(code)}`, { method: 'GET' });
 export const joinGroup = (code: string) => authed<{ group: JoinedGroup }>('/groups/join', { method: 'POST', json: { code } });
 export const leaveGroup = (id: string) => authed<{ ok: true }>(`/groups/${enc(id)}/membership`, { method: 'DELETE' });
+/** Members' replies newer than `after` (ms) in the coach's groups, oldest first (API from 16/12/2026). */
+export const coachFeedback = (after: number) =>
+  authed<{ items: import('./coach-feedback-plan').CoachFeedbackItem[]; now: number }>(`/coach/feedback?after=${after}`, { method: 'GET' });
 export const coachGroups = () => authed<{ groups: CoachGroup[] }>('/coach/groups', { method: 'GET' });
 export const createCoachGroup = (name: string) => authed<{ group: CoachGroup }>('/coach/groups', { method: 'POST', json: { name } });
 export const renameCoachGroup = (id: string, name: string) => authed<{ group: CoachGroup }>(`/coach/groups/${enc(id)}`, { method: 'PATCH', json: { name } });

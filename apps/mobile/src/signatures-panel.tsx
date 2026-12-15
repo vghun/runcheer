@@ -157,7 +157,7 @@ export function SignaturesPanel({ raceId, onChange, onSignedOut }: { raceId: str
       {error ? <Text style={[s.err, { marginTop: 0 }]}>{error}</Text> : null}
       {list.length > 0 ? (
         <Text style={{ fontFamily: fonts.body, fontSize: 12, lineHeight: 17, color: colors.mut }}>
-          Số là ô trên bằng khen (tối đa 12 ô, còn lại thành "và N người khác"). Chữ ký ẩn không in lên bằng khen. Không có tên hay email người ký.
+          Số là ô trên chứng nhận (tối đa 6 ô, còn lại thành "và N người khác"). Chữ ký ẩn không in lên chứng nhận. Không có tên hay email người ký.
         </Text>
       ) : null}
     </View>

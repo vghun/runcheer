@@ -35,8 +35,9 @@ import {
   type CoachGroup,
   type CoachMember,
 } from '../api';
-import { kmText, StepsList, toneOf } from '../plan-ui';
+import { kmText, StepsList, toneOf, TrainingTabs, type TrainingTab } from '../plan-ui';
 import { WEB_URL } from '../route-3d-view';
+import { askNotificationPermission } from '../notifications';
 import { clearAuth } from '../storage';
 import { colors, fonts, s } from '../theme';
 import { BackButton, Button, Chevron, Field, RoundButton, Sheet } from '../ui';
@@ -58,7 +59,7 @@ function useFail(onSignedOut: () => void, setError: (m?: string) => void) {
 }
 
 /** Groups the signed-in account coaches, and a new one. Anyone can start a group. */
-export function CoachListScreen({ onBack, onOpen, onSignedOut }: { onBack: () => void; onOpen: (groupId: string) => void; onSignedOut: () => void }) {
+export function CoachListScreen({ onBack, onTab, onOpen, onSignedOut }: { onBack: () => void; onTab: (tab: TrainingTab) => void; onOpen: (groupId: string) => void; onSignedOut: () => void }) {
   const [groups, setGroups] = useState<CoachGroup[]>();
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -66,7 +67,11 @@ export function CoachListScreen({ onBack, onOpen, onSignedOut }: { onBack: () =>
   const fail = useFail(onSignedOut, setError);
 
   useEffect(() => {
-    coachGroups().then((r) => setGroups(r.groups), (e: unknown) => void fail(e, 'Không tải được nhóm.'));
+    coachGroups().then((r) => {
+      setGroups(r.groups);
+      // A coach gets members' replies as notifications: ask once they coach a group (iOS asks only the first time).
+      if (r.groups.length) void askNotificationPermission().catch(() => false);
+    }, (e: unknown) => void fail(e, 'Không tải được nhóm.'));
   }, [fail]);
 
   const create = async () => {
@@ -85,7 +90,8 @@ export function CoachListScreen({ onBack, onOpen, onSignedOut }: { onBack: () =>
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 60, paddingBottom: 48, gap: 14 }}>
         <BackButton onPress={onBack} />
-        <Text style={{ fontFamily: fonts.semi, fontSize: 11, letterSpacing: 1.5, color: colors.mut }}>HUẤN LUYỆN VIÊN</Text>
+        <TrainingTabs active="coach" onTab={onTab} />
+        <Text style={{ fontFamily: fonts.semi, fontSize: 11, letterSpacing: 1.5, color: colors.mut, marginTop: 4 }}>HUẤN LUYỆN VIÊN</Text>
         <Text style={[s.h1, { marginBottom: 0 }]}>Nhóm HLV</Text>
         <Text style={s.p}>Tạo nhóm, gửi mã mời cho học viên, rồi dán giáo án cả tuần để giao một lần. Bạn chỉ thấy học viên đánh dấu và phản hồi, không thấy lịch sử chạy hay email của họ.</Text>
         {!groups && !error ? <ActivityIndicator color={colors.ink} /> : null}

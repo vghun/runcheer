@@ -22,16 +22,23 @@ export const colors = {
   bad: '#e0383e',
   warnbg: '#fbf1cf',
   badbg: '#fdeced',
+  /** Champagne line for records, badges and the certificate only (rings, stars, the trophy); never a text background. */
+  gold: '#c8b27a',
 };
 
 /**
  * Font family names as registered by useFonts in App.tsx. Each weight is its own family:
  * never combine these with fontWeight (iOS would fall back to the system font).
- * Be Vietnam Pro everywhere, headlines included (owner's call 14/12/2026: same face as the menu); Bricolage Grotesque only for the RunCheer wordmark.
+ * Mobile redesign 15/12/2026 (owner's call): headlines and figures in Manrope (upright, 600/700, never italic);
+ * body text stays Be Vietnam Pro; Bricolage Grotesque only for the RunCheer wordmark.
  */
 export const fonts = {
-  display: 'BeVietnamPro_600SemiBold',
-  displayBold: 'BeVietnamPro_700Bold',
+  /** Screen and section titles. */
+  display: 'Manrope_600SemiBold',
+  displayBold: 'Manrope_700Bold',
+  /** Figures: distance, time, pace, counts. */
+  num: 'Manrope_600SemiBold',
+  numBold: 'Manrope_700Bold',
   /** Only the RunCheer wordmark. */
   brand: 'BricolageGrotesque_700Bold',
   body: 'BeVietnamPro_400Regular',

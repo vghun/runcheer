@@ -1,29 +1,93 @@
-import { planTone, PLAN_TONES, type AssignedWorkout, type PersonalPlanDay, type WorkoutStatus, type WorkoutSteps } from '@runcheer/geo-core';
+import { describeWorkout, isPlanItem, planTone, PLAN_TONES, workoutTypeInfo, type AssignedWorkout, type FocusItem, type PersonalPlanDay, type WorkoutStatus, type WorkoutSteps } from '@runcheer/geo-core';
+import { celebrate } from './celebrate';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { ApiError, joinGroup, leaveGroup, myGroups, previewInvite, updateMyAssignment, updatePlanDay, type JoinedGroup } from './api';
 import { colors, fonts, s } from './theme';
-import { Button } from './ui';
+import { Button, Icon } from './ui';
 
 /** Colours of a coach workout from words in its title (geo-core `planTone`). */
 export const toneOf = (title: string) => PLAN_TONES[planTone(title)];
 /** '10 km' / '7,5 km': what the coach wrote. */
 export const kmText = (km: number) => `${km.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} km`;
 
-/** The steps of a workout, numbered because they are the order to run them in. `dark` for the black block. */
+/** Colours, title and distance of a workout of the day, whoever wrote it (coach, pasted plan, the Runner's own). */
+export const focusColors = (item: FocusItem) => (isPlanItem(item) ? toneOf(item.workout.title) : workoutTypeInfo(item.workout.type));
+export const focusTitle = (item: FocusItem) => (isPlanItem(item) ? item.workout.title : workoutTypeInfo(item.workout.type).label);
+export const focusKm = (item: FocusItem): string | undefined =>
+  isPlanItem(item) ? (item.workout.plannedKm !== undefined ? kmText(item.workout.plannedKm) : undefined) : describeWorkout(item.workout) || undefined;
+
+/** The three training tabs, same as the web's `TrainingTabs`: one screen each, back always goes home. */
+export type TrainingTab = 'today' | 'plan' | 'coach';
+const TABS: Array<[TrainingTab, string]> = [
+  ['today', 'Hôm nay'],
+  ['plan', 'Lịch'],
+  ['coach', 'Nhóm'],
+];
+export function TrainingTabs({ active, onTab }: { active: TrainingTab; onTab: (tab: TrainingTab) => void }) {
+  return (
+    <View accessibilityRole="tablist" style={{ flexDirection: 'row', padding: 4, gap: 2, borderRadius: 16, backgroundColor: colors.sf2 }}>
+      {TABS.map(([key, label]) => {
+        const on = key === active;
+        return (
+          <Pressable key={key} onPress={() => !on && onTab(key)} accessibilityRole="tab" accessibilityState={{ selected: on }} style={{ flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: 12, backgroundColor: on ? colors.sf : 'transparent' }}>
+            <Text style={{ fontFamily: fonts.semi, fontSize: 14, color: on ? colors.ink : colors.mut }}>{label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/**
+ * The steps of a workout, in the order to run them. On the black block (`dark`) a vertical timeline: the main step
+ * (the one with a target pace) is marked in lime. Elsewhere numbered cards.
+ */
 export function StepsList({ steps, dark = false, accent }: { steps: WorkoutSteps; dark?: boolean; accent?: { color: string; ink: string } }) {
   if (!steps.summary && !steps.steps.length) return null;
-  const big = dark;
+  if (dark) {
+    const main = steps.steps.findIndex((st) => st.segments.some((g) => g.pace));
+    return (
+      <View style={{ borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.1)' }}>
+        {steps.summary ? <Text style={{ fontFamily: fonts.medium, fontSize: 14, color: colors.blkmut, paddingTop: 10 }}>{steps.summary}</Text> : null}
+        {steps.steps.map((st, i) => {
+          const on = i === main;
+          return (
+            <View key={i} style={{ flexDirection: 'row', gap: 12, paddingVertical: 10 }}>
+              <View style={{ alignItems: 'center', width: 26 }}>
+                <View style={{ width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? colors.ac : 'rgba(255,255,255,0.12)' }}>
+                  <Text style={{ fontFamily: fonts.semi, fontSize: 12, color: on ? colors.acInk : colors.onblk }}>{i + 1}</Text>
+                </View>
+                {i < steps.steps.length - 1 ? <View style={{ flex: 1, width: 1.5, marginTop: 4, marginBottom: -14, backgroundColor: 'rgba(255,255,255,0.12)' }} /> : null}
+              </View>
+              <View style={{ flex: 1, gap: 2, paddingTop: 3 }}>
+                <Text style={{ fontFamily: fonts.semi, fontSize: 15, lineHeight: 21, color: colors.onblk }}>
+                  {st.segments.map((g, j) =>
+                    g.pace ? (
+                      <Text key={j} style={{ fontFamily: fonts.numBold, color: colors.ac }}>{g.text} </Text>
+                    ) : (
+                      <Text key={j}>{g.text} </Text>
+                    ),
+                  )}
+                </Text>
+                {st.note ? <Text style={{ fontFamily: fonts.body, fontSize: 13, lineHeight: 19, color: colors.blkmut }}>{st.note}</Text> : null}
+              </View>
+            </View>
+          );
+        })}
+      </View>
+    );
+  }
   return (
     <View style={{ gap: 8 }}>
-      {steps.summary ? <Text style={{ fontFamily: fonts.display, fontSize: big ? 17 : 15, color: dark ? colors.blkmut : colors.mut }}>{steps.summary}</Text> : null}
+      {steps.summary ? <Text style={{ fontFamily: fonts.display, fontSize: 15, color: colors.mut }}>{steps.summary}</Text> : null}
       {steps.steps.map((st, i) => (
-        <View key={i} style={{ flexDirection: 'row', gap: 14, alignItems: 'flex-start', padding: big ? 16 : 12, borderRadius: big ? 20 : 14, backgroundColor: dark ? 'rgba(255,255,255,0.07)' : colors.bg }}>
-          <View style={{ width: big ? 46 : 32, height: big ? 46 : 32, borderRadius: big ? 14 : 10, alignItems: 'center', justifyContent: 'center', backgroundColor: accent?.color ?? colors.ink }}>
-            <Text style={{ fontFamily: fonts.display, fontSize: big ? 22 : 15, color: accent?.ink ?? colors.bg }}>{i + 1}</Text>
+        <View key={i} style={{ flexDirection: 'row', gap: 14, alignItems: 'flex-start', padding: 12, borderRadius: 14, backgroundColor: colors.bg }}>
+          <View style={{ width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: accent?.color ?? colors.ink }}>
+            <Text style={{ fontFamily: fonts.display, fontSize: 15, color: accent?.ink ?? colors.bg }}>{i + 1}</Text>
           </View>
-          <View style={{ flex: 1, gap: 4, paddingTop: big ? 8 : 5 }}>
-            <Text style={{ fontFamily: big ? fonts.display : fonts.medium, fontSize: big ? 21 : 15, lineHeight: big ? 27 : 21, letterSpacing: big ? -0.4 : 0, color: dark ? colors.onblk : colors.ink }}>
+          <View style={{ flex: 1, gap: 4, paddingTop: 5 }}>
+            <Text style={{ fontFamily: fonts.medium, fontSize: 15, lineHeight: 21, color: colors.ink }}>
               {st.segments.map((g, j) =>
                 g.pace ? (
                   <Text key={j} style={{ fontFamily: fonts.bold, color: colors.acInk, backgroundColor: colors.ac }}> {g.text} </Text>
@@ -32,12 +96,38 @@ export function StepsList({ steps, dark = false, accent }: { steps: WorkoutSteps
                 ),
               )}
             </Text>
-            {st.note ? <Text style={{ fontFamily: fonts.body, fontSize: big ? 15 : 13.5, lineHeight: 21, color: dark ? colors.blkmut : colors.mut }}>{st.note}</Text> : null}
+            {st.note ? <Text style={{ fontFamily: fonts.body, fontSize: 13.5, lineHeight: 21, color: colors.mut }}>{st.note}</Text> : null}
           </View>
         </View>
       ))}
     </View>
   );
+}
+
+/**
+ * "Hoàn thành" (lime, with a check) and "Bỏ lỡ": tap again to undo. Marked: green or red. Same for every kind of
+ * workout (coach's, pasted, own).
+ */
+export function MarkButtons({ status, onMark, busy = false, dark = false }: { status: WorkoutStatus; onMark: (s: WorkoutStatus) => void; busy?: boolean; dark?: boolean }) {
+  const one = (st: 'DONE' | 'SKIPPED') => {
+    const on = status === st;
+    const bg = on ? (st === 'DONE' ? colors.ok : colors.bad) : st === 'DONE' ? (dark ? colors.ac : colors.sf2) : dark ? 'rgba(255,255,255,0.1)' : colors.sf2;
+    const fg = on ? '#ffffff' : st === 'DONE' ? colors.ink : dark ? colors.onblk : colors.ink;
+    return (
+      <Pressable
+        key={st}
+        onPress={() => onMark(on ? 'PLANNED' : st)}
+        disabled={busy}
+        accessibilityRole="button"
+        accessibilityState={{ selected: on, disabled: busy }}
+        style={({ pressed }) => ({ flex: st === 'DONE' ? 1.5 : 1, height: 50, borderRadius: 17, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center', backgroundColor: bg, opacity: busy ? 0.6 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] })}
+      >
+        {st === 'DONE' ? <Icon name="check" size={18} color={fg} strokeWidth={2.6} /> : null}
+        <Text style={{ fontFamily: fonts.semi, fontSize: 15.5, color: fg }}>{st === 'DONE' ? (on ? 'Đã hoàn thành' : 'Hoàn thành') : on ? 'Đã bỏ lỡ' : 'Bỏ lỡ'}</Text>
+      </Pressable>
+    );
+  };
+  return <View style={{ flexDirection: 'row', gap: 8 }}>{one('DONE')}{one('SKIPPED')}</View>;
 }
 
 /** Done / skipped and a line to the coach, for one assigned workout. */
@@ -48,32 +138,14 @@ export function PersonalStatus({ day, onChange, dark = false, onFail }: { day: P
     setBusy(true);
     try {
       onChange((await updatePlanDay(day.id, { status })).day);
+      if (status === 'DONE' && day.status !== 'DONE') celebrate({ title: day.title, planned: day.plannedKm !== undefined ? kmText(day.plannedKm) : undefined });
     } catch (e) {
       await onFail(e, 'Không lưu được.');
     } finally {
       setBusy(false);
     }
   };
-  const mark = (status: WorkoutStatus, label: string, onColor: string, offBg: string, offInk: string) => {
-    const on = day.status === status;
-    return (
-      <Pressable
-        onPress={() => void save(on ? 'PLANNED' : status)}
-        disabled={busy}
-        accessibilityRole="button"
-        accessibilityState={{ selected: on, disabled: busy }}
-        style={({ pressed }) => ({ flex: 1, height: 54, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? onColor : offBg, opacity: busy ? 0.6 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] })}
-      >
-        <Text style={{ fontFamily: fonts.semi, fontSize: 15.5, color: on ? '#fff' : offInk }}>{label}</Text>
-      </Pressable>
-    );
-  };
-  return (
-    <View style={{ flexDirection: 'row', gap: 8 }}>
-      {mark('DONE', '✓ Hoàn thành', colors.ok, dark ? colors.ac : colors.sf2, colors.ink)}
-      {mark('SKIPPED', 'Bỏ lỡ', colors.bad, dark ? 'rgba(255,255,255,0.1)' : colors.sf2, dark ? colors.onblk : colors.ink)}
-    </View>
-  );
+  return <MarkButtons status={day.status} busy={busy} dark={dark} onMark={(st) => void save(st)} />;
 }
 
 export function AssignedActions({ workout, onChange, dark = false, onFail }: { workout: AssignedWorkout; onChange: (w: AssignedWorkout) => void; dark?: boolean; onFail: (e: unknown, fallback: string) => Promise<void> }) {
@@ -89,6 +161,7 @@ export function AssignedActions({ workout, onChange, dark = false, onFail }: { w
       const r = await updateMyAssignment(workout.id, patch);
       const { feedback: _old, ...rest } = workout;
       onChange({ ...rest, status: r.status, ...(r.feedback !== undefined ? { feedback: r.feedback } : {}) });
+      if (patch.status === 'DONE' && workout.status !== 'DONE') celebrate({ title: workout.title, planned: workout.plannedKm !== undefined ? kmText(workout.plannedKm) : undefined });
       if ('feedback' in patch) setSaved(true);
     } catch (e) {
       await onFail(e, 'Không lưu được.');
@@ -97,24 +170,9 @@ export function AssignedActions({ workout, onChange, dark = false, onFail }: { w
     }
   };
 
-  const mark = (status: WorkoutStatus, label: string, on: boolean, onColor: string, offBg: string, offInk: string) => (
-    <Pressable
-      onPress={() => void save({ status: on ? 'PLANNED' : status })}
-      disabled={busy}
-      accessibilityRole="button"
-      accessibilityState={{ selected: on, disabled: busy }}
-      style={({ pressed }) => ({ flex: 1, height: 54, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? onColor : offBg, opacity: busy ? 0.6 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] })}
-    >
-      <Text style={{ fontFamily: fonts.semi, fontSize: 15.5, color: on ? '#fff' : offInk }}>{label}</Text>
-    </Pressable>
-  );
-
   return (
     <View style={{ gap: 12 }}>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        {mark('DONE', '✓ Hoàn thành', workout.status === 'DONE', colors.ok, dark ? colors.ac : colors.sf2, colors.ink)}
-        {mark('SKIPPED', 'Bỏ lỡ', workout.status === 'SKIPPED', colors.bad, dark ? 'rgba(255,255,255,0.1)' : colors.sf2, dark ? colors.onblk : colors.ink)}
-      </View>
+      <MarkButtons status={workout.status} busy={busy} dark={dark} onMark={(st) => void save({ status: st })} />
       <Text style={{ fontFamily: fonts.medium, fontSize: 13, color: dark ? colors.blkmut : colors.mut }}>Phản hồi cho HLV {workout.group.coachName}</Text>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <TextInput

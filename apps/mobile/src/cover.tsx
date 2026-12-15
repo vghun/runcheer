@@ -1,6 +1,6 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { useState, type ReactNode } from 'react';
-import { Image, View } from 'react-native';
+import { Image, View, type StyleProp, type ViewStyle } from 'react-native';
 import { base64ToBytes } from './base64';
 import { PhotoCredit, PhotoShade, PHOTOS } from './photos';
 
@@ -23,15 +23,22 @@ export async function shrinkCover(uri: string, width: number, height: number): P
 
 /**
  * Full-bleed cover at the top of a screen: the Runner's own photo (private, loaded with the sign-in header) or the
- * default one with its credit. The bottom darkens so white text reads on any photo.
+ * default one with its credit. The bottom darkens so white text reads on any photo, or, with `fadeToPage`, melts into
+ * the paper page so ink text sits on it (home screen, redesign 15/12/2026).
  */
 export function CoverPhoto({
   source,
   height,
   rounded = 0,
   pending = false,
+  fadeToPage = false,
+  creditStyle,
   children,
 }: {
+  /** Fade the bottom into the page colour instead of darkening it. */
+  fadeToPage?: boolean;
+  /** Where the photo credit sits (default: bottom right). */
+  creditStyle?: StyleProp<ViewStyle>;
   /** Still asking whether there is an own cover: show neither photo yet (no flash of the default one). */
   pending?: boolean;
   /** The own cover; undefined: the default photo. */
@@ -52,9 +59,13 @@ export function CoverPhoto({
         accessibilityIgnoresInvertColors
         onError={() => setFailed(true)}
       />}
-      <PhotoShade height={height} top={0.4} fadeFrom={0.4} to="#000" maxFade={0.72} />
+      {fadeToPage ? (
+        <PhotoShade height={height} top={0.3} fadeFrom={0.38} bands={48} ease={0.6} />
+      ) : (
+        <PhotoShade height={height} top={0.4} fadeFrom={0.4} to="#000" maxFade={0.72} />
+      )}
       {children}
-      {!own && !pending ? <PhotoCredit photo={DEFAULT_COVER} style={{ right: 12, bottom: 10 }} /> : null}
+      {!own && !pending ? <PhotoCredit photo={DEFAULT_COVER} style={creditStyle ?? { right: 12, bottom: 10 }} /> : null}
     </View>
   );
 }

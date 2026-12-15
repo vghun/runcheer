@@ -24,7 +24,8 @@ import { analyzeRun } from '../run-view';
 import { clearAuth } from '../storage';
 import { colors, fonts, s } from '../theme';
 import { BackButton, Button, Card, Chevron, Field, SectionTitle } from '../ui';
-import { RunCard, RunResult, type Row } from './history-screen';
+import { RunCard } from '../run-card';
+import { RunResult, type Row } from './history-screen';
 
 type Img = { uri: string; headers: Record<string, string> };
 
@@ -245,19 +246,18 @@ export function PeopleScreen({ onBack, onOpenPerson, onSignedOut }: { onBack: ()
       <Tabs tab={tab} onTab={setTab} {...(friends ? { friends: friends.length } : {})} />
 
       {tab === 'feed' ? (
-        <View style={{ gap: 18 }}>
+        <View style={{ gap: 12 }}>
           {!feed && !error ? <ActivityIndicator color={colors.ink} /> : null}
           {feed && feed.length === 0 ? (
             <Empty>{friends && friends.length === 0 ? 'Chưa có bạn nào. Bấm “Mời bạn” để gửi link kết bạn cho bạn chạy.' : 'Bạn bè chưa có buổi chạy nào kết thúc.'}</Empty>
           ) : null}
           {feed?.map((row) => (
-            <View key={row.result.session.id} style={{ gap: 8 }}>
-              <Pressable onPress={() => onOpenPerson(row.person.id)} accessibilityRole="button" accessibilityLabel={`Xem hồ sơ ${row.person.displayName}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'flex-start' }}>
-                <PersonAvatar person={row.person} size={32} />
-                <Text style={{ fontFamily: fonts.semi, fontSize: 15, color: colors.ink }}>{row.person.displayName}</Text>
-              </Pressable>
-              <RunCard row={row} onPress={() => setOpen(row)} />
-            </View>
+            <RunCard
+              key={row.result.session.id}
+              row={row}
+              who={{ name: row.person.displayName, avatar: <PersonAvatar person={row.person} size={36} />, onPress: () => onOpenPerson(row.person.id) }}
+              onPress={() => setOpen(row)}
+            />
           ))}
           {next !== undefined ? <Button title="Xem thêm" tone="soft" onPress={() => void loadFeed(next)} busy={busy} height={48} /> : null}
         </View>
@@ -422,7 +422,7 @@ export function PersonScreen({ personId, onBack, onSignedOut }: { personId: stri
           {person ? <SectionTitle {...(rows ? { count: rows.length } : {})} style={{ marginBottom: 0 }}>Lịch sử</SectionTitle> : null}
           {!rows && !error ? <ActivityIndicator color={colors.ink} /> : null}
           {rows && rows.length === 0 ? <Empty>Người này chưa có buổi chạy nào kết thúc.</Empty> : null}
-          {rows?.map((row) => <RunCard key={row.result.session.id} row={row} onPress={() => setOpen(row)} />)}
+          {person ? rows?.map((row) => <RunCard key={row.result.session.id} row={row} who={{ name: person.displayName, avatar: <PersonAvatar person={person} size={36} /> }} onPress={() => setOpen(row)} />) : null}
           {rows && rows.length > 0 ? (
             <Text style={{ fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.mut }}>
               ESTIMATED: cự ly đo dọc tuyến GPX từ vị trí GPS đã khớp tuyến. FILE: số đọc từ file đồng hồ người này đã thêm. Nhịp tim và nhịp chân chỉ chủ tài khoản xem được.

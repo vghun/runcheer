@@ -15,9 +15,15 @@ export const AWARD_ACCENTS = [
   { color: '#1F3A7A', label: 'Xanh navy' },
   { color: '#7A1F2B', label: 'Đỏ rượu' },
   { color: '#111418', label: 'Đen' },
+  { color: '#C9487A', label: 'Hồng' },
 ] as const;
-/** Same as the drawing: the certificate shows this many cards. */
-export const AWARD_MAX_SIGNATURES = 12;
+/** Same as the drawing: the certificate shows this many cards (3 × 2, proposed). */
+export const AWARD_MAX_SIGNATURES = 6;
+/**
+ * The sheet the saved places belong to. Places saved on the old 16:9 sheet (before 15/12/2026) do not fit the
+ * upright 4:5 one, so they are dropped and the signatures start at the default places again.
+ */
+export const AWARD_LAYOUT = '4:5';
 
 /** Top-left corner and width of a card, as shares of the certificate's width and height. */
 export interface Spot {
@@ -33,9 +39,11 @@ export interface SavedAwardStyle {
   photo?: string;
   /** By signature (see `signatureKey`): a signature drawn again is new and starts at the default place. */
   spots: Record<string, Spot>;
+  /** Which sheet `spots` were placed on. */
+  layout: typeof AWARD_LAYOUT;
 }
 
-export const DEFAULT_AWARD_STYLE: SavedAwardStyle = { paper: AWARD_PAPERS[0].color, accent: AWARD_ACCENTS[0].color, spots: {} };
+export const DEFAULT_AWARD_STYLE: SavedAwardStyle = { paper: AWARD_PAPERS[0].color, accent: AWARD_ACCENTS[0].color, spots: {}, layout: AWARD_LAYOUT };
 
 const isSpot = (v: unknown): v is Spot =>
   !!v && typeof v === 'object' && ['x', 'y', 'w'].every((k) => typeof (v as Record<string, unknown>)[k] === 'number' && Number.isFinite((v as Record<string, number>)[k]));
@@ -52,12 +60,13 @@ export function parseAwardStyle(raw: string | null | undefined): SavedAwardStyle
     /* defaults */
   }
   const spots: Record<string, Spot> = {};
-  if (o.spots && typeof o.spots === 'object') for (const [k, v] of Object.entries(o.spots)) if (isSpot(v)) spots[k] = { x: v.x, y: v.y, w: v.w };
+  if (o.layout === AWARD_LAYOUT && o.spots && typeof o.spots === 'object') for (const [k, v] of Object.entries(o.spots)) if (isSpot(v)) spots[k] = { x: v.x, y: v.y, w: v.w };
   return {
     paper: oneOf(AWARD_PAPERS, o.paper, DEFAULT_AWARD_STYLE.paper),
     accent: oneOf(AWARD_ACCENTS, o.accent, DEFAULT_AWARD_STYLE.accent),
     ...(typeof o.photo === 'string' && /^[A-Za-z0-9._-]+$/.test(o.photo) ? { photo: o.photo } : {}),
     spots,
+    layout: AWARD_LAYOUT,
   };
 }
 

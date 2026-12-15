@@ -1,13 +1,15 @@
 import {
-  addDays,
   describeWorkout,
+  workoutTypeInfo,
+  addDays,
   localDate,
   ownWorkoutSteps,
   shortDayLabel,
+  weekDays,
+  weekdayShort,
   todayFocus,
   isPlanItem,
   workoutSteps,
-  workoutTypeInfo,
   WORKOUT_STATUS_LABEL,
   type AssignedWorkout,
   type FocusItem,
@@ -18,23 +20,31 @@ import {
 } from '@runcheer/geo-core';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { celebrate } from '../celebrate';
+import { ReminderSetting } from '../reminder-setting';
+import { syncWorkoutReminders } from '../workout-reminders';
 import { ApiError, listWorkouts, updateWorkout } from '../api';
-import { AssignedActions, kmText, PersonalStatus, StepsList, toneOf } from '../plan-ui';
+import { AssignedActions, focusColors, focusKm, focusTitle, MarkButtons, PersonalStatus, StepsList, TrainingTabs, type TrainingTab } from '../plan-ui';
 import { clearAuth } from '../storage';
 import { colors, fonts, s } from '../theme';
-import { BackButton, Button } from '../ui';
+import { BackButton, BlackBlock, Chip, Icon } from '../ui';
 
-const WEEKDAY_LONG = ['THỨ HAI', 'THỨ BA', 'THỨ TƯ', 'THỨ NĂM', 'THỨ SÁU', 'THỨ BẢY', 'CHỦ NHẬT'];
 const LOOK_AHEAD_DAYS = 30;
 
-const colorsOf = (item: FocusItem) => (isPlanItem(item) ? toneOf(item.workout.title) : workoutTypeInfo(item.workout.type));
-const titleOf = (item: FocusItem) => (isPlanItem(item) ? item.workout.title : workoutTypeInfo(item.workout.type).label);
-const kmOf = (item: FocusItem) =>
-  isPlanItem(item) ? (item.workout.plannedKm !== undefined ? kmText(item.workout.plannedKm) : undefined) : describeWorkout(item.workout) || undefined;
+const colorsOf = focusColors;
+const titleOf = focusTitle;
+const kmOf = focusKm;
 
-/** "Bài tập hôm nay": today's workout step by step; the calendar is one tap away. */
-export function TrainingTodayScreen({ onBack, onCalendar, onCoach, onSignedOut }: { onBack: () => void; onCalendar: () => void; onCoach: () => void; onSignedOut: () => void }) {
+/** "HLV Minh · Nhóm Sáng", "Giáo án bạn tự dán", "Bài bạn tự thêm". */
+const whoOf = (item: FocusItem) => (item.kind === 'ASSIGNED' ? `HLV ${item.workout.group.coachName} · ${item.workout.group.name}` : item.kind === 'PERSONAL' ? 'Giáo án bạn tự dán' : 'Bài bạn tự thêm');
+
+/**
+ * "Hôm nay", first tab of Tập luyện: this week as a strip (a dot in the colour of each day's workout), today's workout
+ * on black with its steps as a timeline, "Hoàn thành" / "Bỏ lỡ", and the next one.
+ */
+export function TrainingTodayScreen({ onBack, onTab, onSignedOut }: { onBack: () => void; onTab: (tab: TrainingTab) => void; onSignedOut: () => void }) {
   const [today] = useState<IsoDate>(() => localDate(Date.now()));
+  const week = weekDays(today);
   const [own, setOwn] = useState<Workout[]>();
   const [assigned, setAssigned] = useState<AssignedWorkout[]>([]);
   const [personal, setPersonal] = useState<PersonalPlanDay[]>([]);
@@ -55,11 +65,13 @@ export function TrainingTodayScreen({ onBack, onCalendar, onCoach, onSignedOut }
 
   const load = useCallback(async () => {
     try {
-      const r = await listWorkouts(today, addDays(today, LOOK_AHEAD_DAYS));
+      // From this Monday (the week strip) to a month ahead (the next workout).
+      const r = await listWorkouts(weekDays(today)[0]!, addDays(today, LOOK_AHEAD_DAYS));
       setOwn(r.workouts);
       setAssigned(r.assigned ?? []);
       setPersonal(r.personal ?? []);
       setError(undefined);
+      void syncWorkoutReminders();
     } catch (e) {
       await fail(e, 'Không tải được lịch tập.');
     }
@@ -67,12 +79,14 @@ export function TrainingTodayScreen({ onBack, onCalendar, onCoach, onSignedOut }
   useEffect(() => void load(), [load]);
 
   const focus = own ? todayFocus(own, assigned, today, personal) : undefined;
-  const weekday = WEEKDAY_LONG[(new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7];
+  /** The first workout of each day of this week (same order as today's: coach, pasted, own). */
+  const firstOf = (day: IsoDate) => (own ? todayFocus(own, assigned, day, personal).today[0] : undefined);
 
   const setOwnStatus = async (w: Workout, status: WorkoutStatus) => {
     try {
       const r = await updateWorkout(w.id, { status });
       setOwn((list) => list?.map((x) => (x.id === w.id ? r.workout : x)));
+      if (status === 'DONE' && w.status !== 'DONE') celebrate({ title: workoutTypeInfo(w.type).label, planned: describeWorkout(w) || undefined });
     } catch (e) {
       await fail(e, 'Không lưu được.');
     }
@@ -85,95 +99,81 @@ export function TrainingTodayScreen({ onBack, onCalendar, onCoach, onSignedOut }
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load().finally(() => setRefreshing(false)); }} />}
       >
         <BackButton onPress={onBack} />
-        <Text style={{ fontFamily: fonts.semi, fontSize: 12, letterSpacing: 1.5, color: colors.mut }}>
-          {weekday}, {Number(today.slice(8))}/{Number(today.slice(5, 7))}
-        </Text>
+        <TrainingTabs active="today" onTab={onTab} />
+
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 2 }} accessibilityLabel="Tuần này">
+          {week.map((day) => {
+            const first = firstOf(day);
+            const on = day === today;
+            return (
+              <Pressable key={day} onPress={() => onTab('plan')} accessibilityRole="button" accessibilityLabel={`${weekdayShort(day)} ${Number(day.slice(8))}${first ? `: ${titleOf(first)}` : ''}`} style={{ width: 41, alignItems: 'center', gap: 6 }}>
+                <Text style={{ fontFamily: fonts.semi, fontSize: 11, letterSpacing: 0.6, color: on ? colors.ink : colors.mut }}>{weekdayShort(day)}</Text>
+                <View style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? colors.ink : colors.sf, borderWidth: 1, borderColor: on ? colors.ink : colors.line }}>
+                  <Text style={{ fontFamily: fonts.num, fontSize: 15, color: on ? colors.bg : day < today ? colors.mut : colors.ink }}>{Number(day.slice(8))}</Text>
+                </View>
+                <View style={{ width: 6, height: 6, borderRadius: 2, backgroundColor: first ? colorsOf(first).color : 'transparent' }} />
+              </Pressable>
+            );
+          })}
+        </View>
+
         {error ? <Text style={s.err}>{error}</Text> : null}
         {!focus && !error ? <ActivityIndicator color={colors.ink} /> : null}
 
         {focus && focus.today.length === 0 ? (
-          <View style={{ gap: 10, padding: 22, borderRadius: 28, backgroundColor: colors.sf, borderWidth: 1, borderColor: colors.line }}>
-            <Text style={{ fontFamily: fonts.display, fontSize: 36, lineHeight: 42, letterSpacing: -0.7, color: colors.ink }}>Hôm nay không có bài tập</Text>
-            <Text style={s.p}>Bạn có thể tự thêm bài hoặc dán cả giáo án trong lịch, hoặc nhập mã mời của HLV để nhận giáo án.</Text>
+          <View style={{ gap: 8, padding: 20, borderRadius: 26, borderWidth: 1.5, borderStyle: 'dashed', borderColor: 'rgba(18,19,20,0.28)' }}>
+            <Text style={{ fontFamily: fonts.display, fontSize: 26, lineHeight: 32, letterSpacing: -0.4, color: colors.ink }}>Hôm nay không có bài</Text>
+            <Text style={[s.p, { fontSize: 14, lineHeight: 21 }]}>Thêm bài hoặc dán giáo án ở tab Lịch; nhận giáo án của HLV bằng mã mời ở tab Nhóm.</Text>
           </View>
         ) : null}
 
-        {focus?.today.map((item, i) => {
+        {focus?.today.map((item) => {
           const c = colorsOf(item);
+          const km = kmOf(item);
           const shown = item.workout.status === 'PLANNED' && item.workout.date < today ? 'MISSED' : item.workout.status;
           return (
-            <View key={item.workout.id} style={{ gap: 18, padding: 20, borderRadius: 30, backgroundColor: colors.blk }}>
-              <View style={{ gap: 2 }}>
-                <Text style={{ fontFamily: fonts.medium, fontSize: 17, color: colors.blkmut }}>{i === 0 ? 'Bài tập hôm nay của bạn là' : 'Thêm một bài hôm nay'}</Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <Text style={{ flexShrink: 1, fontFamily: fonts.display, fontSize: 52, lineHeight: 60, letterSpacing: -1.2, color: colors.onblk }}>{titleOf(item)}</Text>
-                  <View style={{ width: 16, height: 16, borderRadius: 5, backgroundColor: c.color, marginTop: 8 }} />
-                </View>
+            <BlackBlock key={item.workout.id} style={{ paddingTop: 18, paddingHorizontal: 18, paddingBottom: 16, gap: 4 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <Text style={{ flex: 1, fontFamily: fonts.medium, fontSize: 12.5, color: colors.blkmut }} numberOfLines={1}>{whoOf(item)}</Text>
+                {item.workout.status !== 'PLANNED' ? <Chip text={WORKOUT_STATUS_LABEL[shown]} tone={item.workout.status === 'DONE' ? 'ac' : 'onBlack'} /> : km && isPlanItem(item) ? <Chip text={km} tone="ac" /> : null}
               </View>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {isPlanItem(item) && item.workout.plannedKm !== undefined && item.workout.plannedKm > 0 ? (
-                  <Chip text={`${kmText(item.workout.plannedKm)} dự kiến`} bg={colors.ac} ink={colors.acInk} />
-                ) : null}
-                <Chip text={item.kind === 'ASSIGNED' ? `HLV ${item.workout.group.coachName} · ${item.workout.group.name}` : item.kind === 'PERSONAL' ? 'Giáo án bạn tự dán' : 'Bài bạn tự thêm'} bg="rgba(255,255,255,0.09)" ink={colors.onblk} />
-                {item.workout.status !== 'PLANNED' ? (
-                  <Chip text={WORKOUT_STATUS_LABEL[shown]} bg={item.workout.status === 'DONE' ? colors.ok : colors.bad} ink="#fff" />
-                ) : null}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 2 }}>
+                <Text style={{ flexShrink: 1, fontFamily: fonts.num, fontSize: 44, lineHeight: 50, letterSpacing: -1, color: colors.onblk }}>{titleOf(item)}</Text>
+                <View style={{ width: 14, height: 14, borderRadius: 5, backgroundColor: c.color, marginTop: 6 }} />
               </View>
-              <StepsList steps={isPlanItem(item) ? workoutSteps(item.workout.detail) : ownWorkoutSteps(item.workout)} dark accent={c} />
+              {!isPlanItem(item) && km ? <Text style={{ fontFamily: fonts.medium, fontSize: 15, color: colors.blkmut, marginBottom: 2 }}>{km}</Text> : null}
+              <StepsList steps={isPlanItem(item) ? workoutSteps(item.workout.detail) : ownWorkoutSteps(item.workout)} dark />
               {item.kind === 'OWN' && item.workout.notes ? (
-                <Text style={{ fontFamily: fonts.body, fontSize: 15, lineHeight: 22, color: colors.onblk }}>{item.workout.notes}</Text>
+                <Text style={{ fontFamily: fonts.body, fontSize: 14, lineHeight: 21, color: colors.onblk, marginBottom: 4 }}>{item.workout.notes}</Text>
               ) : null}
-              {item.kind === 'ASSIGNED' ? (
-                <AssignedActions workout={item.workout} dark onFail={fail} onChange={(w) => setAssigned((list) => list.map((x) => (x.id === w.id ? w : x)))} />
-              ) : item.kind === 'PERSONAL' ? (
-                <PersonalStatus day={item.workout} dark onFail={fail} onChange={(d) => setPersonal((list) => list.map((x) => (x.id === d.id ? d : x)))} />
-              ) : (
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  {(['DONE', 'SKIPPED'] as const).map((st) => {
-                    const on = item.workout.status === st;
-                    return (
-                      <Pressable
-                        key={st}
-                        onPress={() => void setOwnStatus(item.workout, on ? 'PLANNED' : st)}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: on }}
-                        style={{ flex: 1, height: 54, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? (st === 'DONE' ? colors.ok : colors.bad) : st === 'DONE' ? colors.ac : 'rgba(255,255,255,0.1)' }}
-                      >
-                        <Text style={{ fontFamily: fonts.semi, fontSize: 15.5, color: on ? '#fff' : st === 'DONE' ? colors.acInk : colors.onblk }}>{st === 'DONE' ? '✓ Hoàn thành' : 'Bỏ lỡ'}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              )}
-            </View>
+              <View style={{ marginTop: 6 }}>
+                {item.kind === 'ASSIGNED' ? (
+                  <AssignedActions workout={item.workout} dark onFail={fail} onChange={(w) => setAssigned((list) => list.map((x) => (x.id === w.id ? w : x)))} />
+                ) : item.kind === 'PERSONAL' ? (
+                  <PersonalStatus day={item.workout} dark onFail={fail} onChange={(d) => setPersonal((list) => list.map((x) => (x.id === d.id ? d : x)))} />
+                ) : (
+                  <MarkButtons status={item.workout.status} dark onMark={(st) => void setOwnStatus(item.workout, st)} />
+                )}
+              </View>
+            </BlackBlock>
           );
         })}
 
         {focus?.next ? (
-          <Pressable onPress={onCalendar} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 20, backgroundColor: colors.sf, borderWidth: 1, borderColor: colors.line, overflow: 'hidden' }}>
-            <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 6, backgroundColor: colorsOf(focus.next).color }} />
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={{ fontFamily: fonts.semi, fontSize: 12.5, color: colors.mut }}>Bài kế tiếp · {shortDayLabel(focus.next.workout.date)}</Text>
-              <Text style={{ fontFamily: fonts.display, fontSize: 19, color: colors.ink }}>
+          <Pressable onPress={() => onTab('plan')} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 22, backgroundColor: pressed ? colors.sf2 : colors.sf, borderWidth: 1, borderColor: colors.line })}>
+            <View style={{ width: 12, height: 12, borderRadius: 4, backgroundColor: colorsOf(focus.next).color }} />
+            <View style={{ flex: 1, gap: 1 }}>
+              <Text style={{ fontFamily: fonts.semi, fontSize: 12, color: colors.mut }}>Kế tiếp · {shortDayLabel(focus.next.workout.date)}</Text>
+              <Text style={{ fontFamily: fonts.semi, fontSize: 16, color: colors.ink }} numberOfLines={1}>
                 {titleOf(focus.next)}
                 {kmOf(focus.next) ? ` · ${kmOf(focus.next)}` : ''}
               </Text>
             </View>
-            <Text style={{ fontFamily: fonts.semi, fontSize: 13, color: colors.mut }}>Lịch →</Text>
+            <Icon name="chevron-right" />
           </Pressable>
         ) : null}
-
-        <Button title="Xem cả lịch" tone="ink" onPress={onCalendar} />
-        <Button title="Nhóm HLV" tone="soft" onPress={onCoach} />
+        <ReminderSetting />
       </ScrollView>
-    </View>
-  );
-}
-
-function Chip({ text, bg, ink }: { text: string; bg: string; ink: string }) {
-  return (
-    <View style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 99, backgroundColor: bg }}>
-      <Text style={{ fontFamily: fonts.semi, fontSize: 13.5, color: ink }}>{text}</Text>
     </View>
   );
 }

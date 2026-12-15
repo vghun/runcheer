@@ -23,12 +23,14 @@ import {
 } from '@runcheer/geo-core';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { celebrate } from '../celebrate';
+import { syncWorkoutReminders } from '../workout-reminders';
 import { addPlanDays, ApiError, createWorkout, deletePlanDay, deleteWorkout, listWorkouts, updatePlanDay, updateWorkout } from '../api';
-import { AssignedActions, kmText, MyGroups, PersonalStatus, StepsList, toneOf } from '../plan-ui';
+import { AssignedActions, kmText, MyGroups, PersonalStatus, StepsList, toneOf, TrainingTabs, type TrainingTab } from '../plan-ui';
 import { PlanPaste } from './coach-screen';
 import { clearAuth } from '../storage';
 import { colors, fonts, s } from '../theme';
-import { BackButton, Button, Chevron, Field, RoundButton, Sheet } from '../ui';
+import { BackButton, Button, Chevron, Chip, Field, Icon, RoundButton, Sheet } from '../ui';
 
 type View_ = 'week' | 'month';
 const MONTHS = ['Tháng 1', 'Tháng 2', 'Tháng 3', 'Tháng 4', 'Tháng 5', 'Tháng 6', 'Tháng 7', 'Tháng 8', 'Tháng 9', 'Tháng 10', 'Tháng 11', 'Tháng 12'];
@@ -40,7 +42,7 @@ const num = (text: string) => {
 };
 
 /** Training plan: a week or a month; add, edit, delete, mark done. Own data only (the server checks). */
-export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; onSignedOut: () => void }) {
+export function TrainingScreen({ onBack, onTab, onSignedOut }: { onBack: () => void; onTab: (tab: TrainingTab) => void; onSignedOut: () => void }) {
   const [view, setView] = useState<View_>('week');
   const [anchor, setAnchor] = useState<IsoDate>(todayVN);
   const [selected, setSelected] = useState<IsoDate>(todayVN);
@@ -51,6 +53,7 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
   const [personal, setPersonal] = useState<PersonalPlanDay[]>([]);
   const [openPersonal, setOpenPersonal] = useState<string>();
   const [pasting, setPasting] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [error, setError] = useState<string>();
   const [editing, setEditing] = useState<{ workout?: Workout; date: IsoDate }>();
   const now = todayVN();
@@ -78,6 +81,7 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
       setAssigned(r.assigned ?? []);
       setPersonal(r.personal ?? []);
       setError(undefined);
+      void syncWorkoutReminders();
     } catch (e) {
       await fail(e, 'Không tải được lịch tập.');
     }
@@ -117,6 +121,7 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
     try {
       const r = await updateWorkout(w.id, { status });
       setWorkouts((list) => list?.map((x) => (x.id === w.id ? r.workout : x)));
+      if (status === 'DONE' && w.status !== 'DONE') celebrate({ title: workoutTypeInfo(w.type).label, planned: describeWorkout(w) || undefined });
     } catch (e) {
       await fail(e, 'Không lưu được.');
     }
@@ -133,36 +138,48 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
     inPeriod.reduce((sum, w) => sum + (w.distanceMeters ?? (w.intervals ? w.intervals.reps * w.intervals.repMeters : 0)), 0) / 1000 +
     assignedInPeriod.reduce((sum, w) => sum + (w.plannedKm ?? 0), 0);
   const done = inPeriod.filter((w) => w.status === 'DONE').length + assignedInPeriod.filter((w) => w.status === 'DONE').length;
+  // The km of the workouts marked done (what was planned for them: runs are not matched to workouts).
+  const doneKm =
+    inPeriod.filter((w) => w.status === 'DONE').reduce((sum, w) => sum + (w.distanceMeters ?? (w.intervals ? w.intervals.reps * w.intervals.repMeters : 0)), 0) / 1000 +
+    assignedInPeriod.filter((w) => w.status === 'DONE').reduce((sum, w) => sum + (w.plannedKm ?? 0), 0);
+  const fmtKm = (v: number) => v.toLocaleString('vi-VN', { maximumFractionDigits: 1 });
+  /** Where "+" at the top adds: the day picked in the month, else today when it is in the week shown, else its Monday. */
+  const addDay = view === 'month' ? selected : week.includes(now) ? now : week[0]!;
   const count = inPeriod.length + assignedInPeriod.length;
 
-  const dayBlock = (day: IsoDate, compact: boolean) => {
+  /** One day as a row: its label on the left, its workouts as cards; a rest day is one faint dashed line with "+". */
+  const dayRow = (day: IsoDate) => {
     const list = byDay.get(day) ?? [];
     const fromCoach = assignedByDay.get(day) ?? [];
     const pasted = personalByDay.get(day) ?? [];
     const empty = list.length + fromCoach.length + pasted.length === 0;
+    const isToday = day === now;
     return (
-      <View key={day} style={{ padding: 12, gap: 8, borderRadius: 20, backgroundColor: colors.sf, borderWidth: day === now ? 2 : 1, borderColor: day === now ? colors.ink : colors.line }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Text style={{ fontFamily: fonts.semi, fontSize: 12, letterSpacing: 1, color: colors.mut }}>{weekdayShort(day)}</Text>
-          <Text style={{ fontFamily: fonts.display, fontSize: 20, letterSpacing: -0.3, color: day < now ? colors.mut : colors.ink }}>{shortDate(day)}</Text>
-          {day === now ? (
-            <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99, backgroundColor: colors.ac }}>
-              <Text style={{ fontFamily: fonts.semi, fontSize: 11, color: colors.acInk }}>Hôm nay</Text>
-            </View>
-          ) : null}
-          <View style={{ flex: 1 }} />
-          {compact && empty ? <AddButton onPress={() => setEditing({ date: day })} /> : null}
+      <View key={day} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+        <Pressable onPress={() => setEditing({ date: day })} accessibilityRole="button" accessibilityLabel={`Thêm buổi tập ngày ${shortDate(day)}`} style={{ width: 46, alignItems: 'center', paddingTop: empty ? 6 : 9 }}>
+          <Text style={{ fontFamily: fonts.semi, fontSize: 11, letterSpacing: 0.6, color: colors.mut }}>{weekdayShort(day)}</Text>
+          <Text style={{ fontFamily: fonts.numBold, fontSize: 18, color: day < now ? colors.mut : colors.ink }}>{Number(day.slice(8))}</Text>
+        </Pressable>
+        <View style={{ flex: 1, gap: 6 }}>
+          {empty ? (
+            <Pressable onPress={() => setEditing({ date: day })} accessibilityRole="button" accessibilityLabel={`Ngày ${shortDate(day)} nghỉ. Thêm buổi tập`} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, paddingHorizontal: 14, borderRadius: 20, borderWidth: isToday ? 2 : 1, borderStyle: isToday ? 'solid' : 'dashed', borderColor: isToday ? colors.ink : 'rgba(18,19,20,0.2)', backgroundColor: pressed ? colors.sf : 'transparent' })}>
+              <Text style={{ fontFamily: fonts.body, fontSize: 13.5, color: colors.mut }}>{isToday ? 'Hôm nay nghỉ' : 'Nghỉ'}</Text>
+              <Icon name="plus" size={18} color={colors.mut} />
+            </Pressable>
+          ) : (
+            <>
+              {fromCoach.map((w) => (
+                <PlanRow key={w.id} title={w.title} km={w.plannedKm !== undefined && w.plannedKm > 0 ? kmText(w.plannedKm) : undefined} color={toneOf(w.title).color} tag="HLV" status={displayStatus(w, now)} today={isToday} onPress={() => setOpenAssigned(w.id)} />
+              ))}
+              {pasted.map((d) => (
+                <PlanRow key={d.id} title={d.title} km={d.plannedKm !== undefined && d.plannedKm > 0 ? kmText(d.plannedKm) : undefined} color={toneOf(d.title).color} tag="Tự dán" status={displayStatus(d, now)} today={isToday} onPress={() => setOpenPersonal(d.id)} />
+              ))}
+              {list.map((w) => (
+                <PlanRow key={w.id} title={workoutTypeInfo(w.type).label} km={describeWorkout(w) || undefined} color={workoutTypeInfo(w.type).color} status={displayStatus(w, now)} today={isToday} onPress={() => setEditing({ workout: w, date: w.date })} />
+              ))}
+            </>
+          )}
         </View>
-        {fromCoach.map((w) => (
-          <AssignedCard key={w.id} workout={w} label={`HLV · ${w.group.name}`} today={now} onOpen={() => setOpenAssigned(w.id)} />
-        ))}
-        {pasted.map((d) => (
-          <AssignedCard key={d.id} workout={d} label="Tự dán" today={now} onOpen={() => setOpenPersonal(d.id)} />
-        ))}
-        {list.map((w) => (
-          <WorkoutCard key={w.id} workout={w} today={now} onOpen={() => setEditing({ workout: w, date: w.date })} onStatus={(st) => void setStatus(w, st)} />
-        ))}
-        {!compact || !empty ? <AddButton onPress={() => setEditing({ date: day })} wide /> : null}
       </View>
     );
   };
@@ -170,20 +187,18 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 60, paddingBottom: 48, gap: 14 }}>
-        <BackButton onPress={onBack} />
-        <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10 }}>
-          <View>
-            <Text style={{ fontFamily: fonts.semi, fontSize: 11, letterSpacing: 1.5, color: colors.mut }}>KẾ HOẠCH CỦA BẠN</Text>
-            <Text style={[s.h1, { marginBottom: 0 }]}>Lịch tập</Text>
-          </View>
-          <View style={{ flexDirection: 'row', padding: 4, borderRadius: 15, backgroundColor: colors.sf2 }}>
-            {(['week', 'month'] as const).map((v) => (
-              <Pressable key={v} onPress={() => setView(v)} accessibilityRole="tab" accessibilityState={{ selected: view === v }} style={{ paddingHorizontal: 14, paddingVertical: 9, borderRadius: 11, backgroundColor: view === v ? colors.sf : 'transparent' }}>
-                <Text style={{ fontFamily: fonts.semi, fontSize: 14, color: view === v ? colors.ink : colors.mut }}>{v === 'week' ? 'Tuần' : 'Tháng'}</Text>
-              </Pressable>
-            ))}
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <BackButton onPress={onBack} />
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <RoundButton label={`Thêm buổi tập ngày ${shortDate(addDay)}`} tone="sf" onPress={() => setEditing({ date: addDay })}>
+              <Icon name="plus" size={22} />
+            </RoundButton>
+            <RoundButton label="Thêm" tone="sf" onPress={() => setMenu(true)}>
+              <Icon name="ellipsis" />
+            </RoundButton>
           </View>
         </View>
+        <TrainingTabs active="plan" onTab={onTab} />
 
         {pasting ? (
           <View style={{ gap: 8 }}>
@@ -197,42 +212,42 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
             />
             <Button title="Đóng" tone="soft" height={46} onPress={() => setPasting(false)} />
           </View>
-        ) : (
-          <Button title="Dán giáo án" tone="ink" height={48} onPress={() => setPasting(true)} />
-        )}
-
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {WORKOUT_TYPES.map((t) => (
-            <View key={t.type} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 99, backgroundColor: colors.sf, borderWidth: 1, borderColor: colors.line }}>
-              <View style={{ width: 10, height: 10, borderRadius: 4, backgroundColor: t.color, borderWidth: 1, borderColor: 'rgba(18,19,20,0.2)' }} />
-              <Text style={{ fontFamily: fonts.semi, fontSize: 12.5, color: colors.ink }}>{t.label}</Text>
-            </View>
-          ))}
-        </View>
+        ) : null}
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <RoundButton label={view === 'week' ? 'Tuần trước' : 'Tháng trước'} tone="sf" size={42} onPress={() => move(-1)}>
             <Chevron dir="left" />
           </RoundButton>
-          <Text style={{ flex: 1, textAlign: 'center', fontFamily: fonts.display, fontSize: 18, letterSpacing: -0.2, color: colors.ink }}>{label}</Text>
+          <Pressable onPress={() => { setAnchor(now); setSelected(now); }} accessibilityRole="button" accessibilityHint="Về hôm nay" style={{ flex: 1 }}>
+            <Text style={{ textAlign: 'center', fontFamily: fonts.display, fontSize: 18, letterSpacing: -0.2, color: colors.ink }}>{label}</Text>
+          </Pressable>
           <RoundButton label={view === 'week' ? 'Tuần sau' : 'Tháng sau'} tone="sf" size={42} onPress={() => move(1)}>
             <Chevron />
           </RoundButton>
-          <Pressable onPress={() => { setAnchor(now); setSelected(now); }} style={{ paddingHorizontal: 10, paddingVertical: 10 }} accessibilityRole="button">
-            <Text style={{ fontFamily: fonts.semi, fontSize: 14, color: colors.mut }}>Hôm nay</Text>
-          </Pressable>
         </View>
         {workouts ? (
-          <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.mut }}>
-            <Text style={{ fontFamily: fonts.semi, color: colors.ink }}>{plannedKm.toLocaleString('vi-VN', { maximumFractionDigits: 1 })}</Text> km theo kế hoạch ·{' '}
-            <Text style={{ fontFamily: fonts.semi, color: colors.ink }}>{done}</Text>/{count} buổi hoàn thành
-          </Text>
+          <View
+            style={{ paddingVertical: 12, paddingHorizontal: 14, borderRadius: 22, backgroundColor: colors.sf, borderWidth: 1, borderColor: colors.line, gap: 8 }}
+            accessibilityLabel={`${fmtKm(doneKm)} trên ${fmtKm(plannedKm)} km theo kế hoạch đã hoàn thành, ${done} trên ${count} buổi`}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' }}>
+              <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.mut }}>
+                <Text style={{ fontFamily: fonts.numBold, fontSize: 16, color: colors.ink }}>{fmtKm(doneKm)}</Text> / {fmtKm(plannedKm)} km
+              </Text>
+              <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.mut }}>{done} / {count} buổi</Text>
+            </View>
+            <View style={{ height: 8, borderRadius: 4, backgroundColor: colors.sf2, overflow: 'hidden' }}>
+              {(plannedKm > 0 ? doneKm / plannedKm : count > 0 ? done / count : 0) > 0 ? (
+                <View style={{ width: `${Math.min(100, (plannedKm > 0 ? doneKm / plannedKm : done / count) * 100)}%`, height: '100%', borderRadius: 4, backgroundColor: colors.ac, borderRightWidth: 2, borderRightColor: colors.ink }} />
+              ) : null}
+            </View>
+          </View>
         ) : null}
         {error ? <Text style={s.err}>{error}</Text> : null}
         {!workouts && !error ? <ActivityIndicator color={colors.ink} /> : null}
 
         {view === 'week' ? (
-          <View style={{ gap: 8 }}>{week.map((d) => dayBlock(d, true))}</View>
+          <View style={{ gap: 7 }}>{week.map((d) => dayRow(d))}</View>
         ) : (
           <>
             <View style={{ flexDirection: 'row' }}>
@@ -271,7 +286,7 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
                 })}
               </View>
             ))}
-            {dayBlock(selected, false)}
+            <View style={{ marginTop: 4 }}>{dayRow(selected)}</View>
           </>
         )}
 
@@ -292,6 +307,24 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
         ) : null}
       </Sheet>
 
+      <Sheet open={menu} onClose={() => setMenu(false)}>
+        {[
+          { label: 'Dán giáo án', onPress: () => setPasting(true) },
+          { label: view === 'week' ? 'Xem theo tháng' : 'Xem theo tuần', onPress: () => setView(view === 'week' ? 'month' : 'week') },
+        ].map((m) => (
+          <Pressable
+            key={m.label}
+            onPress={() => {
+              setMenu(false);
+              m.onPress();
+            }}
+            style={({ pressed }) => ({ height: 52, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 16, backgroundColor: pressed ? colors.sf2 : colors.sf, borderWidth: 1, borderColor: colors.line })}
+          >
+            <Text style={{ fontFamily: fonts.medium, fontSize: 15, color: colors.ink }}>{m.label}</Text>
+          </Pressable>
+        ))}
+      </Sheet>
+
       <PersonalSheet key={openedPersonal?.id ?? 'none'} day={openedPersonal} today={now} onClose={() => setOpenPersonal(undefined)} onChange={updatePersonal} onDeleted={() => { setOpenPersonal(undefined); void load(); }} onFail={fail} />
 
       <WorkoutSheet
@@ -310,40 +343,34 @@ export function TrainingScreen({ onBack, onSignedOut }: { onBack: () => void; on
   );
 }
 
-function AddButton({ onPress, wide }: { onPress: () => void; wide?: boolean }) {
+/**
+ * One workout in the week: a square in its colour, its name and km, and where it stands: a green check when done,
+ * "Bỏ lỡ" when skipped or past, "Hôm nay" today. Coach's and pasted days carry a small tag.
+ */
+function PlanRow({ title, km, color, tag, status, today, onPress }: { title: string; km?: string | undefined; color: string; tag?: string; status: ReturnType<typeof displayStatus>; today: boolean; onPress: () => void }) {
+  const done = status === 'DONE';
+  const bad = status === 'MISSED' || status === 'SKIPPED';
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel="Thêm buổi tập"
-      style={({ pressed }) => ({ alignSelf: wide ? 'flex-start' : 'auto', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: pressed ? colors.ink : 'rgba(18,19,20,0.25)' })}
-    >
-      <Text style={{ fontFamily: fonts.semi, fontSize: 13.5, color: colors.mut }}>+ Thêm</Text>
-    </Pressable>
-  );
-}
-
-/** A day written as free text: from a coach (label "HLV · nhóm") or pasted by the Runner ("Tự dán"). */
-function AssignedCard({ workout, label, today, onOpen }: { workout: AssignedWorkout | PersonalPlanDay; label: string; today: IsoDate; onOpen: () => void }) {
-  const tone = toneOf(workout.title);
-  const shown = displayStatus(workout, today);
-  const bad = shown === 'MISSED' || shown === 'SKIPPED';
-  return (
-    <Pressable onPress={onOpen} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', borderRadius: 14, backgroundColor: colors.bg, overflow: 'hidden' }}>
-      <View style={{ width: 6, alignSelf: 'stretch', backgroundColor: tone.color }} />
-      <View style={{ flex: 1, paddingVertical: 10, paddingLeft: 12, gap: 3 }}>
-        <View style={{ alignSelf: 'flex-start', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 99, backgroundColor: colors.ink }}>
-          <Text style={{ fontFamily: fonts.semi, fontSize: 10.5, color: colors.bg }}>{label}</Text>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${title}${km ? `, ${km}` : ''}, ${WORKOUT_STATUS_LABEL[status]}`} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 20, backgroundColor: pressed ? colors.sf2 : colors.sf, borderWidth: today ? 2 : 1, borderColor: today ? colors.ink : colors.line })}>
+      <View style={{ width: 12, height: 12, borderRadius: 4, backgroundColor: color, opacity: bad ? 0.4 : 1 }} />
+      <Text style={{ flex: 1, fontFamily: fonts.semi, fontSize: 15, color: bad ? colors.mut : colors.ink }} numberOfLines={1}>
+        {title}
+        {km ? <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.mut }}> · {km}</Text> : null}
+      </Text>
+      {tag ? (
+        <View style={{ paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, borderWidth: 1, borderColor: colors.mut }}>
+          <Text style={{ fontFamily: fonts.semi, fontSize: 9.5, letterSpacing: 0.8, color: colors.mut }}>{tag.toUpperCase()}</Text>
         </View>
-        <Text style={{ fontFamily: fonts.display, fontSize: 15.5, color: colors.ink, textDecorationLine: workout.status === 'DONE' ? 'line-through' : 'none' }}>
-          {workout.title}
-          {workout.plannedKm !== undefined && workout.plannedKm > 0 ? ` · ${kmText(workout.plannedKm)}` : ''}
-        </Text>
-        {workout.detail ? <Text numberOfLines={2} style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.mut }}>{workout.detail}</Text> : null}
-      </View>
-      <View style={{ marginHorizontal: 10, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99, backgroundColor: workout.status === 'DONE' ? colors.ok : bad ? colors.badbg : colors.sf2 }}>
-        <Text style={{ fontFamily: fonts.semi, fontSize: 11, color: workout.status === 'DONE' ? '#fff' : bad ? '#8a1418' : colors.mut }}>{WORKOUT_STATUS_LABEL[shown]}</Text>
-      </View>
+      ) : null}
+      {done ? (
+        <Icon name="check" size={20} color={colors.ok} strokeWidth={2.6} />
+      ) : bad ? (
+        <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99, backgroundColor: colors.badbg }}>
+          <Text style={{ fontFamily: fonts.semi, fontSize: 11, color: '#8a1418' }}>{WORKOUT_STATUS_LABEL[status]}</Text>
+        </View>
+      ) : today ? (
+        <Chip text="Hôm nay" tone="ac" />
+      ) : null}
     </Pressable>
   );
 }
@@ -430,36 +457,6 @@ function PersonalSheet({ day, today, onClose, onChange, onDeleted, onFail }: {
   );
 }
 
-function WorkoutCard({ workout, today, onOpen, onStatus }: { workout: Workout; today: IsoDate; onOpen: () => void; onStatus: (st: WorkoutStatus) => void }) {
-  const info = workoutTypeInfo(workout.type);
-  const shown = displayStatus(workout, today);
-  const isDone = workout.status === 'DONE';
-  const bad = shown === 'MISSED' || shown === 'SKIPPED';
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', borderRadius: 14, backgroundColor: colors.bg, overflow: 'hidden' }}>
-      <View style={{ width: 6, alignSelf: 'stretch', backgroundColor: info.color }} />
-      <Pressable onPress={onOpen} accessibilityRole="button" style={{ flex: 1, paddingVertical: 10, paddingLeft: 12, gap: 2 }}>
-        <Text style={{ fontFamily: fonts.display, fontSize: 15.5, color: colors.ink, textDecorationLine: isDone ? 'line-through' : 'none' }}>{info.label}</Text>
-        <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.ink, textDecorationLine: isDone ? 'line-through' : 'none' }}>{describeWorkout(workout)}</Text>
-        {workout.notes ? <Text numberOfLines={1} style={{ fontFamily: fonts.body, fontSize: 12, color: colors.mut }}>{workout.notes}</Text> : null}
-      </Pressable>
-      {bad ? (
-        <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99, backgroundColor: colors.badbg }}>
-          <Text style={{ fontFamily: fonts.semi, fontSize: 11, color: '#8a1418' }}>{WORKOUT_STATUS_LABEL[shown]}</Text>
-        </View>
-      ) : null}
-      <Pressable
-        onPress={() => onStatus(isDone ? 'PLANNED' : 'DONE')}
-        accessibilityRole="button"
-        accessibilityLabel={isDone ? 'Bỏ đánh dấu hoàn thành' : 'Đánh dấu hoàn thành'}
-        style={{ width: 40, height: 40, margin: 8, borderRadius: 20, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: isDone ? colors.ok : 'rgba(18,19,20,0.2)', backgroundColor: isDone ? colors.ok : colors.sf }}
-      >
-        <Text style={{ fontFamily: fonts.bold, fontSize: 16, color: isDone ? '#fff' : colors.mut }}>✓</Text>
-      </Pressable>
-    </View>
-  );
-}
-
 function Choice({ label, on, onPress, color, ink }: { label: string; on: boolean; onPress: () => void; color?: string; ink?: string }) {
   return (
     <Pressable
@@ -521,6 +518,7 @@ function WorkoutSheet({ open, workout, date, onClose, onSaved, onFail }: { open:
       if (workout) await updateWorkout(workout.id, body);
       else await createWorkout(body);
       onSaved();
+      if (status === 'DONE' && workout?.status !== 'DONE') celebrate({ title: workoutTypeInfo(type).label });
     } catch (e) {
       if (e instanceof ApiError && e.status !== 401) setError(e.message);
       else await onFail(e, 'Không lưu được.');

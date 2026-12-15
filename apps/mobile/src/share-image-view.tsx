@@ -1,11 +1,11 @@
 import { File, Paths } from 'expo-file-system';
-import { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Share, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { ActivityIndicator, Alert, Modal, Pressable, Share, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { WEB_URL } from './route-3d-view';
 import type { RunResultData, RunView } from './run-view';
 import { colors, fonts, s } from './theme';
-import { BackButton, Button } from './ui';
+import { BackButton, Button, Icon } from './ui';
 
 /** Points sent to the page: the image is 1080 px wide, more only slows the WebView. */
 const MAX_POINTS = 2000;
@@ -53,15 +53,53 @@ export async function sharePngFile(name: string, base64: string): Promise<void> 
   }
 }
 
+type ShareStyle = 'white' | 'black' | 'lime';
+
+const STYLES: ReadonlyArray<{ key: ShareStyle; label: string; dot: string }> = [
+  { key: 'white', label: 'Trắng', dot: '#ffffff' },
+  { key: 'black', label: 'Đen', dot: colors.blk },
+  { key: 'lime', label: 'Xanh chanh', dot: colors.ac },
+];
+
 /**
- * "Ảnh chia sẻ": the web page /embed/share-image draws the transparent PNG in a WebView (same drawing as the
- * web), gets the run's figures on the phone, and posts the PNG back. Nothing goes to a server; needs a network
+ * "Ảnh chia sẻ": the web page /embed/share-image?ui=app draws the transparent PNG in a WebView (same drawing as
+ * the web) from the run's figures on the phone; the colour, trim and share buttons are the app's, sent to the page
+ * as `{shareStyle}` and `{make: 'png'}`, and the page posts the PNG back. Nothing goes to a server; needs a network
  * to load the page.
  */
 export function ShareImageModal({ input, open, onClose }: { input: ShareInput; open: boolean; onClose: () => void }) {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);
-  const inject = useMemo(() => `window.__RUNCHEER_SHARE__ = ${JSON.stringify(input)}; true;`, [input]);
+  const [style, setStyle] = useState<ShareStyle>('white');
+  const [trim, setTrim] = useState(true);
+  const [trimmed, setTrimmed] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const web = useRef<ComponentRef<typeof WebView>>(null);
+  // The first choice goes in with the page; later ones by postMessage.
+  const inject = useMemo(
+    () => `window.__RUNCHEER_SHARE__ = ${JSON.stringify(input)}; window.__RUNCHEER_SHARE_STYLE__ = ${JSON.stringify({ style: 'white', trim: true })}; true;`,
+    [input],
+  );
+  const post = (msg: Record<string, unknown>) => web.current?.postMessage(JSON.stringify(msg));
+
+  useEffect(() => {
+    if (state === 'ready') post({ shareStyle: { style, trim } });
+  }, [state, style, trim]);
+
+  // An older web page does not answer `{make}`: stop waiting after a while.
+  useEffect(() => {
+    if (!busy) return;
+    const t = setTimeout(() => {
+      setBusy(false);
+      Alert.alert('Không tạo được ảnh', 'Trang tạo ảnh không trả lời. Thử lại sau.');
+    }, 20_000);
+    return () => clearTimeout(t);
+  }, [busy]);
+
+  const share = () => {
+    setBusy(true);
+    post({ make: 'png' });
+  };
 
   return (
     <Modal visible={open} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
@@ -76,31 +114,82 @@ export function ShareImageModal({ input, open, onClose }: { input: ShareInput; o
             <Button title="Thử lại" onPress={() => { setState('loading'); setAttempt((n) => n + 1); }} />
           </View>
         ) : (
-          <View style={{ flex: 1 }}>
-            <WebView
-              key={attempt}
-              source={{ uri: `${WEB_URL}/embed/share-image` }}
-              injectedJavaScriptBeforeContentLoaded={inject}
-              style={{ flex: 1, backgroundColor: colors.bg }}
-              onMessage={(e) => {
-                try {
-                  const msg = JSON.parse(e.nativeEvent.data) as { type?: string; name?: string; base64?: string };
-                  if (msg.type === 'ready') setState('ready');
-                  if (msg.type === 'png' && msg.base64) void sharePngFile(msg.name ?? 'runcheer.png', msg.base64);
-                } catch {
-                  /* not ours */
-                }
-              }}
-              onError={() => setState('error')}
-              onHttpError={() => setState('error')}
-            />
-            {state === 'loading' ? (
-              <View pointerEvents="none" style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', gap: 10 }}>
-                <ActivityIndicator color={colors.ink} />
-                <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.mut }}>Đang mở trang tạo ảnh…</Text>
+          <>
+            <View style={{ flex: 1 }}>
+              <WebView
+                key={attempt}
+                ref={web}
+                source={{ uri: `${WEB_URL}/embed/share-image?ui=app` }}
+                injectedJavaScriptBeforeContentLoaded={inject}
+                style={{ flex: 1, backgroundColor: colors.bg }}
+                scrollEnabled={false}
+                onMessage={(e) => {
+                  try {
+                    const msg = JSON.parse(e.nativeEvent.data) as { type?: string; name?: string; base64?: string; trimmed?: boolean; message?: string };
+                    if (msg.type === 'ready') setState('ready');
+                    if (msg.type === 'trimmed' && typeof msg.trimmed === 'boolean') setTrimmed(msg.trimmed);
+                    if (msg.type === 'png' && msg.base64) {
+                      setBusy(false);
+                      void sharePngFile(msg.name ?? 'runcheer.png', msg.base64);
+                    }
+                    if (msg.type === 'error') {
+                      setBusy(false);
+                      Alert.alert('Không tạo được ảnh', msg.message ?? 'Thử lại sau.');
+                    }
+                  } catch {
+                    /* not ours */
+                  }
+                }}
+                onError={() => setState('error')}
+                onHttpError={() => setState('error')}
+              />
+              {state === 'loading' ? (
+                <View pointerEvents="none" style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', gap: 10 }}>
+                  <ActivityIndicator color={colors.ink} />
+                  <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.mut }}>Đang mở trang tạo ảnh…</Text>
+                </View>
+              ) : null}
+            </View>
+            <View style={{ paddingHorizontal: 18, paddingTop: 10, paddingBottom: 34, gap: 12 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                {STYLES.map((o) => {
+                  const on = o.key === style;
+                  return (
+                    <Pressable
+                      key={o.key}
+                      onPress={() => setStyle(o.key)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: on }}
+                      accessibilityLabel={`Màu ${o.label}`}
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 7, height: 40, paddingHorizontal: 12, borderRadius: 20, backgroundColor: on ? colors.ink : colors.sf, borderWidth: 1, borderColor: on ? colors.ink : colors.line }}
+                    >
+                      <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: o.dot, borderWidth: 1, borderColor: 'rgba(0,0,0,0.2)' }} />
+                      <Text style={{ fontFamily: fonts.semi, fontSize: 13, color: on ? colors.sf : colors.ink }}>{o.label}</Text>
+                    </Pressable>
+                  );
+                })}
+                <View style={{ flex: 1 }} />
+                <Pressable
+                  onPress={() => setTrim((v) => !v)}
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: trim }}
+                  accessibilityLabel="Cắt 300 m hai đầu đường chạy"
+                  hitSlop={4}
+                  style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: trim ? colors.ink : colors.sf, borderWidth: 1, borderColor: trim ? colors.ink : colors.line }}
+                >
+                  <Icon name="scissors" size={19} color={trim ? colors.ac : colors.ink} />
+                </Pressable>
               </View>
-            ) : null}
-          </View>
+              <Text style={{ fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.mut }}>
+                {trim
+                  ? trimmed
+                    ? 'Đã cắt 300 m hai đầu đường chạy để không lộ chỗ ở. Ảnh nền trong suốt, dán lên ảnh chụp của bạn.'
+                    : 'Đường chạy ngắn hơn 600 m nên vẫn vẽ đủ. Ảnh nền trong suốt, dán lên ảnh chụp của bạn.'
+                  : 'Vẽ đủ đường chạy, kể cả hai đầu. Ảnh nền trong suốt, dán lên ảnh chụp của bạn.'}
+              </Text>
+              <Button title="Chia sẻ" icon="share-2" onPress={share} busy={busy} disabled={state !== 'ready'} />
+            </View>
+          </>
         )}
       </View>
     </Modal>

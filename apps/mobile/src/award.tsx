@@ -3,6 +3,7 @@ import {
   activitySourceLabel,
   awardReasonText,
   cumulativeDistancesMeters,
+  DEFAULT_AWARD_CONFIG,
   fileMatchesRun,
   fileMatchText,
   gapsText,
@@ -19,10 +20,10 @@ import { File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { ApiError, avatarDataUrl, getMe, replaceWithFile, updateRace, type RunnerSignature, type Stroke } from './api';
-import { AWARD_ACCENTS, AWARD_PAPERS, parseAwardStyle, rememberSpots, spotsInOrder, type SavedAwardStyle } from './award-style';
+import { AWARD_ACCENTS, AWARD_PAPERS, DEFAULT_AWARD_STYLE, parseAwardStyle, rememberSpots, spotsInOrder, type SavedAwardStyle } from './award-style';
 import { bytesToBase64 } from './base64';
 import { distanceLabel } from './race-kind';
 import { KindPrompt } from './race-kind-fields';
@@ -33,7 +34,7 @@ import { clock, km, pace } from './run-view';
 import { shareInputOf, sharePngFile } from './share-image-view';
 import { SignaturesPanel } from './signatures-panel';
 import { colors, fonts, s } from './theme';
-import { BackButton, Button, Card, Sheet } from './ui';
+import { BackButton, Button, Card, Icon, Sheet, type IconName } from './ui';
 
 /** What the web page /embed/award draws (apps/web/app/award/award-draw.ts `AwardImageInput`). */
 export interface AwardInput {
@@ -154,24 +155,44 @@ function Swatch({ color, label, on, onPress }: { color: string; label: string; o
   );
 }
 
+/** One of the three tools under the certificate: a square icon button with its name below. */
+function Tool({ icon, label, onPress, a11y }: { icon: IconName; label: string; onPress: () => void; a11y?: string }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={a11y ?? label} style={({ pressed }) => ({ flex: 1, alignItems: 'center', gap: 4, opacity: pressed ? 0.7 : 1 })}>
+      <View style={{ width: 46, height: 46, borderRadius: 16, backgroundColor: colors.sf, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name={icon} size={20} />
+      </View>
+      <Text style={{ fontFamily: fonts.semi, fontSize: 12, color: colors.ink }}>{label}</Text>
+    </Pressable>
+  );
+}
+
 /**
- * The finisher certificate: drawn by the web page /embed/award in a WebView (same drawing as everywhere), from the
- * figures the phone worked out. The Runner picks the colours and a photo behind it, and drags the signatures on the
- * drawing; all of it stays on this phone. "Chữ ký" hides and orders the handwritten wishes (on the server); the
- * certificate is redrawn at once. "Lưu / chia sẻ ảnh" gets the PNG back and opens the share sheet.
+ * The finisher certificate (upright 4:5): drawn by the web page /embed/award?ui=app in a WebView (same drawing as
+ * everywhere), from the figures the phone worked out. The sheet takes nearly the screen's width; under it three tools
+ * (Màu, Ảnh nền, Chữ ký · N) and "Lưu / chia sẻ ảnh". Colours, the photo behind and where each signature sits (dragged
+ * on the drawing) stay on this phone. "Chữ ký" hides and orders the handwritten wishes (on the server); the
+ * certificate is redrawn at once.
  */
 export function AwardModal({ input, raceId, open, onClose, onSignedOut }: { input: AwardInput; raceId: string; open: boolean; onClose: (changed: boolean) => void; onSignedOut?: () => void }) {
   const web = useRef<ComponentRef<typeof WebView>>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);
   const [signing, setSigning] = useState(false);
+  const [custom, setCustom] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [current, setCurrent] = useState(input);
   const [style, setStyle] = useState<SavedAwardStyle>();
   const [photo, setPhoto] = useState<string>();
   const [photoBusy, setPhotoBusy] = useState(false);
   const changed = useRef(false);
   const ready = useRef(false);
+  const screen = useWindowDimensions();
   useEffect(() => setCurrent(input), [input]);
+
+  // The sheet: nearly the full width, smaller on a short screen so the tools stay in view.
+  const sheetW = Math.min(screen.width - 16, (screen.height - 300) / 1.25);
+  const sheetH = sheetW * 1.25;
 
   // The look kept on the phone, read before the page opens so the first drawing already has it.
   useEffect(() => {
@@ -190,6 +211,16 @@ export function AwardModal({ input, raceId, open, onClose, onSignedOut }: { inpu
       setState('loading');
     };
   }, [open, raceId]);
+
+  // An older web page does not answer `{make}`: stop waiting after a while.
+  useEffect(() => {
+    if (!saving) return;
+    const timer = setTimeout(() => {
+      setSaving(false);
+      Alert.alert('Không tạo được ảnh', 'Trang vẽ chứng nhận không trả lời. Thử lại sau.');
+    }, 20_000);
+    return () => clearTimeout(timer);
+  }, [saving]);
 
   // Fixed once the page is up: later changes go by message.
   const inject = useMemo(
@@ -243,93 +274,123 @@ export function AwardModal({ input, raceId, open, onClose, onSignedOut }: { inpu
     restyle(rest, undefined);
   }
 
+  const save = () => {
+    if (!ready.current) return;
+    setSaving(true);
+    send({ make: 'png' });
+  };
+
   const close = () => {
     onClose(changed.current);
     changed.current = false;
   };
 
   const moved = style ? spotsInOrder(current.signatures, style.spots).some(Boolean) : false;
-  const label = { fontFamily: fonts.medium, fontSize: 11, letterSpacing: 1.2, color: colors.mut } as const;
+  const label = { fontFamily: fonts.semi, fontSize: 11, letterSpacing: 1.3, color: colors.mut, width: 80 } as const;
 
   return (
     <Modal visible={open} animationType="slide" presentationStyle="fullScreen" onRequestClose={close}>
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
-        <View style={{ paddingTop: 56, paddingHorizontal: 18, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ paddingTop: 54, paddingHorizontal: 18, paddingBottom: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <BackButton onPress={close} />
-          <Text style={{ flex: 1, fontFamily: fonts.displayBold, fontSize: 22, lineHeight: 28, color: colors.ink }} accessibilityRole="header">Finisher Certificate</Text>
-          <Button title={`Chữ ký · ${current.signatures.length}`} tone="soft" height={42} onPress={() => setSigning(true)} />
+          <Text style={{ fontFamily: fonts.displayBold, fontSize: 18, color: colors.ink }} accessibilityRole="header">Chứng nhận</Text>
+          <View style={{ width: 42 }} />
         </View>
         {state === 'error' ? (
           <View style={{ padding: 18, gap: 12 }}>
-            <Text style={s.p}>Không mở được trang vẽ bằng khen. Bằng khen được vẽ trên trang web RunCheer nên cần mạng; kiểm tra kết nối rồi thử lại.</Text>
+            <Text style={s.p}>Không mở được trang vẽ chứng nhận. Chứng nhận được vẽ trên trang web RunCheer nên cần mạng; kiểm tra kết nối rồi thử lại.</Text>
             <Button title="Thử lại" onPress={() => { setState('loading'); setAttempt((n) => n + 1); }} />
           </View>
         ) : (
           <View style={{ flex: 1 }}>
-            {style ? (
-              <WebView
-                ref={web}
-                key={attempt}
-                source={{ uri: `${WEB_URL}/embed/award` }}
-                injectedJavaScriptBeforeContentLoaded={inject}
-                style={{ flex: 1, backgroundColor: colors.bg }}
-                onMessage={(e) => {
-                  try {
-                    const msg = JSON.parse(e.nativeEvent.data) as { type?: string; name?: string; base64?: string; spots?: unknown[] };
-                    if (msg.type === 'ready') {
-                      ready.current = true;
-                      setState('ready');
-                      // Anything changed before the page was ready.
-                      send({ award: current, style: styleMessage(style, photo, current.signatures) });
+            <View style={{ width: sheetW, height: sheetH, alignSelf: 'center', borderRadius: 6, overflow: 'hidden', backgroundColor: colors.sf, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 13, shadowOffset: { width: 0, height: 10 } }}>
+              {style ? (
+                <WebView
+                  ref={web}
+                  key={attempt}
+                  source={{ uri: `${WEB_URL}/embed/award?ui=app` }}
+                  injectedJavaScriptBeforeContentLoaded={inject}
+                  style={{ flex: 1, backgroundColor: colors.bg }}
+                  scrollEnabled={false}
+                  onMessage={(e) => {
+                    try {
+                      const msg = JSON.parse(e.nativeEvent.data) as { type?: string; name?: string; base64?: string; spots?: unknown[]; message?: string };
+                      if (msg.type === 'ready') {
+                        ready.current = true;
+                        setState('ready');
+                        // Anything changed before the page was ready.
+                        send({ award: current, style: styleMessage(style, photo, current.signatures) });
+                      }
+                      if (msg.type === 'spots' && Array.isArray(msg.spots)) {
+                        setStyle((old) => {
+                          if (!old) return old;
+                          const next = { ...old, spots: rememberSpots(current.signatures, msg.spots!, old.spots) };
+                          void keepStyle(raceId, next);
+                          return next;
+                        });
+                      }
+                      if (msg.type === 'png' && msg.base64) {
+                        setSaving(false);
+                        void sharePngFile(msg.name ?? 'runcheer-finisher.png', msg.base64);
+                      }
+                      if (msg.type === 'error') {
+                        setSaving(false);
+                        Alert.alert('Không tạo được ảnh', msg.message ?? 'Thử lại sau.');
+                      }
+                    } catch {
+                      /* not ours */
                     }
-                    if (msg.type === 'spots' && Array.isArray(msg.spots)) {
-                      setStyle((old) => {
-                        if (!old) return old;
-                        const next = { ...old, spots: rememberSpots(current.signatures, msg.spots!, old.spots) };
-                        void keepStyle(raceId, next);
-                        return next;
-                      });
-                    }
-                    if (msg.type === 'png' && msg.base64) void sharePngFile(msg.name ?? 'runcheer-finisher.png', msg.base64);
-                  } catch {
-                    /* not ours */
-                  }
-                }}
-                onError={() => setState('error')}
-                onHttpError={() => setState('error')}
-              />
+                  }}
+                  onError={() => setState('error')}
+                  onHttpError={() => setState('error')}
+                />
+              ) : null}
+              {state === 'loading' ? (
+                <View pointerEvents="none" style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', gap: 10 }}>
+                  <ActivityIndicator color={colors.ink} />
+                  <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.mut }}>Đang vẽ chứng nhận…</Text>
+                </View>
+              ) : null}
+            </View>
+            {current.signatures.length > 0 ? (
+              <Text style={{ fontFamily: fonts.body, fontSize: 12, color: colors.mut, textAlign: 'center', marginTop: 10 }}>Chạm vào chữ ký để chọn, kéo để đổi chỗ, kéo ô vuông ở góc để đổi cỡ.</Text>
             ) : null}
-            {state === 'loading' ? (
-              <View pointerEvents="none" style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', gap: 10 }}>
-                <ActivityIndicator color={colors.ink} />
-                <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.mut }}>Đang vẽ bằng khen…</Text>
+            <View style={{ flex: 1 }} />
+            <View style={{ paddingHorizontal: 18, paddingBottom: 34, gap: 14 }}>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Tool icon="palette" label="Màu" a11y="Màu giấy và màu nhấn" onPress={() => setCustom(true)} />
+                <Tool icon="image" label="Ảnh nền" onPress={() => setCustom(true)} />
+                <Tool icon="pen-line" label={`Chữ ký · ${current.signatures.length}`} a11y={`Chữ ký, ${current.signatures.length} chữ ký đang hiện`} onPress={() => setSigning(true)} />
               </View>
-            ) : null}
+              <Button title="Lưu / chia sẻ ảnh" icon="share-2" busy={saving} disabled={state !== 'ready'} onPress={save} />
+            </View>
           </View>
         )}
-        {style && state !== 'error' ? (
-          <View style={{ paddingHorizontal: 18, paddingTop: 12, paddingBottom: 34, gap: 12, borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.sf }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <Text style={[label, { width: 72 }]}>MÀU GIẤY</Text>
-              {AWARD_PAPERS.map((p) => (
-                <Swatch key={p.color} color={p.color} label={`Giấy ${p.label}`} on={style.paper === p.color} onPress={() => restyle({ ...style, paper: p.color })} />
-              ))}
-            </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <Text style={[label, { width: 72 }]}>MÀU NHẤN</Text>
-              {AWARD_ACCENTS.map((p) => (
-                <Swatch key={p.color} color={p.color} label={`Màu nhấn ${p.label}`} on={style.accent === p.color} onPress={() => restyle({ ...style, accent: p.color })} />
-              ))}
-            </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              <Button title={photo ? 'Đổi ảnh nền' : 'Chọn ảnh nền'} tone="soft" height={40} busy={photoBusy} onPress={() => void pickPhoto()} />
-              {photo ? <Button title="Bỏ ảnh nền" tone="soft" height={40} onPress={removePhoto} /> : null}
-              {moved ? <Button title="Xếp lại chữ ký" tone="soft" height={40} onPress={() => restyle({ ...style, spots: {} })} /> : null}
-            </View>
-            <Text style={{ fontFamily: fonts.body, fontSize: 12, lineHeight: 17, color: colors.mut }}>Màu, ảnh nền và vị trí chữ ký chỉ lưu trên máy này, không gửi lên máy chủ.</Text>
-          </View>
-        ) : null}
-        <Sheet open={signing} onClose={() => setSigning(false)} title="Chữ ký trên bằng khen">
+        <Sheet open={custom && !!style} onClose={() => setCustom(false)} title="Tuỳ chỉnh">
+          {style ? (
+            <>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <Text style={label}>GIẤY</Text>
+                {AWARD_PAPERS.map((p) => (
+                  <Swatch key={p.color} color={p.color} label={`Giấy ${p.label}`} on={style.paper === p.color} onPress={() => restyle({ ...style, paper: p.color })} />
+                ))}
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <Text style={label}>MÀU NHẤN</Text>
+                {AWARD_ACCENTS.map((p) => (
+                  <Swatch key={p.color} color={p.color} label={`Màu nhấn ${p.label}`} on={style.accent === p.color} onPress={() => restyle({ ...style, accent: p.color })} />
+                ))}
+              </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <Button title={photo ? 'Đổi ảnh nền' : 'Chọn ảnh nền'} tone="soft" icon="image" height={44} busy={photoBusy} onPress={() => void pickPhoto()} style={{ flex: 1 }} />
+                {photo ? <Button title="Bỏ ảnh nền" tone="soft" height={44} onPress={removePhoto} style={{ flex: 1 }} /> : null}
+              </View>
+              {moved ? <Button title="Xếp lại chữ ký" tone="soft" height={44} onPress={() => restyle({ ...style, spots: {} })} /> : null}
+              <Text style={{ fontFamily: fonts.body, fontSize: 12, lineHeight: 18, color: colors.mut }}>Chỉ lưu trên máy này, không gửi lên máy chủ.</Text>
+            </>
+          ) : null}
+        </Sheet>
+        <Sheet open={signing} onClose={() => setSigning(false)} title="Chữ ký trên chứng nhận">
           <SignaturesPanel raceId={raceId} onChange={redraw} {...(onSignedOut ? { onSignedOut } : {})} />
         </Sheet>
       </View>
@@ -338,10 +399,34 @@ export function AwardModal({ input, raceId, open, onClose, onSignedOut }: { inpu
 }
 
 /**
+ * A small picture of the certificate for the card on the result screen: the paper, its double frame and the seal
+ * in the Runner's colours. Only a sign of the sheet; the figures are on the real one.
+ */
+function CertificateThumb({ paper, accent }: { paper: string; accent: string }) {
+  const bar = (w: number, top: number, color: string, h = 3) => <View style={{ position: 'absolute', top, left: (90 - w) / 2, width: w, height: h, borderRadius: 2, backgroundColor: color }} />;
+  return (
+    <View style={{ width: 90, height: 112, borderRadius: 4, backgroundColor: paper, overflow: 'hidden' }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View style={{ position: 'absolute', inset: 3, borderWidth: 1, borderColor: accent }} />
+      {bar(52, 13, colors.ink)}
+      <View style={{ position: 'absolute', top: 22, left: 33, width: 24, height: 24, borderRadius: 12, backgroundColor: accent, borderWidth: 1, borderColor: colors.gold }} />
+      {bar(46, 53, colors.ink, 6)}
+      {bar(30, 66, accent, 7)}
+      {bar(70, 80, 'rgba(17,20,24,0.25)', 1)}
+      {bar(70, 86, 'rgba(17,20,24,0.25)', 1)}
+      {bar(40, 96, 'rgba(17,20,24,0.35)', 2)}
+    </View>
+  );
+}
+
+/**
  * Under a run's figures, the Runner's own: the award when the race earned it, why not otherwise. An old race
  * with no kind is asked once.
  */
-export function AwardSection({ row, all, onChanged, onSignedOut }: { row: RunRow; all: RunRow[]; onChanged: () => void; onSignedOut?: () => void }) {
+/**
+ * `part`: 'button' gives only the "Bằng khen" button of an eligible run (for the row of buttons under the figures);
+ * 'status' gives everything else (the kind question, why there is no award). Without it, both as one block.
+ */
+export function AwardSection({ row, all, onChanged, onSignedOut, part }: { row: RunRow; all: RunRow[]; onChanged: () => void; onSignedOut?: () => void; part?: 'button' | 'status' }) {
   const { result, view } = row;
   const race = result.race;
   const award = result.award;
@@ -365,11 +450,31 @@ export function AwardSection({ row, all, onChanged, onSignedOut }: { row: RunRow
     };
   }, [award?.eligible]);
 
+  // The thumbnail in the colours the Runner picked for this race's certificate.
+  const [thumb, setThumb] = useState({ paper: DEFAULT_AWARD_STYLE.paper, accent: DEFAULT_AWARD_STYLE.accent });
+  useEffect(() => {
+    if (!award?.eligible || part === 'button' || !race) return;
+    let live = true;
+    void loadStyle(race.id).then((st) => live && setThumb({ paper: st.paper, accent: st.accent }));
+    return () => {
+      live = false;
+    };
+  }, [award?.eligible, part, race?.id, open]);
+
   const input = useMemo(() => {
     const base = runnerName !== undefined ? awardInputOf(row, all, runnerName) : undefined;
     return base && avatar ? { ...base, avatar } : base;
   }, [row, all, runnerName, avatar]);
 
+  if (part === 'button') {
+    if (!award?.eligible || (race && !race.kind)) return null;
+    return (
+      <>
+        <Button title="Bằng khen" tone="ink" icon="award" height={48} busy={!input && runnerName === undefined} disabled={!input} onPress={() => setOpen(true)} style={{ flex: 1 }} />
+        {input ? <AwardModal input={input} raceId={race?.id ?? ''} open={open} onClose={(changed) => { setOpen(false); if (changed) onChanged(); }} {...(onSignedOut ? { onSignedOut } : {})} /> : null}
+      </>
+    );
+  }
   if (race && !race.kind) {
     return (
       <KindPrompt
@@ -389,37 +494,55 @@ export function AwardSection({ row, all, onChanged, onSignedOut }: { row: RunRow
   }
   if (!award || (!award.eligible && (award.reason === 'NOT_EVENT' || award.reason === 'NOT_ENDED'))) return null;
   if (award.eligible) {
+    if (part === 'status') return null;
     return (
-      <View style={{ gap: 12, padding: 18, borderRadius: 24, backgroundColor: colors.blk }}>
-        <Text style={{ fontFamily: fonts.medium, fontSize: 11, letterSpacing: 1.6, color: colors.ac }}>FINISHER CERTIFICATE</Text>
-        <Text style={{ fontFamily: fonts.display, fontSize: 20, lineHeight: 26, color: colors.onblk }}>Bạn đã hoàn thành {award.race.name}</Text>
-        <Text style={{ fontFamily: fonts.body, fontSize: 13, lineHeight: 19, color: colors.blkmut }}>
-          RunCheer tự cấp: giải tạo trước, chạy đủ tuyến. {award.signatures.length ? `Có ${award.signatures.length} lời chúc viết tay của người cổ vũ.` : 'Chưa có lời chúc viết tay nào; người cổ vũ ký được tới 24 giờ sau khi bạn về đích.'}
-        </Text>
-        <Button title="Xem bằng khen" busy={!input && runnerName === undefined} disabled={!input} onPress={() => setOpen(true)} />
+      <View style={{ flexDirection: 'row', gap: 14, padding: 14, borderRadius: 24, backgroundColor: colors.blk, alignItems: 'center' }}>
+        <CertificateThumb paper={thumb.paper} accent={thumb.accent} />
+        <View style={{ flex: 1, gap: 6 }}>
+          <Text style={{ fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1.8, color: colors.ac }}>FINISHER CERTIFICATE</Text>
+          <Text style={{ fontFamily: fonts.semi, fontSize: 18, lineHeight: 23, color: colors.onblk }} numberOfLines={2}>{award.race.name}</Text>
+          <Button title="Xem chứng nhận" height={40} busy={!input && runnerName === undefined} disabled={!input} onPress={() => setOpen(true)} />
+        </View>
         {input ? <AwardModal input={input} raceId={race?.id ?? ''} open={open} onClose={(changed) => { setOpen(false); if (changed) onChanged(); }} {...(onSignedOut ? { onSignedOut } : {})} /> : null}
       </View>
     );
   }
+  const dashed = { borderWidth: 1.5, borderStyle: 'dashed', borderColor: 'rgba(18,19,20,0.28)', borderRadius: 22, padding: 16, gap: 10 } as const;
   if (award.reason === 'RACE_TOO_LATE') {
     return (
-      <Card style={{ padding: 16 }}>
-        <Text style={{ fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: colors.ink }}>
-          <Text style={{ fontFamily: fonts.semi }}>Không có bằng khen</Text> · {awardReasonText('RACE_TOO_LATE')}
-        </Text>
-      </Card>
+      <View style={dashed}>
+        <Text style={{ fontFamily: fonts.semi, fontSize: 16, color: colors.ink }}>Không có chứng nhận</Text>
+        <Text style={{ fontFamily: fonts.body, fontSize: 13, lineHeight: 19, color: colors.mut }}>{awardReasonText('RACE_TOO_LATE')}</Text>
+      </View>
     );
   }
   const routeMeters = routeLength(view.file ? result.raceRoute?.points : result.route?.points);
   const gaps = gapsOf(row);
+  const share = routeMeters ? Math.min(1, view.distanceMeters / routeMeters) : undefined;
+  const oneDecimal = (m: number) => (Math.floor(m / 100) / 10).toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   return (
-    <Card style={{ padding: 16 }}>
-      <Text style={{ fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: colors.ink }}>
-        <Text style={{ fontFamily: fonts.semi }}>Chưa có bằng khen</Text> · {awardReasonText('INCOMPLETE', view.distanceMeters, routeMeters)}
+    <View style={dashed}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }}>
+        <Text style={{ fontFamily: fonts.semi, fontSize: 16, color: colors.ink }}>Chưa có chứng nhận</Text>
+        {routeMeters ? (
+          <Text style={{ fontFamily: fonts.num, fontSize: 16, color: colors.ink }}>
+            {oneDecimal(view.distanceMeters)}
+            <Text style={{ fontFamily: fonts.body, fontSize: 14, color: colors.mut }}> / {oneDecimal(routeMeters)} km</Text>
+          </Text>
+        ) : null}
+      </View>
+      {share !== undefined ? (
+        <View style={{ height: 8, borderRadius: 4, backgroundColor: colors.sf2, overflow: 'hidden' }} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(share * 100) }}>
+          <View style={{ width: `${share * 100}%`, height: '100%', borderRadius: 4, backgroundColor: colors.ink }} />
+        </View>
+      ) : null}
+      <Text style={{ fontFamily: fonts.body, fontSize: 13, lineHeight: 19, color: colors.mut }}>
+        {routeMeters ? `Cần chạy đủ ${Math.round(DEFAULT_AWARD_CONFIG.minCoverage * 100)}% tuyến giải.` : awardReasonText('INCOMPLETE')}
         {gaps ? ` ${gaps}.` : ''}
-        {!view.file ? ' App đo thiếu? Thay bằng file đồng hồ của chính buổi này: đủ tuyến thì có bằng khen.' : ''}
+        {!view.file ? ' App đo thiếu? Thay bằng file đồng hồ của chính buổi này.' : ''}
       </Text>
-    </Card>
+      {!view.file && result.session.status === 'ENDED' ? <ReplaceWithFileButton row={row} onDone={onChanged} height={42} {...(onSignedOut ? { onSignedOut } : {})} /> : null}
+    </View>
   );
 }
 
@@ -430,7 +553,7 @@ type Picked =
   | { kind: 'ready'; fileName: string; payload: ImportPayload; overview: ActivityOverview };
 
 /** "Thay bằng file đồng hồ": any finished run recorded by the app (owner's decision 15/12/2026). */
-export function ReplaceWithFileButton({ row, onDone, onSignedOut }: { row: RunRow; onDone: () => void; onSignedOut?: () => void }) {
+export function ReplaceWithFileButton({ row, onDone, onSignedOut, height }: { row: RunRow; onDone: () => void; onSignedOut?: () => void; height?: number }) {
   const { result, view } = row;
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<Picked>({ kind: 'idle' });
@@ -478,7 +601,7 @@ export function ReplaceWithFileButton({ row, onDone, onSignedOut }: { row: RunRo
   const paceText = (sec?: number) => (sec !== undefined ? `${pace(sec)} /km` : '—');
   return (
     <>
-      <Button title="Thay bằng file đồng hồ" tone="soft" onPress={() => { setPicked({ kind: 'idle' }); setError(undefined); setOpen(true); }} />
+      <Button title="Thay bằng file đồng hồ" tone="soft" {...(height ? { height } : {})} onPress={() => { setPicked({ kind: 'idle' }); setError(undefined); setOpen(true); }} />
       <Sheet open={open} onClose={() => setOpen(false)} title="Thay bằng file đồng hồ">
         <Text style={{ fontFamily: fonts.body, fontSize: 13.5, lineHeight: 20, color: colors.mut }}>
           Chọn file của <Text style={{ fontFamily: fonts.semi, color: colors.ink }}>chính buổi này</Text> tải từ Garmin Connect hoặc Strava (.tcx, .fit, .gpx, .zip). File phải cùng ngày và chạy theo cùng tuyến; giờ bấm đồng hồ lệch một chút cũng được. Buổi chạy giữ nguyên lời cổ vũ, chữ ký và liên kết; số liệu đổi sang số của đồng hồ. Không quay lại số của app được.

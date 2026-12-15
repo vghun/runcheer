@@ -12,13 +12,17 @@
       "infoPlist": {
         "UIBackgroundModes": [
           "location",
-          "audio"
+          "audio",
+          "processing"
         ],
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         },
         "NSLocationWhenInUseUsageDescription": "RunCheer cần vị trí của bạn để ghi buổi chạy và cho người thân theo dõi.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "RunCheer cần vị trí kể cả khi tắt màn hình để tiếp tục ghi buổi chạy."
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "RunCheer cần vị trí kể cả khi tắt màn hình để tiếp tục ghi buổi chạy.",
+        "BGTaskSchedulerPermittedIdentifiers": [
+          "com.expo.modules.backgroundtask.processing"
+        ]
       }
     },
     "android": {
@@ -73,7 +77,8 @@
           "cameraPermission": false,
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-background-task"
     ]
   }
 }

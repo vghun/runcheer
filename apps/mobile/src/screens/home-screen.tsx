@@ -1,7 +1,8 @@
-import { createTracker, daysBetween, DEFAULT_RACE_START_CONFIG, localDate, raceCountdown, type RaceCountdown } from '@runcheer/geo-core';
+import { addDays, createTracker, daysBetween, DEFAULT_RACE_START_CONFIG, localDate, raceCountdown, todayFocus, type FocusItem, type RaceCountdown } from '@runcheer/geo-core';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Text, View } from 'react-native';
-import { ApiError, avatarSource, coverSource, getMe, startSession, type RaceSummary } from '../api';
+import { syncWorkoutReminders } from '../workout-reminders';
+import { ApiError, avatarSource, coverSource, getMe, listWorkouts, startSession, type RaceSummary } from '../api';
 import { StatusBar } from 'expo-status-bar';
 import { CoverPhoto } from '../cover';
 import { initialRunState, type RunInfo } from '../engine/types';
@@ -10,10 +11,11 @@ import { askNotificationPermission, cancelReadyReminder } from '../notifications
 import { PickedSummary, pickGpx, type Picked } from '../gpx-pick';
 import { analyzeRaceRoute, armRace, cachedRaceDetail, canPressReady, loadRaces, raceDetail, readyOpensAt } from '../races';
 import { clearAuth, readServerUrl, readToken, saveNewRun } from '../storage';
-import { BrandMark, TAGLINE } from '../brand';
+import { TAGLINE } from '../brand';
 import { PHOTOS, PhotoCredit, PhotoShade } from '../photos';
+import { focusKm, focusTitle } from '../plan-ui';
 import { colors, fonts, s } from '../theme';
-import { Button, Card, Chevron, DashedButton, Dot, Field, LockIcon, RoundButton, ShareIcon, Sheet } from '../ui';
+import { BlackBlock, Button, Card, Chevron, Chip, DashedButton, Field, Icon, LockIcon, RoundButton, ShareIcon, Sheet } from '../ui';
 
 const two = (n: number) => String(n).padStart(2, '0');
 const clock = (ms: number) => new Date(ms).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
@@ -36,6 +38,8 @@ function countdown(ms: number, now: number): string {
 const opensShort = (r: RaceSummary, now: number) => `Mở ${sameDay(readyOpensAt(r), now) ? clock(readyOpensAt(r)) : when(readyOpensAt(r))}`;
 
 const HERO_HEIGHT = 340;
+/** Home cover: tall, square edges, melting into the page (redesign 15/12/2026). */
+const COVER_HEIGHT = 430;
 
 /** The next race: a big black card over a photo, with "Sẵn sàng" and the 3D route. */
 function NextRace({ race, meters, now, busy, onReady, onOpen }: { race: RaceSummary; meters?: number; now: number; busy: boolean; onReady: () => void; onOpen: () => void }) {
@@ -167,8 +171,8 @@ function Races({ onArmed, onCreate, onOpen, onSignedOut, onFree, onLoaded }: { o
 
       <View style={{ gap: 10 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 2 }}>
-          <Text style={{ flex: 1, fontFamily: fonts.display, fontSize: 20, letterSpacing: -0.3, color: colors.ink }}>
-            Sắp tới {races ? <Text style={{ fontFamily: fonts.body, color: colors.mut }}>{races.length}</Text> : null}
+          <Text style={{ flex: 1, fontFamily: fonts.display, fontSize: 21, letterSpacing: -0.4, color: colors.ink }}>
+            Race sắp tới {races ? <Text style={{ fontFamily: fonts.body, color: colors.mut }}>{races.length}</Text> : null}
           </Text>
           <RoundButton
             label="Tải lại"
@@ -181,11 +185,9 @@ function Races({ onArmed, onCreate, onOpen, onSignedOut, onFree, onLoaded }: { o
               void load();
             }}
           >
-            <Text style={{ fontFamily: fonts.semi, fontSize: 17, color: colors.ink }}>↻</Text>
+            <Icon name="rotate-cw" size={17} />
           </RoundButton>
-          <Pressable onPress={onCreate} accessibilityRole="button" style={({ pressed }) => ({ height: 38, paddingHorizontal: 15, borderRadius: 19, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.8 : 1 })}>
-            <Text style={{ fontFamily: fonts.semi, fontSize: 13.5, color: colors.bg }}>+ Tạo race</Text>
-          </Pressable>
+          <Chip text="Tạo race" tone="ink" icon="plus" onPress={onCreate} />
         </View>
         {races?.length === 0 ? (
           <View style={{ padding: 18, borderRadius: 22, borderWidth: 1.5, borderStyle: 'dashed', borderColor: 'rgba(18,19,20,0.2)' }}>
@@ -237,37 +239,48 @@ function Races({ onArmed, onCreate, onOpen, onSignedOut, onFree, onLoaded }: { o
   );
 }
 
-/** "Còn X ngày nữa tới …": the nearest race ahead, in calendar days (Vietnam time). Hidden when none. */
-function CountdownBanner({ countdown }: { countdown: RaceCountdown }) {
-  const today = countdown.kind === 'TODAY';
+/** "Còn 12 ngày · VTCT 7 km": the nearest race ahead, in calendar days (Vietnam time). Hidden when none. */
+function CountdownLine({ countdown }: { countdown: RaceCountdown }) {
   return (
-    <View accessibilityRole="text" style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 18, backgroundColor: today ? colors.ac : colors.blk }}>
-      {today ? null : (
-        <View style={{ alignItems: 'center', minWidth: 44 }}>
-          <Text style={{ fontFamily: fonts.display, fontSize: 28, lineHeight: 33, letterSpacing: -0.5, color: colors.ac }}>{countdown.days}</Text>
-          <Text style={{ fontFamily: fonts.semi, fontSize: 10, letterSpacing: 1, color: colors.blkmut }}>NGÀY</Text>
-        </View>
-      )}
-      <Text style={{ flex: 1, fontFamily: fonts.semi, fontSize: 14.5, lineHeight: 20, color: today ? colors.acInk : colors.onblk }}>{countdown.text}</Text>
+    <View accessibilityRole="text" accessibilityLabel={countdown.text} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <Chip text={countdown.kind === 'TODAY' ? 'Hôm nay' : `Còn ${countdown.days} ngày`} tone="ac" />
+      <Text style={{ flex: 1, fontFamily: fonts.semi, fontSize: 14, color: colors.ink }} numberOfLines={1}>{countdown.name}</Text>
     </View>
   );
 }
 
-/** A shortcut on the home screen (history, training plan). */
-function Tile({ title, sub, onPress, badge = 0 }: { title: string; sub: string; onPress: () => void; badge?: number }) {
+/** A shortcut on the home screen: its name only. */
+function Tile({ title, onPress, badge = 0 }: { title: string; onPress: () => void; badge?: number }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={badge > 0 ? `${title}, ${badge} lời mời mới` : title} style={({ pressed }) => ({ flex: 1, padding: 14, gap: 4, borderRadius: 20, backgroundColor: pressed ? colors.sf2 : colors.sf, borderWidth: 1, borderColor: colors.line })}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Text style={{ fontFamily: fonts.semi, fontSize: 15, color: colors.ink }}>{title}</Text>
-        {badge > 0 ? (
-          <View style={{ minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, backgroundColor: colors.ac, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ fontFamily: fonts.bold, fontSize: 11.5, color: colors.acInk }}>{badge > 99 ? '99+' : badge}</Text>
-          </View>
-        ) : null}
-        <View style={{ flex: 1 }} />
-        <Chevron />
-      </View>
-      <Text style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.mut }}>{sub}</Text>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={badge > 0 ? `${title}, ${badge} lời mời mới` : title} style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 16, paddingHorizontal: 16, borderRadius: 22, backgroundColor: pressed ? colors.sf2 : colors.sf, borderWidth: 1, borderColor: colors.line })}>
+      <Text style={{ fontFamily: fonts.semi, fontSize: 16, color: colors.ink }}>{title}</Text>
+      {badge > 0 ? (
+        <View style={{ minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, backgroundColor: colors.ac, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ fontFamily: fonts.bold, fontSize: 11.5, color: colors.acInk }}>{badge > 99 ? '99+' : badge}</Text>
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
+
+/** The training tile: a black block with today's workout ("Tempo · 8 km"), or what is missing. Never made up. */
+function TrainingTile({ focus, onPress }: { focus: { today: FocusItem[]; next?: FocusItem } | null | undefined; onPress: () => void }) {
+  const first = focus?.today[0];
+  const more = focus ? focus.today.length - 1 : 0;
+  const km = first ? focusKm(first) : undefined;
+  const title = first ? `${focusTitle(first)}${km ? ` · ${km}` : ''}` : focus ? 'Hôm nay chưa có bài' : 'Tập luyện';
+  const label = first ? `Tập luyện · hôm nay${more > 0 ? ` · +${more} bài` : ''}` : focus?.next ? `Tập luyện · kế tiếp ${focusTitle(focus.next)}` : 'Tập luyện';
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label}. ${title}`} style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.985 : 1 }] })}>
+      <BlackBlock style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 18, paddingHorizontal: 18 }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ fontFamily: fonts.medium, fontSize: 12.5, color: colors.blkmut }} numberOfLines={1}>{label}</Text>
+          <Text style={{ fontFamily: fonts.numBold, fontSize: 26, lineHeight: 32, letterSpacing: -0.4, color: colors.onblk }} numberOfLines={2}>{title}</Text>
+        </View>
+        <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.ac, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name="arrow-right" size={22} color={colors.acInk} />
+        </View>
+      </BlackBlock>
     </Pressable>
   );
 }
@@ -280,6 +293,21 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
   const [sheet, setSheet] = useState<'none' | 'menu' | 'free'>('none');
   const [allRaces, setAllRaces] = useState<RaceSummary[]>([]);
   const [photo, setPhoto] = useState<{ uri: string; headers: Record<string, string> }>();
+  /** Today's workouts for the training tile: undefined while loading, null when it could not be loaded. */
+  const [focus, setFocus] = useState<{ today: FocusItem[]; next?: FocusItem } | null>();
+  useEffect(() => {
+    let live = true;
+    const today = localDate(Date.now());
+    listWorkouts(today, addDays(today, 30))
+      .then((r) => {
+        if (live) setFocus(todayFocus(r.workouts, r.assigned ?? [], today, r.personal ?? []));
+        void syncWorkoutReminders();
+      })
+      .catch(() => live && setFocus(null));
+    return () => {
+      live = false;
+    };
+  }, []);
   /** undefined while asking; null: the default photo. */
   const [cover, setCover] = useState<{ uri: string; headers: Record<string, string> } | null>();
   // The avatar is loaded each time the home screen opens (also after the profile screen changed it).
@@ -371,42 +399,37 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
     <>
       <StatusBar style="light" />
       <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: 48 }}>
-        <CoverPhoto source={cover ?? undefined} pending={cover === undefined} height={340} rounded={30}>
+        <CoverPhoto source={cover ?? undefined} pending={cover === undefined} height={COVER_HEIGHT} fadeToPage creditStyle={{ left: 18, top: 62 }}>
           <View style={{ position: 'absolute', top: 56, right: 18, flexDirection: 'row', gap: 10 }}>
             <RoundButton label="Chia sẻ cho người thân" tone="glassDark" size={44} onPress={onShare}>
               <ShareIcon color="#ffffff" />
             </RoundButton>
             <RoundButton label="Tài khoản" tone="glassDark" size={44} onPress={() => setSheet('menu')}>
-              <View style={{ flexDirection: 'row', gap: 3 }}>
-                <Dot color="#ffffff" size={4} />
-                <Dot color="#ffffff" size={4} />
-                <Dot color="#ffffff" size={4} />
-              </View>
+              <Icon name="ellipsis" color="#ffffff" />
             </RoundButton>
           </View>
-          <Pressable onPress={onProfile} accessibilityRole="button" accessibilityLabel="Hồ sơ" style={{ position: 'absolute', left: 18, right: 18, bottom: 38, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-            <View style={{ borderRadius: 30, borderWidth: 2.5, borderColor: 'rgba(255,255,255,0.92)' }}>{avatar(54)}</View>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={{ fontFamily: fonts.body, fontSize: 13.5, color: 'rgba(255,255,255,0.82)' }}>Xin chào,</Text>
-              <Text style={{ fontFamily: fonts.displayBold, fontSize: 28, letterSpacing: -0.45, color: '#ffffff' }} numberOfLines={1}>{displayName}</Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }} accessibilityLabel={TAGLINE}>
-                <BrandMark onDark />
-                <Text style={{ fontFamily: fonts.semi, fontSize: 12.5, letterSpacing: 0.2, color: colors.ac }}>{TAGLINE}</Text>
+          <Pressable onPress={onProfile} accessibilityRole="button" accessibilityLabel={`Hồ sơ, ${displayName}`} style={{ position: 'absolute', left: 18, right: 18, bottom: 72, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+            <View style={{ borderRadius: 32, borderWidth: 3, borderColor: colors.bg }}>{avatar(58)}</View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: fonts.numBold, fontSize: 30, lineHeight: 36, letterSpacing: -0.6, color: colors.ink }} numberOfLines={1}>{displayName}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }} accessibilityLabel={`RunCheer, ${TAGLINE}`}>
+                <Text style={{ fontFamily: fonts.brand, fontSize: 14, letterSpacing: -0.4, color: colors.ink }}>RunCheer</Text>
+                <Text style={{ fontFamily: fonts.semi, fontSize: 12.5, color: colors.acTx }} numberOfLines={1}>{TAGLINE}</Text>
               </View>
             </View>
           </Pressable>
         </CoverPhoto>
 
-        <View style={{ paddingHorizontal: 18, paddingTop: 18, gap: 20 }}>
+        <View style={{ marginTop: -30, paddingHorizontal: 18, gap: 20 }}>
         {/* Same three sections as the web menu (Race is this screen itself); owner's choice 14/12/2026. */}
         <View style={{ gap: 10 }}>
-          <Tile title="Tập luyện" sub="Bài hôm nay, lịch, nhóm HLV" onPress={onTraining} />
+          <TrainingTile focus={focus} onPress={onTraining} />
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Tile title="Lịch sử" sub="Kết quả, pace từng km" onPress={onHistory} />
-            <Tile title="Bạn chạy" sub="Bảng tin bạn bè" onPress={onPeople} />
+            <Tile title="Lịch sử" onPress={onHistory} />
+            <Tile title="Bạn chạy" onPress={onPeople} />
           </View>
+          {countdown ? <View style={{ marginTop: 4 }}><CountdownLine countdown={countdown} /></View> : null}
         </View>
-        {countdown ? <CountdownBanner countdown={countdown} /> : null}
 
         <Races onArmed={onStarted} onCreate={onCreateRace} onOpen={onOpenRace} onSignedOut={onSignedOut} onFree={() => setSheet('free')} onLoaded={setAllRaces} />
         </View>

@@ -9,6 +9,7 @@ import {
   type RunMap,
   type RunSummary,
 } from '@runcheer/geo-core';
+import type { ReactNode } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import type { getRunResult } from './api';
 import { colors, fonts, s } from './theme';
@@ -90,14 +91,17 @@ const markOf = (sp: KmSplit, sum: RunSummary) => (sp.index === sum.fastestIndex 
 const th = { fontFamily: fonts.medium, fontSize: 12, color: colors.mut };
 
 /** Columns, one per km: taller is faster (relative to this run). Gaps in the data are dashed. */
-export function PaceChart({ summary }: { summary: RunSummary }) {
+export function PaceChart({ summary, action }: { summary: RunSummary; action?: ReactNode }) {
   const known = summary.splits.filter((x) => x.pace).map((x) => x.pace!.secondsPerKm);
   const fastest = known.length ? Math.min(...known) : 0;
   const span = known.length ? Math.max(Math.max(...known) - fastest, 1) : 1;
   const H = 130;
   return (
     <Card style={{ padding: 16, gap: 10 }}>
-      <Text style={{ fontFamily: fonts.semi, fontSize: 15, color: colors.ink }}>Biểu đồ pace</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Text style={{ fontFamily: fonts.semi, fontSize: 15, color: colors.ink }}>Pace từng km</Text>
+        {action}
+      </View>
       {summary.splits.length === 0 ? (
         <Text style={s.p}>Chưa đủ dữ liệu để vẽ biểu đồ.</Text>
       ) : (
@@ -126,7 +130,6 @@ export function PaceChart({ summary }: { summary: RunSummary }) {
           })}
         </ScrollView>
       )}
-      <Text style={{ fontFamily: fonts.body, fontSize: 12, lineHeight: 17, color: colors.mut }}>Cột cao hơn là km nhanh hơn. Xanh: nhanh nhất, đỏ: chậm nhất, viền đứt: không đủ dữ liệu.</Text>
     </Card>
   );
 }

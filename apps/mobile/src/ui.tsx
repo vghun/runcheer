@@ -1,51 +1,120 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Animated, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 import { colors, fonts, s } from './theme';
+import ArrowDown from 'lucide-react-native/icons/arrow-down';
+import ArrowRight from 'lucide-react-native/icons/arrow-right';
+import Award from 'lucide-react-native/icons/award';
+import Bell from 'lucide-react-native/icons/bell';
+import Check from 'lucide-react-native/icons/check';
+import ChevronLeft from 'lucide-react-native/icons/chevron-left';
+import ChevronRight from 'lucide-react-native/icons/chevron-right';
+import Ellipsis from 'lucide-react-native/icons/ellipsis';
+import ImageIcon from 'lucide-react-native/icons/image';
+import Info from 'lucide-react-native/icons/info';
+import Lock from 'lucide-react-native/icons/lock';
+import Palette from 'lucide-react-native/icons/palette';
+import PenLine from 'lucide-react-native/icons/pen-line';
+import Plus from 'lucide-react-native/icons/plus';
+import RotateCw from 'lucide-react-native/icons/rotate-cw';
+import Scissors from 'lucide-react-native/icons/scissors';
+import Share2 from 'lucide-react-native/icons/share-2';
+import Trophy from 'lucide-react-native/icons/trophy';
 
 /**
- * Small building blocks of the "RunCheer App" design, drawn with plain Views (no SVG library, so no native rebuild):
- * round icon buttons, chevrons, the source tags (ROUTE / GPS / ESTIMATED / CONFIRMED), step titles, the main
- * buttons and the bottom sheet.
+ * Small building blocks of the "RunCheer App" design: icons (Lucide, stroke 2, coloured like the text), round icon
+ * buttons, the source tags (ROUTE / GPS / ESTIMATED / CONFIRMED / FILE), chips, the black block, step titles, the
+ * main buttons and the bottom sheet.
  */
 
-/** A chevron drawn from two borders of a turned square. */
-export function Chevron({ dir = 'right', size = 8, color = colors.ink, weight = 2 }: { dir?: 'left' | 'right'; size?: number; color?: string; weight?: number }) {
-  return (
-    <View
-      style={{
-        width: size,
-        height: size,
-        borderColor: color,
-        borderLeftWidth: dir === 'left' ? weight : 0,
-        borderBottomWidth: dir === 'left' ? weight : 0,
-        borderRightWidth: dir === 'right' ? weight : 0,
-        borderTopWidth: dir === 'right' ? weight : 0,
-        borderRadius: 1,
-        transform: [{ rotate: '45deg' }],
-        marginLeft: dir === 'left' ? size / 3 : 0,
-        marginRight: dir === 'right' ? size / 3 : 0,
-      }}
-    />
-  );
+/** The Lucide icons the app uses (mobile redesign 15/12/2026). */
+const ICONS = {
+  'arrow-down': ArrowDown,
+  'arrow-right': ArrowRight,
+  award: Award,
+  bell: Bell,
+  check: Check,
+  'chevron-left': ChevronLeft,
+  'chevron-right': ChevronRight,
+  ellipsis: Ellipsis,
+  image: ImageIcon,
+  info: Info,
+  lock: Lock,
+  palette: Palette,
+  'pen-line': PenLine,
+  plus: Plus,
+  'rotate-cw': RotateCw,
+  scissors: Scissors,
+  'share-2': Share2,
+  trophy: Trophy,
+} as const;
+export type IconName = keyof typeof ICONS;
+
+/** A Lucide icon: stroke 2, 18–22 px, the colour of the text next to it. */
+export function Icon({ name, size = 20, color = colors.ink, strokeWidth = 2 }: { name: IconName; size?: number; color?: string; strokeWidth?: number }) {
+  const C = ICONS[name];
+  return <C size={size} color={color} strokeWidth={strokeWidth} />;
 }
 
-/** Arrow out of a tray: "share". */
+/** Back / open chevron. `size` is the old drawn size (6–10); the icon is about twice that. */
+export function Chevron({ dir = 'right', size = 8, color = colors.ink, weight = 2 }: { dir?: 'left' | 'right'; size?: number; color?: string; weight?: number }) {
+  return <Icon name={dir === 'left' ? 'chevron-left' : 'chevron-right'} size={Math.round(size * 2.2)} color={color} strokeWidth={weight} />;
+}
+
+/** "Share". */
 export function ShareIcon({ color = colors.ink }: { color?: string }) {
-  return (
-    <View style={{ width: 16, height: 17, alignItems: 'center' }}>
-      <View style={{ position: 'absolute', top: 1, width: 7, height: 7, borderColor: color, borderLeftWidth: 1.8, borderTopWidth: 1.8, transform: [{ rotate: '45deg' }] }} />
-      <View style={{ position: 'absolute', top: 1, width: 1.8, height: 10, backgroundColor: color, borderRadius: 1 }} />
-      <View style={{ position: 'absolute', bottom: 0, width: 14, height: 8, borderColor: color, borderWidth: 1.8, borderTopWidth: 0, borderBottomLeftRadius: 2, borderBottomRightRadius: 2 }} />
-    </View>
-  );
+  return <Icon name="share-2" size={19} color={color} />;
 }
 
 /** A small padlock: "not open yet". */
 export function LockIcon({ color = colors.mut }: { color?: string }) {
+  return <Icon name="lock" size={13} color={color} strokeWidth={2.2} />;
+}
+
+type ChipTone = 'ac' | 'ink' | 'sf2' | 'onBlack';
+const CHIPS: Record<ChipTone, { bg: string; fg: string }> = {
+  ac: { bg: colors.ac, fg: colors.acInk },
+  ink: { bg: colors.ink, fg: colors.bg },
+  sf2: { bg: colors.sf2, fg: colors.ink },
+  onBlack: { bg: 'rgba(255,255,255,0.1)', fg: colors.onblk },
+};
+
+/** Small pill in capitals, slightly spaced ("CÒN 12 NGÀY", "PR"). Pressable when `onPress` is given. */
+export function Chip({ text, tone = 'sf2', icon, onPress, label }: { text: string; tone?: ChipTone; icon?: IconName; onPress?: () => void; label?: string }) {
+  const t = CHIPS[tone];
+  const body = (
+    <>
+      {icon ? <Icon name={icon} size={15} color={t.fg} strokeWidth={2.4} /> : null}
+      <Text style={{ fontFamily: fonts.semi, fontSize: 11.5, letterSpacing: 0.9, textTransform: 'uppercase', color: t.fg }}>{text}</Text>
+    </>
+  );
+  const box: ViewStyle = { flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingHorizontal: 12, borderRadius: 15, backgroundColor: t.bg, alignSelf: 'flex-start' };
+  if (!onPress) return <View style={box} accessibilityLabel={label}>{body}</View>;
   return (
-    <View style={{ width: 10, height: 12, alignItems: 'center' }}>
-      <View style={{ width: 7, height: 6, borderColor: color, borderWidth: 1.6, borderBottomWidth: 0, borderTopLeftRadius: 4, borderTopRightRadius: 4 }} />
-      <View style={{ width: 10, height: 7, borderRadius: 2, borderWidth: 1.6, borderColor: color }} />
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label ?? text} hitSlop={6} style={({ pressed }) => [box, { opacity: pressed ? 0.75 : 1 }]}>
+      {body}
+    </Pressable>
+  );
+}
+
+/**
+ * The black block for a screen's main figures: faint diagonal stripes and a lime slash cut at the top left edge,
+ * like a race bib. Children sit above the stripes.
+ */
+export function BlackBlock({ children, style, slash = true }: { children: ReactNode; style?: StyleProp<ViewStyle>; slash?: boolean }) {
+  return (
+    <View style={[{ backgroundColor: colors.blk, borderRadius: 26, overflow: 'hidden' }, style]}>
+      <View pointerEvents="none" style={{ position: 'absolute', left: -300, top: -300, width: 1200, height: 1200, flexDirection: 'row', gap: 26, transform: [{ rotate: '22deg' }] }}>
+        {Array.from({ length: 42 }, (_, i) => (
+          <View key={i} style={{ width: 2, height: '100%', backgroundColor: 'rgba(205,242,63,0.05)' }} />
+        ))}
+      </View>
+      {slash ? (
+        <View pointerEvents="none" style={{ position: 'absolute', left: 18, top: 0, flexDirection: 'row' }}>
+          <View style={{ width: 78, height: 5, backgroundColor: colors.ac }} />
+          <View style={{ width: 0, height: 0, borderTopWidth: 5, borderTopColor: colors.ac, borderRightWidth: 8, borderRightColor: 'transparent' }} />
+        </View>
+      ) : null}
+      {children}
     </View>
   );
 }
@@ -138,7 +207,7 @@ const BTN: Record<BtnTone, { bg: string; fg: string }> = {
 };
 
 /** The main buttons: 56 px, rounded 18, a spinner while busy. */
-export function Button({ title, onPress, tone = 'accent', busy, disabled, style, height = 56 }: { title: string; onPress: () => void; tone?: BtnTone; busy?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle>; height?: number }) {
+export function Button({ title, onPress, tone = 'accent', busy, disabled, style, height = 56, icon }: { title: string; onPress: () => void; tone?: BtnTone; busy?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle>; height?: number; icon?: IconName }) {
   const t = BTN[tone];
   return (
     <Pressable
@@ -152,7 +221,7 @@ export function Button({ title, onPress, tone = 'accent', busy, disabled, style,
         style,
       ]}
     >
-      {busy ? <ActivityIndicator color={t.fg} size="small" /> : null}
+      {busy ? <ActivityIndicator color={t.fg} size="small" /> : icon ? <Icon name={icon} size={18} color={t.fg} /> : null}
       <Text style={{ color: t.fg, fontFamily: fonts.semi, fontSize: height >= 54 ? 16 : 14.5 }}>{title}</Text>
     </Pressable>
   );

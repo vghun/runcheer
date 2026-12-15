@@ -1,13 +1,16 @@
-// One import per weight, so only these six font files are bundled with the app.
+// One import per weight, so only these font files are bundled with the app.
 import { BeVietnamPro_400Regular } from '@expo-google-fonts/be-vietnam-pro/400Regular';
 import { BeVietnamPro_500Medium } from '@expo-google-fonts/be-vietnam-pro/500Medium';
 import { BeVietnamPro_600SemiBold } from '@expo-google-fonts/be-vietnam-pro/600SemiBold';
 import { BeVietnamPro_700Bold } from '@expo-google-fonts/be-vietnam-pro/700Bold';
 import { BricolageGrotesque_700Bold } from '@expo-google-fonts/bricolage-grotesque/700Bold';
+import { Manrope_600SemiBold } from '@expo-google-fonts/manrope/600SemiBold';
+import { Manrope_700Bold } from '@expo-google-fonts/manrope/700Bold';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
+import * as Notifications from 'expo-notifications';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, AppState, View } from 'react-native';
 import { CreateRaceScreen } from './src/screens/create-race-screen';
 import { HomeScreen } from './src/screens/home-screen';
 import { RaceDetailScreen } from './src/screens/race-detail-screen';
@@ -17,12 +20,16 @@ import { PeopleScreen, PersonScreen } from './src/screens/people-screen';
 import { CoachGroupScreen, CoachListScreen } from './src/screens/coach-screen';
 import { TrainingTodayScreen } from './src/screens/training-today-screen';
 import { TrainingScreen } from './src/screens/training-screen';
+import type { TrainingTab } from './src/plan-ui';
 import { LoginScreen } from './src/screens/login-screen';
 import { ProfileScreen } from './src/screens/profile-screen';
 import { RegisterScreen } from './src/screens/register-screen';
 import { RunScreen } from './src/screens/run-screen';
 import { ShareScreen } from './src/screens/share-screen';
 import { clearAuth, readAuth, runStore } from './src/storage';
+import { CelebrationHost } from './src/celebrate';
+import { checkCoachFeedback, registerCoachFeedbackTask } from './src/coach-feedback';
+import { MapThumbMaker } from './src/route-map-thumbs';
 import { colors } from './src/theme';
 
 type Screen =
@@ -45,6 +52,9 @@ type Screen =
   /** `back` is where "Quay lại" returns to: the share screen opens from home, the run screen and a race. */
   | { name: 'share'; back: 'home' | 'run' | { raceId: string }; displayName: string };
 
+/** While the app is open, the coach's phone asks for new replies this often. Proposed value. */
+const FEEDBACK_POLL_MS = 60_000;
+
 export default function App() {
   const [screen, setScreen] = useState<Screen>({ name: 'boot' });
   // Fonts are bundled with the app (no network); if loading fails the system font is used instead.
@@ -54,6 +64,8 @@ export default function App() {
     BeVietnamPro_500Medium,
     BeVietnamPro_600SemiBold,
     BeVietnamPro_700Bold,
+    Manrope_600SemiBold,
+    Manrope_700Bold,
   });
   const fontsReady = fontsLoaded || fontError !== null;
 
@@ -72,7 +84,36 @@ export default function App() {
     const auth = await readAuth();
     setScreen(auth ? { name: 'home', displayName: auth.displayName } : { name: 'login' });
   };
+  // Tapping a notification: a morning workout reminder opens Today, a member's reply opens the coach's group
+  // (not during a run, nor before signing in).
+  useEffect(() => {
+    const sub = Notifications.addNotificationResponseReceivedListener((r) => {
+      const data = r.notification.request.content.data as { open?: unknown; groupId?: unknown } | undefined;
+      const to = (displayName: string): Screen | undefined =>
+        data?.open === 'today' ? { name: 'today', displayName }
+        : data?.open === 'coachGroup' && typeof data.groupId === 'string' ? { name: 'coachGroup', groupId: data.groupId, displayName }
+        : data?.open === 'coach' ? { name: 'coach', displayName }
+        : undefined;
+      setScreen((s) => ('displayName' in s && s.name !== 'run' ? to(s.displayName) ?? s : s));
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Members' replies for a coach: when the app opens or comes back, every minute while open, and in the background.
+  const signedIn = 'displayName' in screen && screen.name !== 'run';
+  useEffect(() => {
+    if (!signedIn) return;
+    void checkCoachFeedback();
+    void registerCoachFeedbackTask();
+    const timer = setInterval(() => { if (AppState.currentState === 'active') void checkCoachFeedback(); }, FEEDBACK_POLL_MS);
+    const sub = AppState.addEventListener('change', (state) => { if (state === 'active') void checkCoachFeedback(); });
+    return () => { clearInterval(timer); sub.remove(); };
+  }, [signedIn]);
+
   const toHomeScreen = (displayName: string) => setScreen({ name: 'home', displayName });
+  /** Tập luyện is one screen with three tabs (redesign 15/12/2026); each tab keeps its own route. */
+  const toTrainingTab = (tab: TrainingTab, displayName: string) =>
+    setScreen(tab === 'today' ? { name: 'today', displayName } : tab === 'plan' ? { name: 'training', displayName } : { name: 'coach', displayName });
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -107,17 +148,10 @@ export default function App() {
         <PeopleScreen onBack={() => toHomeScreen(screen.displayName)} onOpenPerson={(personId) => setScreen({ name: 'person', personId, displayName: screen.displayName })} onSignedOut={signOut} />
       ) : null}
       {fontsReady && screen.name === 'person' ? <PersonScreen personId={screen.personId} onBack={() => setScreen({ name: 'people', displayName: screen.displayName })} onSignedOut={signOut} /> : null}
-      {fontsReady && screen.name === 'today' ? (
-        <TrainingTodayScreen
-          onBack={() => toHomeScreen(screen.displayName)}
-          onCalendar={() => setScreen({ name: 'training', displayName: screen.displayName })}
-          onCoach={() => setScreen({ name: 'coach', displayName: screen.displayName })}
-          onSignedOut={signOut}
-        />
-      ) : null}
-      {fontsReady && screen.name === 'training' ? <TrainingScreen onBack={() => setScreen({ name: 'today', displayName: screen.displayName })} onSignedOut={signOut} /> : null}
+      {fontsReady && screen.name === 'today' ? <TrainingTodayScreen onBack={() => toHomeScreen(screen.displayName)} onTab={(tab) => toTrainingTab(tab, screen.displayName)} onSignedOut={signOut} /> : null}
+      {fontsReady && screen.name === 'training' ? <TrainingScreen onBack={() => toHomeScreen(screen.displayName)} onTab={(tab) => toTrainingTab(tab, screen.displayName)} onSignedOut={signOut} /> : null}
       {fontsReady && screen.name === 'coach' ? (
-        <CoachListScreen onBack={() => setScreen({ name: 'today', displayName: screen.displayName })} onOpen={(groupId) => setScreen({ name: 'coachGroup', groupId, displayName: screen.displayName })} onSignedOut={signOut} />
+        <CoachListScreen onBack={() => toHomeScreen(screen.displayName)} onTab={(tab) => toTrainingTab(tab, screen.displayName)} onOpen={(groupId) => setScreen({ name: 'coachGroup', groupId, displayName: screen.displayName })} onSignedOut={signOut} />
       ) : null}
       {fontsReady && screen.name === 'coachGroup' ? (
         <CoachGroupScreen groupId={screen.groupId} onBack={() => setScreen({ name: 'coach', displayName: screen.displayName })} onSignedOut={signOut} />
@@ -169,6 +203,8 @@ export default function App() {
           onSignedOut={signOut}
         />
       ) : null}
+      {fontsReady ? <MapThumbMaker /> : null}
+      {fontsReady ? <CelebrationHost /> : null}
     </View>
   );
 }
