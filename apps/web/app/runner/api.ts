@@ -81,8 +81,18 @@ export interface ShareLink {
   status: 'ACTIVE' | 'REVOKED';
 }
 
+/** A real race ("Giải chạy") or a training run the Runner lets people watch. Absent: a race made before kinds (asked once). */
+export type RaceKind = 'EVENT' | 'TRAINING';
+export type EventDistance = '5K' | '10K' | 'HALF' | 'FULL' | 'OTHER';
+export interface RaceKindInfo {
+  kind?: RaceKind;
+  eventDistance?: EventDistance;
+  eventMeters?: number;
+  bib?: string;
+}
+
 /** FR-063. DRAFT/SHARED: not started yet. */
-export interface RaceSummary {
+export interface RaceSummary extends RaceKindInfo {
   id: string;
   name: string;
   scheduledStartAt: number;

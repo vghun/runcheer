@@ -138,7 +138,7 @@ export function canvasPng(canvas: HTMLCanvasElement): Promise<Blob> {
 
 /**
  * The mark of RunCheer images: the Runner's line, a thin companion line beside it with a tick at each km, meeting at
- * the finish dot; a ring at the start. Used by the share image and the certificate.
+ * the finish dot; a ring at the start. Used by the share image and the award.
  */
 export function drawRouteMark(ctx: CanvasRenderingContext2D, layout: ShareRouteLayout, c: { line: string; buddy: string }, scale = 1): void {
   const line = (pts: readonly Pt[], w: number, color: string) => {

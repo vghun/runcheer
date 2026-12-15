@@ -8,6 +8,7 @@ import { formatKm, formatMeters } from '../format';
 import { MapSwitch, type MapMode } from '../map-switch';
 import { RouteMap } from '../route-map';
 import { RouteMap3D } from '../route-map-3d';
+import { kindBody, RaceKindFields, type KindDraft } from './race-kind';
 import { RunnerShell, useRunner } from './runner-shell';
 
 type Ready = Extract<PreparedRoute, { status: 'READY' }>;
@@ -29,6 +30,7 @@ function NewRun() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [mapMode, setMapMode] = useState<MapMode>('2d');
+  const [kind, setKind] = useState<KindDraft>({ otherKm: '', bib: '' });
 
   const views = useMemo(() => (picked.kind === 'ready' ? classifyCheckpoints(picked.checkpoints, undefined) : []), [picked]);
 
@@ -51,10 +53,12 @@ function NewRun() {
     const scheduledStartAt = new Date(startLocal).getTime();
     if (!raceName.trim()) return setError('Hãy đặt tên cho race.');
     if (!Number.isFinite(scheduledStartAt)) return setError('Hãy chọn ngày giờ xuất phát.');
+    const k = kindBody(kind);
+    if (!k.ok) return setError(k.message);
     setBusy(true);
     setError(undefined);
     try {
-      const r = await call<{ race: { id: string } }>('/races', { method: 'POST', json: { name: raceName.trim(), scheduledStartAt, ...picked.payload } });
+      const r = await call<{ race: { id: string } }>('/races', { method: 'POST', json: { name: raceName.trim(), scheduledStartAt, ...k.body, ...picked.payload } });
       router.push(`/runs/${r.race.id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Có lỗi xảy ra.');
@@ -164,6 +168,7 @@ function NewRun() {
                 void create();
               }}
             >
+              <RaceKindFields value={kind} onChange={setKind} disabled={busy} />
               <div>
                 <label htmlFor="race">Tên race <span className="rn-label-note">· cổ động viên thấy tên này</span></label>
                 <input id="race" type="text" required maxLength={200} value={raceName} onChange={(e) => setRaceName(e.target.value)} />

@@ -593,3 +593,36 @@ a.pp-who:hover b { text-decoration: underline; }
   .pr-cert { grid-column: 1 / -1; justify-self: start; }
   .pr-val { grid-column: 1 / -1; }
 }
+.aw-canvas { width: 100%; height: auto; display: block; border-radius: 18px; margin-bottom: 14px; background: #141517; }
+
+/* Race kinds (Giải chạy / Buổi tập) */
+.rk-fields { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 12px; min-width: 0; }
+.rk-fields legend { font-size: 13px; font-weight: 600; color: var(--mute); margin-bottom: 8px; padding: 0; }
+.rk-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.rk-kinds button { text-align: left; border: 1.5px solid var(--line-strong); background: var(--sf); border-radius: 18px; padding: 14px 16px; display: grid; gap: 4px; cursor: pointer; font: inherit; color: inherit; }
+.rk-kinds button b { font-size: 16px; }
+.rk-kinds button small { color: var(--mute); font-size: 13px; line-height: 1.35; }
+.rk-kinds button.on { border-color: var(--ink); background: var(--ac); }
+.rk-kinds button.on small { color: var(--ink); }
+.rk-dists { display: flex; flex-wrap: wrap; gap: 8px; }
+.rk-dists button { border: 1.5px solid var(--line-strong); background: transparent; border-radius: 999px; padding: 8px 16px; font: inherit; font-weight: 600; cursor: pointer; color: inherit; min-height: 40px; }
+.rk-dists button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.rk-chip { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--mute); white-space: nowrap; }
+.rk-chip.event { background: var(--ink); color: var(--ac); border-color: var(--ink); }
+.rk-prompt { border: 1.5px dashed var(--line-strong); border-radius: 20px; padding: 16px; margin: 12px 0; }
+.rk-prompt > p { margin: 0 0 12px; }
+.hs-filter { display: flex; gap: 8px; margin: 4px 0 14px; flex-wrap: wrap; }
+.hs-filter button { border: 1.5px solid var(--line-strong); background: transparent; border-radius: 999px; padding: 6px 14px; font: inherit; font-weight: 600; cursor: pointer; color: inherit; min-height: 36px; }
+.hs-filter button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.aw-note { border-radius: 18px; padding: 12px 16px; margin: 12px 0 0; background: var(--ink); color: #fff; }
+.aw-note b { color: var(--ac); }
+.aw-note.off { background: transparent; color: inherit; border: 1.5px dashed var(--line-strong); }
+.aw-note.off b { color: inherit; }
+@media (max-width: 560px) { .rk-kinds { grid-template-columns: 1fr; } }
+.rl-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.rl-tags .rl-state { margin: 0; }
+.aw-compare { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: center; margin: 8px 0 14px; }
+.aw-compare > div { border: 1px solid var(--line-strong); border-radius: 16px; padding: 12px 14px; display: grid; gap: 2px; }
+.aw-compare small { color: var(--mut); font-size: 12px; }
+.aw-compare b { font-size: 22px; }
+.aw-compare span { font-size: 13px; color: var(--mut); }

@@ -1,5 +1,7 @@
 'use client';
 
+import { AwardNote, ReplaceWithFileButton, type AwardView, type ResultRace } from './award-note';
+import { KindChip } from './race-kind';
 import { RunRecords } from './records';
 import { ShareImageButton, shareInputOf } from './share-image';
 import {
@@ -39,7 +41,15 @@ export interface RunResult {
   metrics?: MetricSample[];
   /** The planned route of the race an imported run belongs to. */
   raceRoute?: { points: LatLon[] };
+  /** The race this run belongs to, with what the Runner said it is (own results only). */
+  race?: ResultRace;
+  /** Whether the race earned the award (own results only; the award itself is in the app). */
+  award?: AwardView;
 }
+
+/** History filter (owner's decision 14/12/2026): races ("Giải chạy") and everything else ("Tập"). */
+type Filter = 'ALL' | 'EVENT' | 'TRAINING';
+const isEvent = (r: RunResult) => r.race?.kind === 'EVENT';
 
 /** What the history shows for one run: from the app's estimated progress (ESTIMATED) or from a watch file (FILE). */
 export interface RunView {
@@ -104,7 +114,7 @@ export function FileTag({ label }: { label?: string | undefined }) {
 
 const SourceTag = ({ view }: { view: RunView }) => (view.file ? <FileTag label={view.sourceLabel} /> : <EstTag />);
 
-/** "Lịch sử" has two parts (owner's decision 14/12/2026): the runs, and the personal records with certificates. */
+/** "Lịch sử" has two parts (owner's decision 14/12/2026): the runs, and the personal records. */
 export function HistoryTabs({ on }: { on: 'runs' | 'records' }) {
   return (
     <nav className="tt-tabs" aria-label="Lịch sử">
@@ -131,6 +141,8 @@ function HistoryList() {
   const [missed, setMissed] = useState<RaceSummary[]>([]);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
+  const [filter, setFilter] = useState<Filter>('ALL');
+  const shown = rows?.filter((r) => filter === 'ALL' || (filter === 'EVENT') === isEvent(r.result));
 
   useEffect(() => {
     void (async () => {
@@ -176,7 +188,23 @@ function HistoryList() {
             Chưa có buổi chạy nào kết thúc. Kết quả sẽ hiện ở đây sau mỗi race. Buổi đã chạy bằng đồng hồ Garmin hay Strava: <Link href="/history/import">thêm từ file</Link>.
           </p>
         )}
-        {rows && rows.length > 0 && <RunRows rows={rows} hrefOf={(id) => `/history/${id}`} />}
+        {rows && rows.length > 0 && (
+          <div className="hs-filter" role="group" aria-label="Lọc">
+            {(
+              [
+                ['ALL', 'Tất cả'],
+                ['EVENT', 'Giải chạy'],
+                ['TRAINING', 'Tập'],
+              ] as const
+            ).map(([key, label]) => (
+              <button key={key} type="button" className={filter === key ? 'on' : ''} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {shown && shown.length > 0 && <RunRows rows={shown} hrefOf={(id) => `/history/${id}`} />}
+        {rows && rows.length > 0 && shown?.length === 0 && <p className="rn-empty">{filter === 'EVENT' ? 'Chưa có giải chạy nào.' : 'Chưa có buổi tập nào.'}</p>}
         <p className="sp-legend">
           <EstTag /> Buổi ghi bằng RunCheer: cự ly đo dọc tuyến GPX từ vị trí GPS đã khớp tuyến, có thể khác số trên đồng hồ. <FileTag /> Buổi thêm từ file: số của đồng hồ.
         </p>
@@ -220,7 +248,9 @@ export function RunRows({ rows, hrefOf }: { rows: Array<{ result: RunResult; vie
             </span>
             <span className="hs-name">
               {titleOf(result)}
-              <small className="hs-src">{view.file ? view.sourceLabel : 'Ghi bằng RunCheer · ước tính'}</small>
+              <small className="hs-src">
+                {result.race || result.award ? <KindChip info={result.race} /> : null} {view.file ? view.sourceLabel : 'Ghi bằng RunCheer · ước tính'}
+              </small>
             </span>
             <span className="hs-nums">
               <span><b>{km(view.distanceMeters)}</b> km</span>
@@ -251,12 +281,13 @@ export function RunResultView({ path, back, own = false }: { path: string; back:
   const { call } = useRunner();
   const [result, setResult] = useState<RunResult>();
   const [error, setError] = useState<string>();
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     call<RunResult>(path)
       .then(setResult)
       .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Không tải được kết quả.'));
-  }, [call, path]);
+  }, [call, path, reload]);
 
   if (error) return <section className="sp-section"><p className="rn-err" role="alert">{error}</p><Link href={back.href}>← {back.label}</Link></section>;
   if (!result) return <section className="sp-section"><p className="rn-empty">Đang tải…</p></section>;
@@ -271,6 +302,7 @@ export function RunResultView({ path, back, own = false }: { path: string; back:
       <section className="sp-section">
         <Link href={back.href} className="hs-back">← {back.label}</Link>
         <h1 className="hs-title">{titleOf(result)}</h1>
+        {own && (result.race || result.award) ? <KindChip info={result.race} /> : null}
         <p className="hs-sub">
           {dateText(result.session.startedAt)} · bắt đầu {timeText(result.session.startedAt)}
           {live ? ' · đang chạy' : ''}
@@ -290,10 +322,14 @@ export function RunResultView({ path, back, own = false }: { path: string; back:
           <p className="sp-legend">{tag} Tính dọc tuyến GPX từ tiến độ ước tính. Tổng thời gian tính tới lúc tới điểm xa nhất, không gồm lúc đứng chờ trước khi bấm Kết thúc.</p>
         )}
         {own && !live ? (
-          <div className="rn-actions hs-share">
-            {shareInput ? <ShareImageButton input={shareInput} /> : null}
-            <RunRecords row={{ result, view }} />
-          </div>
+          <>
+            <AwardNote result={result} view={view} onChanged={() => setReload((n) => n + 1)} />
+            <div className="rn-actions hs-share">
+              {shareInput ? <ShareImageButton input={shareInput} /> : null}
+              {!view.file ? <ReplaceWithFileButton result={result} view={view} onChanged={() => setReload((n) => n + 1)} /> : null}
+              <RunRecords row={{ result, view }} />
+            </div>
+          </>
         ) : null}
       </section>
 

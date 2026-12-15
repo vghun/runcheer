@@ -21,6 +21,7 @@ import { PROFILE_OVERLAY_INSET, ProfileOverlay } from '../profile-overlay';
 import { RouteMap } from '../route-map';
 import { RouteMap3D } from '../route-map-3d';
 import type { RaceDetail, RaceSummary } from './api';
+import { draftOf, KindChip, KindPrompt, kindBody, RaceKindFields, type KindDraft } from './race-kind';
 import { RunnerShell, useRunner } from './runner-shell';
 
 type Ready = Extract<PreparedRoute, { status: 'READY' }>;
@@ -145,6 +146,7 @@ function Race({ raceId }: { raceId: string }) {
   const [startLocal, setStartLocal] = useState('');
   const [gpx, setGpx] = useState<NewGpx>({ kind: 'idle' });
   const [fresh, setFresh] = useState<string>();
+  const [kind, setKind] = useState<KindDraft>({ otherKm: '', bib: '' });
 
   const load = useCallback(async () => {
     try {
@@ -152,6 +154,7 @@ function Race({ raceId }: { raceId: string }) {
       setRace(r.race);
       setName(r.race.name);
       setStartLocal(toLocalInput(r.race.scheduledStartAt));
+      setKind(draftOf(r.race));
     } catch (e) {
       setRace(null);
       setError(e instanceof Error ? e.message : 'Không tải được race.');
@@ -175,6 +178,7 @@ function Race({ raceId }: { raceId: string }) {
       setRace(r.race);
       setName(r.race.name);
       setStartLocal(toLocalInput(r.race.scheduledStartAt));
+      setKind(draftOf(r.race));
       setGpx({ kind: 'idle' });
       setSaved(done);
     } catch (e) {
@@ -226,6 +230,8 @@ function Race({ raceId }: { raceId: string }) {
   const newStart = new Date(startLocal).getTime();
   const nameChanged = name.trim() !== race.name;
   const startChanged = Number.isFinite(newStart) && newStart !== race.scheduledStartAt;
+  const kindNow = kindBody(kind);
+  const kindChanged = race.kind !== undefined && JSON.stringify(kindNow.ok ? kindNow.body : null) !== JSON.stringify((kindBody(draftOf(race)) as { body?: unknown }).body ?? null);
 
   const deleteRace = () => {
     if (!confirm(`Xoá race "${race.name}"? Liên kết của race ngừng hoạt động ngay; buổi chạy đã ghi (nếu có) cũng bị xoá. Không khôi phục được.`)) return;
@@ -247,6 +253,7 @@ function Race({ raceId }: { raceId: string }) {
         <div className="rd-title">
           <span className={`rd-status s-${race.status.toLowerCase()}`}>Race · {RACE_STATUS[race.status]}</span>
           <h1 className="rn-h1">{race.name}</h1>
+          {race.kind ? <KindChip info={race} /> : null}
           <span className="rd-when">
             Xuất phát dự kiến <b>{when(race.scheduledStartAt)}</b>
             {race.startedAt !== undefined && ` · bắt đầu thật lúc ${clock(race.startedAt)} ${race.startedBy === 'AUTO_GPS' ? '(tự động theo GPS)' : '(bấm tay)'}`}
@@ -270,6 +277,8 @@ function Race({ raceId }: { raceId: string }) {
           </div>
         </div>
       )}
+
+      {!race.kind ? <KindPrompt raceName={race.name} onSave={(body) => save(body, 'Đã lưu loại race.')} /> : null}
 
       <div className="rd-grid">
         <div className="rd-map">
@@ -366,9 +375,14 @@ function Race({ raceId }: { raceId: string }) {
                   e.preventDefault();
                   if (!name.trim()) return setError('Hãy đặt tên cho race.');
                   if (!Number.isFinite(newStart)) return setError('Hãy chọn ngày giờ xuất phát.');
-                  void save({ ...(nameChanged ? { name: name.trim() } : {}), ...(startChanged ? { scheduledStartAt: newStart } : {}) }, 'Đã lưu tên và giờ xuất phát.');
+                  if (kindChanged && !kindNow.ok) return setError(kindNow.message);
+                  void save(
+                    { ...(nameChanged ? { name: name.trim() } : {}), ...(startChanged ? { scheduledStartAt: newStart } : {}), ...(kindChanged && kindNow.ok ? kindNow.body : {}) },
+                    'Đã lưu thay đổi.',
+                  );
                 }}
               >
+                {race.kind ? <RaceKindFields value={kind} onChange={setKind} disabled={busy} /> : null}
                 <div>
                   <label htmlFor="race-name">Tên race</label>
                   <input id="race-name" type="text" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
@@ -378,7 +392,7 @@ function Race({ raceId }: { raceId: string }) {
                   <input id="race-start" type="datetime-local" value={startLocal} onChange={(e) => setStartLocal(e.target.value)} />
                 </div>
                 <div className="rn-actions">
-                  <button className="sp-btn" type="submit" disabled={busy || (!nameChanged && !startChanged)}>Lưu thay đổi</button>
+                  <button className="sp-btn" type="submit" disabled={busy || (!nameChanged && !startChanged && !kindChanged)}>Lưu thay đổi</button>
                 </div>
               </form>
             </>

@@ -8,6 +8,7 @@ import { type RaceSummary, type SessionSummary, type ShareLink } from './api';
 import { Avatar } from './avatar';
 import { Cover } from './cover';
 import { TAGLINE, TAGLINE_VI } from '../chrome';
+import { KindChip } from './race-kind';
 import { RunnerShell, useRunner } from './runner-shell';
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
@@ -250,7 +251,10 @@ function Runs() {
                       <small>
                         Xuất phát {when(r.scheduledStartAt)} · <b>{countdown(r.scheduledStartAt, now)}</b>
                       </small>
-                      <span className={`rl-state${r.status === 'SHARED' ? ' ok' : ''}`}>{r.status === 'SHARED' ? 'ĐÃ CÓ LIÊN KẾT' : 'CHƯA CHIA SẺ'}</span>
+                      <span className="rl-tags">
+                        {r.kind ? <KindChip info={r} /> : <Link href={`/runs/${r.id}`} className="rk-chip">Chưa chọn loại</Link>}
+                        <span className={`rl-state${r.status === 'SHARED' ? ' ok' : ''}`}>{r.status === 'SHARED' ? 'ĐÃ CÓ LIÊN KẾT' : 'CHƯA CHIA SẺ'}</span>
+                      </span>
                     </div>
                     <div className="rl-actions">
                       <Link href={`/runs/${r.id}`} className="sp-btn rl-sm">Chi tiết · 3D</Link>

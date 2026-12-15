@@ -29,7 +29,7 @@ interface CheerView {
 
 type When = 'KM' | 'CHECKPOINT' | 'ELAPSED';
 
-function browserKey(): string {
+export function browserKey(): string {
   let key = window.localStorage.getItem(CHEER_KEY);
   if (!key || !/^[A-Za-z0-9_-]{32,128}$/.test(key)) {
     const bytes = crypto.getRandomValues(new Uint8Array(32));
