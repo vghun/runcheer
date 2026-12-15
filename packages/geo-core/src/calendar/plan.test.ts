@@ -156,6 +156,53 @@ describe('workoutSteps', () => {
     expect(steps('TLX 2 km, hrm')).toEqual({ summary: undefined, steps: ['TLX 2 km', 'Hrm'] });
   });
 
+  it("reads a numbered list as the owner writes it: one step per number, the video under it as a button", () => {
+    const text = [
+      'Bài B (thứ 4)',
+      '1. Squat: 3 x 12, xuống chậm 3 giây',
+      'https://www.youtube.com/results?search_query=tempo+squat+bodyweight+form',
+      '2. Bước lùi (reverse lunge): 3 x 10 mỗi chân',
+      'https://www.youtube.com/results?search_query=reverse+lunge+proper+form',
+      '3. Bước lên ghế đá/bậc thềm: 3 x 10 mỗi chân',
+      '4. RDL 1 chân: 3 x 8 mỗi chân, vịn ghế nếu cần',
+      'https://www.youtube.com/results?search_query=single+leg+romanian+deadlift+bodyweight+form',
+    ].join('\n');
+    const r = workoutSteps(text);
+    expect(r.summary).toBe('Bài B (thứ 4)');
+    expect(r.steps.map(show)).toEqual([
+      'Squat: 3 x 12, xuống chậm 3 giây',
+      'Bước lùi: 3 x 10 mỗi chân (reverse lunge)',
+      'Bước lên ghế đá/bậc thềm: 3 x 10 mỗi chân',
+      'RDL 1 chân: 3 x 8 mỗi chân, vịn ghế nếu cần',
+    ]);
+    expect(r.steps.map((s) => s.links)).toEqual([
+      [{ href: 'https://www.youtube.com/results?search_query=tempo+squat+bodyweight+form', label: 'Video trên YouTube' }],
+      [{ href: 'https://www.youtube.com/results?search_query=reverse+lunge+proper+form', label: 'Video trên YouTube' }],
+      undefined,
+      [{ href: 'https://www.youtube.com/results?search_query=single+leg+romanian+deadlift+bodyweight+form', label: 'Video trên YouTube' }],
+    ]);
+  });
+
+  it('a link never becomes a step: on its own line, in brackets, or without https', () => {
+    const r = workoutSteps('KĐ 2 km\nhttps://youtu.be/abc\nSquat 3 x 12 (youtube.com/watch?v=x1)\nTL 1 km (xem vimeo.com/123)');
+    expect(r.steps.map(show)).toEqual(['Khởi động 2 km', 'Squat 3 x 12', 'Thả lỏng 1 km (xem)']);
+    expect(r.steps.map((s) => s.links?.map((l) => [l.href, l.label]))).toEqual([
+      [['https://youtu.be/abc', 'Video trên YouTube']],
+      [['https://youtube.com/watch?v=x1', 'Video trên YouTube']],
+      [['https://vimeo.com/123', 'vimeo.com']],
+    ]);
+    expect(workoutSteps('javascript:alert(1)').steps.flatMap((s) => s.links ?? [])).toEqual([]);
+  });
+
+  it('keeps a decimal comma and a repeated bracket together', () => {
+    expect(workoutSteps('Chạy 5,5 km nhẹ, TL 1 km').steps.map(show)).toEqual(['Chạy 5,5 km nhẹ', 'Thả lỏng 1 km']);
+    expect(workoutSteps('KĐ 15 phút\n3×(2 km @4:50 nghỉ 3 phút)\nTL 10 phút').steps.map(show)).toEqual([
+      'Khởi động 15 phút',
+      '3×2 km **@4:50** nghỉ 3 phút',
+      'Thả lỏng 10 phút',
+    ]);
+  });
+
   it("gives steps for the Runner's own fixed-field workouts", () => {
     expect(ownWorkoutSteps({ type: 'INTERVAL', intervals: { reps: 6, repMeters: 800, repPaceSecondsPerKm: 240, restSeconds: 90 } }).steps.map(show)).toEqual([
       '6 × 800 m **@4:00**',

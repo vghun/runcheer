@@ -1,7 +1,7 @@
-import { describeWorkout, isPlanItem, planTone, PLAN_TONES, workoutTypeInfo, type AssignedWorkout, type FocusItem, type PersonalPlanDay, type WorkoutStatus, type WorkoutSteps } from '@runcheer/geo-core';
+import { describeWorkout, isPlanItem, planTone, PLAN_TONES, workoutTypeInfo, type AssignedWorkout, type FocusItem, type PersonalPlanDay, type StepLink, type WorkoutStatus, type WorkoutSteps } from '@runcheer/geo-core';
 import { celebrate } from './celebrate';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, Text, TextInput, View } from 'react-native';
+import { Alert, Linking, Pressable, Text, TextInput, View } from 'react-native';
 import { ApiError, joinGroup, leaveGroup, myGroups, previewInvite, updateMyAssignment, updatePlanDay, type JoinedGroup } from './api';
 import { colors, fonts, s } from './theme';
 import { Button, Icon } from './ui';
@@ -39,6 +39,35 @@ export function TrainingTabs({ active, onTab }: { active: TrainingTab; onTab: (t
   );
 }
 
+/** Links written with a step (a demo video): a pill that opens the browser or the YouTube app. */
+function StepLinks({ links, dark = false }: { links?: StepLink[]; dark?: boolean }) {
+  if (!links?.length) return null;
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+      {links.map((l) => (
+        <Pressable
+          key={l.href}
+          accessibilityRole="link"
+          accessibilityLabel={`Mở ${l.label}`}
+          onPress={() => void Linking.openURL(l.href).catch(() => Alert.alert('Không mở được liên kết', l.href))}
+          style={({ pressed }) => ({
+            flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34, paddingHorizontal: 12, borderRadius: 999,
+            backgroundColor: pressed ? colors.ac : dark ? 'rgba(255,255,255,0.12)' : colors.sf,
+            borderWidth: dark ? 0 : 1, borderColor: colors.line,
+          })}
+        >
+          {({ pressed }) => (
+            <>
+              <Text style={{ fontSize: 10, color: pressed ? colors.acInk : dark ? colors.onblk : colors.ink }}>▶</Text>
+              <Text style={{ fontFamily: fonts.semi, fontSize: 13, color: pressed ? colors.acInk : dark ? colors.onblk : colors.ink }}>{l.label}</Text>
+            </>
+          )}
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 /**
  * The steps of a workout, in the order to run them. On the black block (`dark`) a vertical timeline: the main step
  * (the one with a target pace) is marked in lime. Elsewhere numbered cards.
@@ -71,6 +100,7 @@ export function StepsList({ steps, dark = false, accent }: { steps: WorkoutSteps
                   )}
                 </Text>
                 {st.note ? <Text style={{ fontFamily: fonts.body, fontSize: 13, lineHeight: 19, color: colors.blkmut }}>{st.note}</Text> : null}
+                <StepLinks links={st.links} dark />
               </View>
             </View>
           );
@@ -97,6 +127,7 @@ export function StepsList({ steps, dark = false, accent }: { steps: WorkoutSteps
               )}
             </Text>
             {st.note ? <Text style={{ fontFamily: fonts.body, fontSize: 13.5, lineHeight: 21, color: colors.mut }}>{st.note}</Text> : null}
+            <StepLinks links={st.links} />
           </View>
         </View>
       ))}

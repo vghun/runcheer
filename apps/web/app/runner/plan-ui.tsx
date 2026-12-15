@@ -45,6 +45,15 @@ export function StepsList({ steps, big = false }: { steps: WorkoutSteps; big?: b
                   {s.segments.map((g, j) => (g.pace ? <strong key={j} className="pl-pace">{g.text}</strong> : <span key={j}>{g.text} </span>))}
                 </p>
                 {s.note && <p className="pl-note">{s.note}</p>}
+                {s.links && s.links.length > 0 && (
+                  <div className="pl-links">
+                    {s.links.map((l) => (
+                      <a key={l.href} className="pl-link" href={l.href} target="_blank" rel="noopener noreferrer">
+                        <span aria-hidden>▶</span> {l.label}
+                      </a>
+                    ))}
+                  </div>
+                )}
               </div>
             </li>
           ))}

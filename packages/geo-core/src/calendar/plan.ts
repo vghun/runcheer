@@ -302,14 +302,23 @@ export interface StepSegment {
   pace?: boolean;
 }
 
+/** A link written in the description (a demo video, say): tappable, never a step of its own. Only http(s). */
+export interface StepLink {
+  href: string;
+  /** 'Video trên YouTube', or the site's name. */
+  label: string;
+}
+
 export interface WorkoutStep {
   segments: StepSegment[];
   /** Text that was in brackets, e.g. 'nghỉ 2 phút chạy chậm hoặc đi bộ'. */
   note?: string;
+  /** Links written with this step (in brackets, after it, or on the lines below it). */
+  links?: StepLink[];
 }
 
 export interface WorkoutSteps {
-  /** Text before a leading colon: '16 km' in '16 km: 12 km nhẹ, 4 km cuối @5:15'. */
+  /** Text before a leading colon ('16 km' in '16 km: 12 km nhẹ, 4 km cuối @5:15'), or the line above a numbered list. */
   summary?: string;
   steps: WorkoutStep[];
 }
@@ -324,8 +333,39 @@ export const DEFAULT_STEP_ABBREVIATIONS: Readonly<Record<string, string>> = {
 
 const SEPARATOR_WORDS = /^(?:sau đó|rồi|tiếp theo|tiếp đó|then)\s+/iu;
 const PACE = /@\s*\d{1,2}[:.]\d{2}(?:\s*[–\-]\s*\d{1,2}[:.]\d{2})?(?:\s*\/\s*km)?/u;
+/** http(s)://…, www.…, or a site with a path (youtube.com/…). Not '5.5km' nor 'ghế đá/bậc thềm'. */
+const URL_RE = /https?:\/\/[^\s()<>]+|www\.[^\s()<>]+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}\/[^\s()<>]*/giu;
+/** Stands for the n-th link while the text is split, so ':' and ',' inside a link split nothing. */
+const LINK_MARK = /⟦(\d+)⟧/gu;
+const NUMBERED = /^\s*\d{1,2}[.)]\s+(.*)$/u;
 
-/** Splits text at top level (not inside brackets) on , ; new lines and "sau đó" / "rồi". */
+function toLink(raw: string): StepLink | undefined {
+  const href = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  try {
+    const url = new URL(href);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
+    const host = url.hostname.replace(/^www\./i, '').replace(/^m\./i, '');
+    const label = /(^|\.)youtube\.com$|^youtu\.be$/i.test(host) ? 'Video trên YouTube' : host;
+    return { href: url.href, label };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Replaces each link with a mark; the links in order. */
+function maskLinks(text: string): { text: string; links: Array<StepLink | undefined> } {
+  const links: Array<StepLink | undefined> = [];
+  const masked = text.replace(URL_RE, (m) => {
+    const trail = /[.,;:!?]+$/.exec(m)?.[0] ?? '';
+    links.push(toLink(m.slice(0, m.length - trail.length)));
+    return `⟦${links.length - 1}⟧${trail}`;
+  });
+  return { text: masked, links };
+}
+
+const isDigit = (ch: string | undefined) => ch !== undefined && /\d/.test(ch);
+
+/** Splits text at top level (not inside brackets) on , ; new lines and "sau đó" / "rồi". Not in '5,5 km'. */
 function splitTopLevel(text: string): string[] {
   const parts: string[] = [];
   let depth = 0;
@@ -334,7 +374,8 @@ function splitTopLevel(text: string): string[] {
     const ch = text[i]!;
     if (ch === '(' || ch === '[') depth++;
     if ((ch === ')' || ch === ']') && depth > 0) depth--;
-    if (depth === 0 && (ch === ',' || ch === ';' || ch === '\n')) {
+    const decimal = ch === ',' && isDigit(text[i - 1]) && isDigit(text[i + 1]);
+    if (depth === 0 && !decimal && (ch === ',' || ch === ';' || ch === '\n')) {
       parts.push(buf);
       buf = '';
       continue;
@@ -365,16 +406,27 @@ function expand(text: string, abbreviations: Readonly<Record<string, string>>): 
 }
 
 const capitalize = (s: string) => (s ? s[0]!.toLocaleUpperCase('vi-VN') + s.slice(1) : s);
+/** 'Bước lùi : 3 x 10' (left after taking a bracket out) → 'Bước lùi: 3 x 10'. */
+const tidy = (s: string) => s.replace(/\s+/g, ' ').replace(/\s+([:,.;!?])/g, '$1').trim();
 
-function toStep(piece: string, abbreviations: Readonly<Record<string, string>>): WorkoutStep | undefined {
-  let text = piece.replace(SEPARATOR_WORDS, '').trim();
-  const notes: string[] = [];
-  text = text.replace(/\(([^()]*)\)/g, (_m, inner: string) => {
-    if (inner.trim()) notes.push(inner.trim());
+function toStep(piece: string, abbreviations: Readonly<Record<string, string>>, marks: ReadonlyArray<StepLink | undefined>): WorkoutStep | undefined {
+  const links: StepLink[] = [];
+  let text = piece.replace(SEPARATOR_WORDS, '').replace(LINK_MARK, (_m, n: string) => {
+    const link = marks[Number(n)];
+    if (link && !links.some((l) => l.href === link.href)) links.push(link);
     return ' ';
   });
-  text = expand(text.replace(/\s+/g, ' ').trim(), abbreviations);
-  if (!text && !notes.length) return undefined;
+  // '3×(2 km @4:50 nghỉ 3 phút)': the bracket is what is repeated, not a note.
+  text = text.replace(/(\d\s*[×xX]\s*)\(([^()]*)\)/gu, (_m, times: string, inner: string) => `${times.replace(/\s+$/, '')}${inner.trim()}`);
+  const notes: string[] = [];
+  text = text.replace(/\(([^()]*)\)/g, (_m, inner: string) => {
+    if (inner.trim()) notes.push(tidy(inner));
+    return ' ';
+  });
+  text = expand(tidy(text).replace(/^[:\-–]\s*/, ''), abbreviations);
+  const withLinks = (step: WorkoutStep): WorkoutStep => (links.length ? { ...step, links } : step);
+  const note = notes.length ? expand(notes.join('; '), abbreviations) : undefined;
+  if (!text && !note) return links.length ? { segments: [], links } : undefined;
   const segments: StepSegment[] = [];
   const m = PACE.exec(text);
   if (m) {
@@ -386,9 +438,24 @@ function toStep(piece: string, abbreviations: Readonly<Record<string, string>>):
   } else if (text) {
     segments.push({ text: capitalize(text) });
   }
-  const note = notes.length ? expand(notes.join('; '), abbreviations) : undefined;
-  if (!segments.length) return { segments: [{ text: capitalize(note!) }] };
-  return note ? { segments, note } : { segments };
+  if (!segments.length) return withLinks({ segments: [{ text: capitalize(note!) }] });
+  return withLinks(note ? { segments, note } : { segments });
+}
+
+/** A step that is only links belongs to the step before it ('Squat 3 x 12' then a video link on the next line). */
+function attachLinks(steps: WorkoutStep[]): WorkoutStep[] {
+  const out: WorkoutStep[] = [];
+  for (const st of steps) {
+    const prev = out[out.length - 1];
+    if (!st.segments.length && !st.note && st.links && prev) {
+      const links = [...(prev.links ?? [])];
+      for (const l of st.links) if (!links.some((x) => x.href === l.href)) links.push(l);
+      out[out.length - 1] = { ...prev, links };
+    } else {
+      out.push(st);
+    }
+  }
+  return out;
 }
 
 /** Index of a colon that ends a short heading ('16 km: …'), not one inside a time or pace ('4:40'). */
@@ -398,29 +465,63 @@ function headingColon(text: string): number {
     const ch = text[i]!;
     if (ch === '(') depth++;
     else if (ch === ')' && depth > 0) depth--;
-    else if (ch === ',' || ch === ';' || ch === '\n') return -1;
+    else if ((ch === ',' && !(isDigit(text[i - 1]) && isDigit(text[i + 1]))) || ch === ';' || ch === '\n') return -1;
     else if (ch === ':' && depth === 0 && !(/\d/.test(text[i - 1] ?? '') && /\d/.test(text[i + 1] ?? ''))) return i;
   }
   return -1;
 }
 
 /**
+ * A numbered list as coaches write it ('1. Squat: 3 x 12, xuống chậm 3 giây' and a link on the next line):
+ * each number is one step, whole (no split on commas); lines under it are its note and links; the line above
+ * the list is the summary. Undefined when the text is not a list of at least two numbers.
+ */
+function numberedSteps(text: string, abbreviations: Readonly<Record<string, string>>, marks: ReadonlyArray<StepLink | undefined>): WorkoutSteps | undefined {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.filter((l) => NUMBERED.test(l)).length < 2) return undefined;
+  const before: string[] = [];
+  const items: Array<{ head: string; more: string[] }> = [];
+  for (const line of lines) {
+    const m = NUMBERED.exec(line);
+    if (m) items.push({ head: m[1]!, more: [] });
+    else if (items.length) items[items.length - 1]!.more.push(line);
+    else before.push(line);
+  }
+  const steps = items
+    .map(({ head, more }) => {
+      // A line under the item: its links go to the item, its words become a note.
+      const extra = more.map((l) => (l.includes('(') || l.includes(')') || /^\s*⟦\d+⟧\s*$/u.test(l) ? ` ${l}` : ` (${l})`)).join('');
+      return toStep(head + extra, abbreviations, marks);
+    })
+    .filter((s): s is WorkoutStep => s !== undefined);
+  const summaryText = tidy(before.join(' · ').replace(LINK_MARK, ' '));
+  const summary = summaryText ? expand(summaryText, abbreviations) : undefined;
+  return summary ? { summary, steps } : { steps };
+}
+
+/**
  * The description as numbered steps for display; what is stored does not change.
  * 'KĐ 2 km, 6×1 km @4:40 (nghỉ 2 phút…), TL 2 km' → Khởi động 2 km / 6×1 km **@4:40** (nghỉ 2 phút…) / Thả lỏng 2 km.
- * Text that does not split stays one step, word for word.
+ * A numbered list keeps one step per number. Links become buttons on their step. Text that does not split stays
+ * one step, word for word.
  */
 export function workoutSteps(detail: string, abbreviations: Readonly<Record<string, string>> = DEFAULT_STEP_ABBREVIATIONS): WorkoutSteps {
-  let text = detail.trim();
+  const { text: masked, links: marks } = maskLinks(detail.replace(/\r\n?/g, '\n').trim());
+  let text = masked;
   if (!text) return { steps: [] };
+  const list = numberedSteps(text, abbreviations, marks);
+  if (list) return list;
   let summary: string | undefined;
   const colon = headingColon(text);
   if (colon > 0 && colon <= 30) {
-    summary = expand(text.slice(0, colon).trim(), abbreviations);
+    summary = expand(tidy(text.slice(0, colon)), abbreviations);
     text = text.slice(colon + 1).trim();
   }
-  const steps = splitTopLevel(text)
-    .map((p) => toStep(p, abbreviations))
-    .filter((s): s is WorkoutStep => s !== undefined);
+  const steps = attachLinks(
+    splitTopLevel(text)
+      .map((p) => toStep(p, abbreviations, marks))
+      .filter((s): s is WorkoutStep => s !== undefined),
+  );
   return summary ? { summary, steps } : { steps };
 }
 
