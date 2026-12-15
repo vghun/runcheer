@@ -5,7 +5,7 @@ import { shareDate } from '../share-image-draw';
  * The finisher certificate (owner's decisions 14–15/12/2026, design "Hướng A · Cổ điển"): issued by the app on its
  * own after a race run in full, drawn on the phone (embed page in the app's WebView), never on a server. 16:9, white
  * paper with a thin double frame, the Runner's avatar and name, the results table (BIB, distance, finish time, pace)
- * and the supporters' handwritten wishes on white cards in black ink. The Runner picks the colours, may put a photo
+ * and the supporters' handwritten wishes in black ink straight on the paper. The Runner picks the colours, may put a photo
  * of their own behind (kept on the phone) and drags each signature where they like.
  */
 export const AWARD_W = 1920;
@@ -67,7 +67,6 @@ export const SPOT_MAX_W = 0.32;
 const INK = '#111418';
 const MUTE = '#4b4f55';
 const HAIR = 'rgba(17,20,24,0.18)';
-const CARD_LINE = 'rgba(17,20,24,0.22)';
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
 export interface AwardFonts {
@@ -403,17 +402,8 @@ export function drawAward(canvas: HTMLCanvasElement, d: AwardImageInput, styleIn
   }
   const spots = spotsFor(shown.length, style.spots);
   const boxes = spots.map(spotBox);
+  // Ink straight on the paper (owner's call 15/12/2026: no white card behind a signature).
   boxes.forEach((b, i) => {
-    ctx.save();
-    ctx.shadowColor = 'rgba(17,20,24,0.10)';
-    ctx.shadowBlur = 16;
-    ctx.shadowOffsetY = 4;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(b.x, b.y, b.w, b.h);
-    ctx.restore();
-    ctx.strokeStyle = CARD_LINE;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(b.x, b.y, b.w, b.h);
     drawStrokes(ctx, shown[i]!, { x: b.x + b.w * 0.04, y: b.y + b.h * 0.06, w: b.w * 0.92, h: b.h * 0.88 }, INK);
     if (i === selected) {
       ctx.save();
