@@ -10,6 +10,10 @@ interface Row {
   checkpoints: RaceRecord['checkpoints'];
   created_at: string | number;
   updated_at: string | number;
+  kind: RaceRecord['kind'] | null;
+  event_distance: RaceRecord['eventDistance'] | null;
+  event_meters: number | null;
+  bib: string | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -23,7 +27,13 @@ const toRecord = (r: Row): RaceRecord => ({
   checkpoints: r.checkpoints,
   createdAt: Number(r.created_at),
   updatedAt: Number(r.updated_at),
+  ...(r.kind ? { kind: r.kind } : {}),
+  ...(r.event_distance ? { eventDistance: r.event_distance } : {}),
+  ...(r.event_meters !== null && r.event_meters !== undefined ? { eventMeters: Number(r.event_meters) } : {}),
+  ...(r.bib ? { bib: r.bib } : {}),
 });
+
+const kindValues = (r: RaceRecord) => [r.kind ?? null, r.eventDistance ?? null, r.eventMeters ?? null, r.bib ?? null];
 
 /** Races in Postgres (table `races`, migration 002). */
 export class PgRaceRepository implements RaceRepository {
@@ -31,15 +41,15 @@ export class PgRaceRepository implements RaceRepository {
 
   async insert(r: RaceRecord): Promise<void> {
     await this.db.query(
-      'insert into races (id, runner_id, name, scheduled_start_at, route, checkpoints, created_at, updated_at) values ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8)',
-      [r.id, r.runnerId, r.name, r.scheduledStartAt, JSON.stringify(r.route), JSON.stringify(r.checkpoints), r.createdAt, r.updatedAt],
+      'insert into races (id, runner_id, name, scheduled_start_at, route, checkpoints, created_at, updated_at, kind, event_distance, event_meters, bib) values ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8,$9,$10,$11,$12)',
+      [r.id, r.runnerId, r.name, r.scheduledStartAt, JSON.stringify(r.route), JSON.stringify(r.checkpoints), r.createdAt, r.updatedAt, ...kindValues(r)],
     );
   }
 
   async update(r: RaceRecord): Promise<void> {
     await this.db.query(
-      'update races set name=$2, scheduled_start_at=$3, route=$4::jsonb, checkpoints=$5::jsonb, updated_at=$6 where id=$1',
-      [r.id, r.name, r.scheduledStartAt, JSON.stringify(r.route), JSON.stringify(r.checkpoints), r.updatedAt],
+      'update races set name=$2, scheduled_start_at=$3, route=$4::jsonb, checkpoints=$5::jsonb, updated_at=$6, kind=$7, event_distance=$8, event_meters=$9, bib=$10 where id=$1',
+      [r.id, r.name, r.scheduledStartAt, JSON.stringify(r.route), JSON.stringify(r.checkpoints), r.updatedAt, ...kindValues(r)],
     );
   }
 

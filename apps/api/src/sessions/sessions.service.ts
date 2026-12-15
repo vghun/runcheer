@@ -1,3 +1,4 @@
+import { shareNearRoute } from '../award/geo.js';
 import type { SessionDirectory, SessionInfo } from '../share-links/types.js';
 import { parseImportInput, parseStartInput, parseUpdateInput } from './validate.js';
 import type { CheckpointData, ImportInfo, MetricData, RouteData, SampleData, SessionRecord, SessionRepository, SessionsConfig, SessionSource, StartedBy, StartOptions } from './types.js';
@@ -15,7 +16,15 @@ export const DEFAULT_SESSIONS_CONFIG: SessionsConfig = {
 /** A confirmation time sent from the phone may be a little ahead of the server clock; more than this is refused. */
 const CONFIRM_CLOCK_SKEW_MS = 60_000;
 
-export type SessionError = 'INVALID_INPUT' | 'NOT_FOUND' | 'ALREADY_LIVE' | 'ENDED' | 'LIVE' | 'DUPLICATE';
+export type SessionError = 'INVALID_INPUT' | 'NOT_FOUND' | 'ALREADY_LIVE' | 'ENDED' | 'LIVE' | 'DUPLICATE' | 'NOT_APP_RUN' | 'NOT_SAME_DAY' | 'NO_POSITIONS' | 'OFF_ROUTE';
+
+/**
+ * A watch file replacing an app run must be the same run: the same day (Vietnam time; the watch may have been
+ * started late) and along the run's route. Proposed values, the same as geo-core `DEFAULT_FILE_MATCH_CONFIG`.
+ */
+export const FILE_MATCH = { nearMeters: 50, minShare: 0.9, minPoints: 10, timeZone: 'Asia/Ho_Chi_Minh' } as const;
+
+const dayIn = (ms: number, timeZone: string) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
 export type SessionResult<T> = ({ ok: true } & T) | { ok: false; error: SessionError; message: string };
 
 /** What the Runner sees in a list: no route, no samples. */
@@ -277,6 +286,49 @@ export class SessionsService implements SessionDirectory {
     };
     await this.repo.insert(record);
     return { ok: true, session: summary(record) };
+  }
+
+  /**
+   * The app measured badly (pace off, GPS lost): the Runner puts the watch's numbers in its place (owner's decision
+   * 14/12/2026). The run keeps its id, so its race, cheers, signatures and links stay; its numbers become the file's
+   * (label FILE). Only an app run that ended, and only a file of the same day along the same route.
+   */
+  async replaceWithFile(runnerId: string, sessionId: string, raw: unknown, now: number): Promise<SessionResult<{ session: SessionSummary }>> {
+    const record = await this.owned(runnerId, sessionId);
+    if (!record) return NOT_FOUND;
+    if (record.endedAt === undefined) return { ok: false, error: 'LIVE', message: 'Buổi chạy đang diễn ra. Hãy kết thúc trước.' };
+    if ((record.source ?? 'APP') !== 'APP') return { ok: false, error: 'NOT_APP_RUN', message: 'Buổi này đã lấy số liệu từ file.' };
+    const parsed = parseImportInput(raw, this.config, now);
+    if (!parsed.ok) return { ok: false, error: 'INVALID_INPUT', message: parsed.message };
+    const input = parsed.value;
+    if (dayIn(input.startedAt, FILE_MATCH.timeZone) !== dayIn(record.startedAt, FILE_MATCH.timeZone)) {
+      return { ok: false, error: 'NOT_SAME_DAY', message: 'File này không cùng ngày với buổi chạy.' };
+    }
+    if (input.route.points.length < FILE_MATCH.minPoints) {
+      return { ok: false, error: 'NO_POSITIONS', message: 'File này không có vị trí GPS, nên không kiểm được tuyến.' };
+    }
+    if (shareNearRoute(input.route.points, record.route.points, FILE_MATCH.nearMeters) < FILE_MATCH.minShare) {
+      return { ok: false, error: 'OFF_ROUTE', message: 'File này không chạy theo tuyến của buổi chạy.' };
+    }
+    const last = input.samples[input.samples.length - 1]!;
+    const next: SessionRecord = {
+      id: record.id,
+      runnerId,
+      ...(record.raceName ? { raceName: record.raceName } : {}),
+      route: { ...input.route, ...(record.route.name ? { name: record.route.name } : {}) },
+      checkpoints: [],
+      startedAt: input.startedAt,
+      endedAt: last.time,
+      ...(record.raceId ? { raceId: record.raceId } : {}),
+      startedBy: 'IMPORT',
+      samples: input.samples,
+      lastUpdateAt: last.time,
+      source: 'FILE',
+      import: input.info,
+      metrics: input.metrics,
+    };
+    await this.repo.replaceRun(next);
+    return { ok: true, session: summary(next) };
   }
 
   /** Whether the Runner's race already has a run (a race holds one run at most). */

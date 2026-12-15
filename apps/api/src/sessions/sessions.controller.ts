@@ -2,11 +2,24 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Req, Res 
 import type { Request, Response } from 'express';
 import { AccountsService } from '../accounts/accounts.service.js';
 import { requireAccountId } from '../accounts/http-auth.js';
+import { awardFor } from '../award/award.js';
 import { RacesService } from '../races/races.service.js';
+import { SignaturesService } from '../signatures/signatures.service.js';
 import { ShareLinksService } from '../share-links/share-links.service.js';
 import { SessionsService, type SessionError } from './sessions.service.js';
 
-const STATUS: Record<SessionError, number> = { INVALID_INPUT: 400, NOT_FOUND: 404, ALREADY_LIVE: 409, ENDED: 409, LIVE: 409, DUPLICATE: 409 };
+const STATUS: Record<SessionError, number> = {
+  INVALID_INPUT: 400,
+  NOT_FOUND: 404,
+  ALREADY_LIVE: 409,
+  ENDED: 409,
+  LIVE: 409,
+  DUPLICATE: 409,
+  NOT_APP_RUN: 409,
+  NOT_SAME_DAY: 400,
+  NO_POSITIONS: 400,
+  OFF_ROUTE: 400,
+};
 
 /** The Runner's app (or web) sends the route when the session starts, then its progress every few seconds. */
 @Controller('sessions')
@@ -16,6 +29,7 @@ export class SessionsController {
     @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(ShareLinksService) private readonly links: ShareLinksService,
     @Inject(RacesService) private readonly races: RacesService,
+    @Inject(SignaturesService) private readonly signatures: SignaturesService,
   ) {}
 
   @Get()
@@ -30,12 +44,40 @@ export class SessionsController {
     const result = await this.sessions.getResult(runnerId, id);
     if (!result.ok) return this.fail(res, result);
     const { ok: _ok, ...rest } = result;
-    // An imported run is drawn over its race's planned route, when it has one (the Runner's own race).
-    if (rest.import && rest.session.raceId) {
-      const race = await this.races.getRecord(rest.session.raceId);
-      if (race && race.runnerId === runnerId) return { ...rest, raceRoute: race.route };
-    }
-    return rest;
+    const found = rest.session.raceId ? await this.races.getRecord(rest.session.raceId) : undefined;
+    const race = found && found.runnerId === runnerId ? found : undefined;
+    const record = await this.sessions.getRecord(id);
+    const award = record && (await awardFor(record, race, (raceId) => this.signatures.forAward(raceId)));
+    return {
+      ...rest,
+      // What the Runner said the race is (labels "Giải chạy · 21K · BIB 1234" / "Tập").
+      ...(race
+        ? {
+            race: {
+              id: race.id,
+              name: race.name,
+              createdAt: race.createdAt,
+              ...(race.kind ? { kind: race.kind } : {}),
+              ...(race.eventDistance ? { eventDistance: race.eventDistance } : {}),
+              ...(race.eventMeters !== undefined ? { eventMeters: race.eventMeters } : {}),
+              ...(race.bib ? { bib: race.bib } : {}),
+            },
+          }
+        : {}),
+      // An imported run is drawn over its race's planned route.
+      ...(race && rest.import ? { raceRoute: race.route } : {}),
+      ...(award ? { award } : {}),
+    };
+  }
+
+  /**
+   * The app measured badly: the watch file's numbers replace the run's (same day, same route). The run keeps its id,
+   * so its race, cheers, signatures and links stay. Body `{ activity }`, as for an import.
+   */
+  @Post(':id/replace-with-file')
+  @HttpCode(200)
+  async replaceWithFile(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+    return this.reply(res, await this.sessions.replaceWithFile(await requireAccountId(this.accounts, req), id, body, Date.now()));
   }
 
   /**

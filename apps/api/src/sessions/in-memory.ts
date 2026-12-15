@@ -10,6 +10,7 @@ export class InMemorySessionRepository implements SessionRepository {
     const stored = this.byId.get(r.id);
     this.byId.set(r.id, { ...copy(r), samples: stored?.samples ?? [] });
   }
+  async replaceRun(r: SessionRecord) { if (this.byId.has(r.id)) this.byId.set(r.id, copy(r)); }
   async appendSamples(id: string, samples: SampleData[]) { this.byId.get(id)?.samples.push(...structuredClone(samples)); }
   async findById(id: string) { const r = this.byId.get(id); return r && copy(r); }
   async listByRunner(runnerId: string) {

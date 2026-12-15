@@ -156,3 +156,54 @@ describe('FR-063 races', () => {
     expect(await spectator.snapshotForToken(all.token, GUN + HOUR + 2)).toMatchObject({ ok: false });
   });
 });
+
+describe('race kinds: "Giải chạy" or a watched training run (owner 14/12/2026)', () => {
+  it('stores a race with its registered distance and bib, a training run without', async () => {
+    const event = await races.create('runnerA', { ...body, kind: 'EVENT', eventDistance: 'HALF', bib: ' 21-0042 ' }, T0);
+    expect(event).toMatchObject({ ok: true, race: { kind: 'EVENT', eventDistance: 'HALF', bib: '21-0042' } });
+    const training = await races.create('runnerA', { ...body, kind: 'TRAINING', eventDistance: '5K', bib: '1' }, T0);
+    expect(training.ok && training.race).toMatchObject({ kind: 'TRAINING' });
+    expect(training.ok && training.race.eventDistance).toBeUndefined();
+    const list = await races.list('runnerA');
+    expect(list.map((r) => r.kind)).toEqual(['EVENT', 'TRAINING']);
+  });
+
+  it('refuses a race without a distance, "Khác" without its meters, a long bib, an unknown kind', async () => {
+    for (const extra of [
+      { kind: 'EVENT' },
+      { kind: 'EVENT', eventDistance: '15K' },
+      { kind: 'EVENT', eventDistance: 'OTHER' },
+      { kind: 'EVENT', eventDistance: 'OTHER', eventMeters: 50 },
+      { kind: 'EVENT', eventDistance: '5K', bib: 'x'.repeat(21) },
+      { kind: 'RACE' },
+      { eventDistance: '5K' },
+    ]) {
+      expect(await races.create('runnerA', { ...body, ...extra }, T0)).toMatchObject({ ok: false, error: 'INVALID_INPUT' });
+    }
+    expect(await races.create('runnerA', { ...body, kind: 'EVENT', eventDistance: 'OTHER', eventMeters: 15_000 }, T0)).toMatchObject({
+      ok: true,
+      race: { eventDistance: 'OTHER', eventMeters: 15_000 },
+    });
+  });
+
+  it('an app built before kinds makes an unclassified race, given its kind once, even after the run', async () => {
+    const id = await createRace();
+    expect((await races.get('runnerA', id)).ok && (await races.get('runnerA', id))).not.toHaveProperty('race.kind');
+    await races.start('runnerA', id, { sessionId: RUN_ID, startedAt: GUN, startedBy: 'MANUAL' }, GUN);
+    await sessions.end('runnerA', RUN_ID, GUN + HOUR);
+    expect(await races.update('runnerA', id, { name: 'Đổi tên', kind: 'TRAINING' }, GUN + 2 * HOUR)).toMatchObject({ ok: false, error: 'STARTED' });
+    expect(await races.update('runnerA', id, { kind: 'EVENT', eventDistance: '10K', bib: '7' }, GUN + 2 * HOUR)).toMatchObject({
+      ok: true,
+      race: { kind: 'EVENT', eventDistance: '10K', bib: '7', status: 'FINISHED' },
+    });
+    expect(await races.update('runnerA', id, { kind: 'TRAINING' }, GUN + 3 * HOUR)).toMatchObject({ ok: false, error: 'STARTED' });
+  });
+
+  it('changes kind freely before the start', async () => {
+    const r = await races.create('runnerA', { ...body, kind: 'EVENT', eventDistance: '5K', bib: '9' }, T0);
+    if (!r.ok) throw new Error(r.message);
+    const changed = await races.update('runnerA', r.race.id, { kind: 'TRAINING' }, T0 + 1);
+    expect(changed.ok && changed.race).toMatchObject({ kind: 'TRAINING' });
+    expect(changed.ok && changed.race.bib).toBeUndefined();
+  });
+});

@@ -68,6 +68,42 @@ export class PgSessionRepository implements SessionRepository {
     );
   }
 
+  /**
+   * One statement, so a failure leaves the run as it was: old samples/metrics not in the file are deleted, the
+   * file's are written (a time already there is overwritten), and the run's fields change.
+   */
+  async replaceRun(r: SessionRecord): Promise<void> {
+    const metrics = r.metrics ?? [];
+    await this.db.query(
+      `with new_s(t, p) as (select * from unnest($2::bigint[], $3::float8[])),
+            new_m(t, h, c) as (select * from unnest($4::bigint[], $5::smallint[], $6::smallint[])),
+            del_s as (delete from session_samples where session_id = $1 and not (time = any($2::bigint[]))),
+            ins_s as (insert into session_samples (session_id, time, progress_meters) select $1, t, p from new_s
+                      on conflict (session_id, time) do update set progress_meters = excluded.progress_meters),
+            del_m as (delete from session_metrics where session_id = $1 and not (time = any($4::bigint[]))),
+            ins_m as (insert into session_metrics (session_id, time, heart_rate, cadence) select $1, t, h, c from new_m
+                      on conflict (session_id, time) do update set heart_rate = excluded.heart_rate, cadence = excluded.cadence)
+       update run_sessions set route=$7::jsonb, checkpoints=$8::jsonb, started_at=$9, ended_at=$10, match=null, last_fix=null,
+              gps_lost_since_ms=null, last_update_at=$11, started_by=$12, source=$13, import=$14::jsonb where id=$1`,
+      [
+        r.id,
+        r.samples.map((s) => s.time),
+        r.samples.map((s) => s.progressMeters),
+        metrics.map((m) => m.time),
+        metrics.map((m) => m.heartRate ?? null),
+        metrics.map((m) => m.cadence ?? null),
+        JSON.stringify(r.route),
+        JSON.stringify(r.checkpoints),
+        r.startedAt,
+        r.endedAt ?? null,
+        r.lastUpdateAt,
+        r.startedBy ?? null,
+        r.source ?? 'APP',
+        json(r.import),
+      ],
+    );
+  }
+
   async appendSamples(sessionId: string, samples: SampleData[]): Promise<void> {
     if (samples.length === 0) return;
     await this.db.query(

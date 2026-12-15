@@ -1,7 +1,21 @@
 import type { CheckpointData, RouteData, StartedBy } from '../sessions/types.js';
 
+/** A real race ("Giải chạy") or a training run the Runner lets people watch. Null: an old race, not asked yet. */
+export type RaceKind = 'EVENT' | 'TRAINING';
+/** The distance the Runner registered for (a race only). OTHER comes with `eventMeters`. */
+export type EventDistance = '5K' | '10K' | 'HALF' | 'FULL' | 'OTHER';
+
+/** What the Runner says about the race (owner's decision 14/12/2026). */
+export interface RaceKindInfo {
+  kind?: RaceKind;
+  eventDistance?: EventDistance;
+  eventMeters?: number;
+  /** Bib number, as printed (letters allowed). */
+  bib?: string;
+}
+
 /** FR-063: a run planned ahead. The phone downloads it before race day and starts it there (by hand or from GPS). */
-export interface RaceRecord {
+export interface RaceRecord extends RaceKindInfo {
   id: string;
   runnerId: string;
   name: string;
@@ -20,7 +34,7 @@ export interface RaceRecord {
 export type RaceStatus = 'DRAFT' | 'SHARED' | 'LIVE' | 'FINISHED';
 
 /** What a list shows: no route. */
-export interface RaceSummary {
+export interface RaceSummary extends RaceKindInfo {
   id: string;
   name: string;
   scheduledStartAt: number;

@@ -4,7 +4,7 @@ import { DEFAULT_SESSIONS_CONFIG } from '../sessions/sessions.service.js';
 import { parseStartInput } from '../sessions/validate.js';
 import type { ShareLinksService } from '../share-links/share-links.service.js';
 import type { RaceDirectory } from '../share-links/types.js';
-import type { RaceDetail, RaceRecord, RaceRepository, RacesConfig, RaceStatus, RaceSummary } from './types.js';
+import type { EventDistance, RaceDetail, RaceKindInfo, RaceRecord, RaceRepository, RacesConfig, RaceStatus, RaceSummary } from './types.js';
 
 export const DEFAULT_RACES_CONFIG: RacesConfig = {
   clockSkewMs: 60_000,
@@ -21,6 +21,42 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const invalid = (message: string) => ({ ok: false, error: 'INVALID_INPUT', message }) as const;
+
+const KIND_KEYS = ['kind', 'eventDistance', 'eventMeters', 'bib'] as const;
+const EVENT_DISTANCES: readonly EventDistance[] = ['5K', '10K', 'HALF', 'FULL', 'OTHER'];
+/** Proposed limits. */
+const MAX_BIB_LENGTH = 20;
+const OTHER_METERS = { min: 100, max: 300_000 };
+
+/**
+ * `{ kind, eventDistance?, eventMeters?, bib? }`: a race ("Giải chạy") has a registered distance (OTHER with its own
+ * meters) and maybe a bib; a training run has none of these. Undefined: nothing about the kind was sent.
+ */
+export function parseKindInfo(raw: Record<string, unknown>): { ok: true; value?: RaceKindInfo } | { ok: false; error: 'INVALID_INPUT'; message: string } {
+  if (!KIND_KEYS.some((k) => raw[k] !== undefined)) return { ok: true };
+  const kind = raw['kind'];
+  if (kind === 'TRAINING') return { ok: true, value: { kind } };
+  if (kind !== 'EVENT') return invalid('Chọn "Giải chạy" hoặc "Buổi tập có người theo dõi".');
+  const distance = raw['eventDistance'];
+  if (typeof distance !== 'string' || !EVENT_DISTANCES.includes(distance as EventDistance)) return invalid('Chọn cự ly đăng ký của giải.');
+  const value: RaceKindInfo = { kind, eventDistance: distance as EventDistance };
+  if (distance === 'OTHER') {
+    const m = raw['eventMeters'];
+    if (!isNum(m) || m < OTHER_METERS.min || m > OTHER_METERS.max) return invalid('Cự ly đăng ký cần từ 0,1 đến 300 km.');
+    value.eventMeters = Math.round(m);
+  }
+  const bib = raw['bib'];
+  if (bib !== undefined && bib !== null && bib !== '') {
+    if (typeof bib !== 'string' || bib.trim().length === 0 || bib.trim().length > MAX_BIB_LENGTH) return invalid(`Số BIB tối đa ${MAX_BIB_LENGTH} ký tự.`);
+    value.bib = bib.trim();
+  }
+  return { ok: true, value };
+}
+
+const setKindInfo = (record: RaceRecord, info: RaceKindInfo) => {
+  for (const k of KIND_KEYS) delete record[k];
+  Object.assign(record, info);
+};
 
 /**
  * FR-063 races. A race is planned ahead (name, scheduled time, route); the phone downloads it and starts it,
@@ -52,6 +88,9 @@ export class RacesService implements RaceDirectory {
     if (!scheduled.ok) return scheduled;
     const route = parseStartInput({ route: raw['route'], checkpoints: raw['checkpoints'] }, this.limits);
     if (!route.ok) return invalid(route.message);
+    // Without a kind (an app built before 14/12/2026): an unclassified race, asked about later.
+    const kind = parseKindInfo(raw);
+    if (!kind.ok) return kind;
     const record: RaceRecord = {
       id: this.newId(),
       runnerId,
@@ -61,17 +100,31 @@ export class RacesService implements RaceDirectory {
       checkpoints: route.value.checkpoints,
       createdAt: now,
       updatedAt: now,
+      ...(kind.value ?? {}),
     };
     await this.repo.insert(record);
     return { ok: true, race: await this.detail(record) };
   }
 
-  /** Name, time and route can change until the race starts. Route and checkpoints are sent together. */
+  /**
+   * Name, time, route and kind can change until the race starts. Route and checkpoints are sent together.
+   * One exception: a race made before kinds existed may be given its kind once, even after it was run.
+   */
   async update(runnerId: string, raceId: string, raw: unknown, now: number): Promise<RaceResult<{ race: RaceDetail }>> {
     const record = await this.owned(runnerId, raceId);
     if (!record) return NOT_FOUND;
-    if (await this.sessions.findByRace(runnerId, raceId)) return { ok: false, error: 'STARTED', message: 'Race đã bắt đầu, không sửa được nữa.' };
     if (!isObj(raw)) return invalid('Dữ liệu không hợp lệ.');
+    const kind = parseKindInfo(raw);
+    if (!kind.ok) return kind;
+    if (await this.sessions.findByRace(runnerId, raceId)) {
+      const onlyKind = kind.value !== undefined && Object.keys(raw).every((k) => (KIND_KEYS as readonly string[]).includes(k));
+      if (!onlyKind || record.kind !== undefined) return { ok: false, error: 'STARTED', message: 'Race đã bắt đầu, không sửa được nữa.' };
+      setKindInfo(record, kind.value!);
+      record.updatedAt = now;
+      await this.repo.update(record);
+      return { ok: true, race: await this.detail(record) };
+    }
+    if (kind.value) setKindInfo(record, kind.value);
     if (raw['name'] !== undefined) {
       const name = this.parseName(raw['name']);
       if (!name) return invalid('Tên race cần từ 1 đến 200 ký tự.');
@@ -224,6 +277,10 @@ export class RacesService implements RaceDirectory {
       status,
       ...(run ? { sessionId: run.id, startedAt: run.startedAt, ...(run.startedBy ? { startedBy: run.startedBy } : {}) } : {}),
       createdAt: r.createdAt,
+      ...(r.kind ? { kind: r.kind } : {}),
+      ...(r.eventDistance ? { eventDistance: r.eventDistance } : {}),
+      ...(r.eventMeters !== undefined ? { eventMeters: r.eventMeters } : {}),
+      ...(r.bib ? { bib: r.bib } : {}),
     };
   }
 

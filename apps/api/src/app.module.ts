@@ -26,8 +26,8 @@ import { PlanDaysService, TrainingCleaner, TrainingService } from './training/in
 import { TrainingController } from './training/training.controller.js';
 import { FollowsCleaner, FollowsService } from './follows/index.js';
 import { FollowsController } from './follows/follows.controller.js';
-import { CertificatesCleaner, CertificatesService } from './certificates/index.js';
-import { CertificatesController } from './certificates/certificates.controller.js';
+import { SignaturesCleaner, SignaturesService } from './signatures/index.js';
+import { RunnerSignaturesController, SpectatorSignatureController } from './signatures/signatures.controller.js';
 
 const PERSISTENCE = Symbol('PERSISTENCE');
 
@@ -45,7 +45,7 @@ function createMailer(config: AppConfig): Mailer {
  * without them no email goes out (the console says so, without the code). OTP_SECRET keys the code hashes.
  */
 @Module({
-  controllers: [AccountsController, SessionsController, RacesController, ShareLinksController, SpectatorController, SpectatorMessagesController, RunnerMessagesController, TrainingController, CoachController, MemberController, FollowsController, CertificatesController],
+  controllers: [AccountsController, SessionsController, RacesController, ShareLinksController, SpectatorController, SpectatorMessagesController, RunnerMessagesController, TrainingController, CoachController, MemberController, FollowsController, SpectatorSignatureController, RunnerSignaturesController],
   providers: [
     { provide: WEB_BASE_URL, useFactory: () => readConfig().webBaseUrl },
     { provide: PERSISTENCE, useFactory: () => createPersistence(readConfig()) },
@@ -109,34 +109,32 @@ function createMailer(config: AppConfig): Mailer {
         ),
     },
     {
-      provide: CertificatesService,
-      inject: [PERSISTENCE, SessionsService],
-      // Messages and names are read from their tables directly (AccountsService needs this for its cleaner).
-      useFactory: (p: Persistence, sessions: SessionsService) => {
-        const certificates = new CertificatesService(
-          p.certificates,
-          sessions,
-          async (runnerId, sessionId, raceId) => {
-            const all = [...(await p.messages.listBySession(sessionId)), ...(raceId ? await p.messages.listByRace(raceId) : [])];
-            return all.filter((m) => m.runnerId === runnerId);
-          },
-          async (id) => (await p.accounts.findAccountById(id))?.displayName,
+      provide: SignaturesService,
+      inject: [PERSISTENCE, ShareLinksService, SessionsService, RacesService],
+      // Built here, not from SpectatorService (which needs AccountsService, which needs this for its cleaner).
+      useFactory: (p: Persistence, links: ShareLinksService, sessions: SessionsService, races: RacesService) => {
+        const resolver = new SpectatorService(links, sessions, async () => undefined, races);
+        const signatures = new SignaturesService(
+          p.signatures,
+          (token, now) => resolver.resolveTarget(token, now),
+          races,
+          { record: (key, at) => p.accounts.recordAttempt(key, at), since: (key, since) => p.accounts.attemptsSince(key, since) },
           randomUUID,
         );
-        sessions.onDelete((id) => certificates.deleteForSession(id));
-        return certificates;
+        races.onDelete((id) => signatures.deleteForRace(id));
+        return signatures;
       },
     },
     {
       provide: AccountsService,
-      inject: [PERSISTENCE, ShareLinksService, SessionsService, RacesService, MessagesService, TrainingService, CoachingService, FollowsService, PlanDaysService, CertificatesService],
-      useFactory: (p: Persistence, links: ShareLinksService, sessions: SessionsService, races: RacesService, messages: MessagesService, training: TrainingService, coaching: CoachingService, follows: FollowsService, planDays: PlanDaysService, certificates: CertificatesService) =>
+      inject: [PERSISTENCE, ShareLinksService, SessionsService, RacesService, MessagesService, TrainingService, CoachingService, FollowsService, PlanDaysService, SignaturesService],
+      useFactory: (p: Persistence, links: ShareLinksService, sessions: SessionsService, races: RacesService, messages: MessagesService, training: TrainingService, coaching: CoachingService, follows: FollowsService, planDays: PlanDaysService, signatures: SignaturesService) =>
         new AccountsService(
           p.accounts,
           new ScryptPasswordHasher(),
           p.avatars,
           createMailer(readConfig()),
-          [new MessagesCleaner(messages), new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races), new TrainingCleaner(training, planDays), new CoachingCleaner(coaching), new FollowsCleaner(follows), new CertificatesCleaner(certificates)],
+          [new MessagesCleaner(messages), new ShareLinksCleaner(links), new SessionsCleaner(sessions), new RacesCleaner(races), new TrainingCleaner(training, planDays), new CoachingCleaner(coaching), new FollowsCleaner(follows), new SignaturesCleaner(signatures)],
           randomUUID,
           resolveOtpSecret(readConfig()),
         ),

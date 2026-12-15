@@ -99,6 +99,8 @@ export interface SessionRepository {
   /** Saves everything except `samples`. Samples only grow, through `appendSamples`. */
   update(record: SessionRecord): Promise<void>;
   appendSamples(sessionId: string, samples: SampleData[]): Promise<void>;
+  /** A run's numbers replaced by a watch file's: every field, the samples and the metrics, at once. */
+  replaceRun(record: SessionRecord): Promise<void>;
   /** The full record, with samples. */
   findById(id: string): Promise<SessionRecord | undefined>;
   /** Oldest first. `samples` may be left empty: use `findById` when they are needed. */

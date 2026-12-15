@@ -1,7 +1,7 @@
 import type { AccountDataCleaner } from '../accounts/types.js';
 import type { RacesService } from './races.service.js';
 
-export { RacesService, DEFAULT_RACES_CONFIG } from './races.service.js';
+export { RacesService, DEFAULT_RACES_CONFIG, parseKindInfo } from './races.service.js';
 export type { RaceError, RaceResult } from './races.service.js';
 export { InMemoryRaceRepository } from './in-memory.js';
 export type * from './types.js';

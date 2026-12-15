@@ -133,3 +133,40 @@ describe('runs imported from a watch file (label FILE)', () => {
     expect(await importRun('runnerA', { activity: activity(T0 + 2 * HOUR) })).toMatchObject({ ok: false, message: 'Buổi chạy ở trong tương lai.' });
   });
 });
+
+describe('replacing an app run by the watch file (owner 14/12/2026)', () => {
+  /** An app run along the same line as `activity()`, 1.2 km, that lost GPS at 600 m. */
+  async function appRun(startedAt = RUN_AT - 10 * 60_000) {
+    const route = { points: Array.from({ length: 13 }, (_, i) => ({ lat: 21 + i * 0.0009, lon: 105 })), elevationSource: 'NONE' };
+    const run = await sessions.start('A', { raceName: 'Chạy sáng', route, checkpoints: [] }, startedAt);
+    if (!run.ok) throw new Error(run.message);
+    await sessions.update('A', run.session.id, { samples: [{ time: startedAt + 60_000, progressMeters: 600 }] }, startedAt + 60_000);
+    return run.session.id;
+  }
+
+  it('keeps the run (id, name) and takes the watch numbers, even with the watch started late', async () => {
+    const id = await appRun();
+    expect(await sessions.replaceWithFile('A', id, { activity: activity() }, T0)).toMatchObject({ ok: false, error: 'LIVE' });
+    await sessions.end('A', id, RUN_AT + HOUR);
+    const r = await sessions.replaceWithFile('A', id, { activity: activity() }, T0);
+    expect(r).toMatchObject({ ok: true, session: { id, raceName: 'Chạy sáng', source: 'FILE', startedAt: RUN_AT, imported: { source: 'GARMIN', distanceMeters: 1200 } } });
+    const result = await sessions.getResult('A', id);
+    expect(result.ok && result.samples).toHaveLength(13);
+    expect(result.ok && result.metrics?.[0]).toEqual({ time: RUN_AT, heartRate: 140, cadence: 170 });
+    expect(await sessions.listForRunner('A')).toHaveLength(1);
+    expect(await sessions.replaceWithFile('A', id, { activity: activity() }, T0)).toMatchObject({ ok: false, error: 'NOT_APP_RUN' });
+  });
+
+  it('refuses another day, another route, a file without positions', async () => {
+    const id = await appRun();
+    await sessions.end('A', id, RUN_AT + HOUR);
+    expect(await sessions.replaceWithFile('A', id, { activity: activity(RUN_AT + 24 * HOUR - 60 * 60_000) }, T0 + 24 * HOUR)).toMatchObject({ ok: false, error: 'NOT_SAME_DAY' });
+    const elsewhere = activity();
+    elsewhere.points = elsewhere.points.map((p) => ({ ...p, lon: 105.01 }));
+    expect(await sessions.replaceWithFile('A', id, { activity: elsewhere }, T0)).toMatchObject({ ok: false, error: 'OFF_ROUTE' });
+    const few = activity();
+    few.points = few.points.map((p, i) => (i < 5 ? p : { ...p, lat: undefined, lon: undefined })) as typeof few.points;
+    expect(await sessions.replaceWithFile('A', id, { activity: few }, T0)).toMatchObject({ ok: false, error: 'NO_POSITIONS' });
+    expect(await sessions.replaceWithFile('A', id, { activity: { format: 'TCX' } }, T0)).toMatchObject({ ok: false, error: 'INVALID_INPUT' });
+  });
+});

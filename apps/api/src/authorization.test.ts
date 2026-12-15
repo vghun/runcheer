@@ -5,7 +5,8 @@ import { InMemorySessionRepository, SessionsService } from './sessions/index.js'
 import { InMemoryShareLinkRepository, ShareLinksService } from './share-links/index.js';
 import { CoachingService, InMemoryCoachingRepository } from './coaching/index.js';
 import { InMemoryTrainingRepository, TrainingService } from './training/index.js';
-import { CertificatesService, InMemoryCertificateRepository } from './certificates/index.js';
+import { InMemorySignatureRepository, SignaturesService } from './signatures/index.js';
+import { SpectatorService } from './spectator/spectator.service.js';
 
 /**
  * Each Runner sees and changes only their own data; the server checks it on every call (owner decision
@@ -64,19 +65,26 @@ describe('authorization: Runner B cannot read, change or delete Runner A\'s data
     expect(await sessions.listForRunner('A')).toHaveLength(1);
   });
 
-  it('certificates', async () => {
-    const certs = new CertificatesService(new InMemoryCertificateRepository(), sessions, async () => [], async () => 'A', () => `c${++seq}`);
+  it('signatures on the award, and replacing a run with a file', async () => {
+    const resolver = new SpectatorService(links, sessions, async () => undefined, races);
+    const signatures = new SignaturesService(new InMemorySignatureRepository(), (t, n) => resolver.resolveTarget(t, n), races, { record: async () => {}, since: async () => [] }, () => `x${++seq}`);
+    const created = await races.create('A', { name: 'Giải A', scheduledStartAt: T0 + 48 * HOUR, route, checkpoints, kind: 'EVENT', eventDistance: '5K' }, T0);
+    if (!created.ok) throw new Error(created.message);
+    const link = await links.createLink('A', { kind: 'RACE', raceId: created.race.id }, T0);
+    if (!link.ok) throw new Error('link');
+    await signatures.signFromSpectator(link.token, 'k'.repeat(40), { strokes: [[[0, 0], [1, 1]]] }, T0 + 1);
+    const own = await signatures.listForRace('A', created.race.id);
+    if (!own.ok) throw new Error(own.message);
+    expect(await signatures.listForRace('B', created.race.id)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    expect(await signatures.setHidden('B', own.signatures[0]!.id, { hidden: true }, T0 + 2)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    expect(await signatures.reorder('B', created.race.id, { ids: [own.signatures[0]!.id] })).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    // Another browser cannot delete a supporter's signature.
+    expect(await signatures.deleteFromSpectator(link.token, 'z'.repeat(40), T0 + 3)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+
     const run = await sessions.start('A', { raceName: 'Chạy', route, checkpoints }, T0);
     if (!run.ok) throw new Error(run.message);
     await sessions.end('A', run.session.id, T0 + 3);
-    expect(await certs.create('B', run.session.id, { kind: 'RUN' }, T0 + 4)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
-    const c = await certs.create('A', run.session.id, { kind: 'RUN' }, T0 + 4);
-    if (!c.ok) throw new Error(c.message);
-    expect(await certs.list('B')).toEqual([]);
-    expect(await certs.revoke('B', c.certificate.id, T0 + 5)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
-    expect(await certs.regenerate('B', c.certificate.id)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
-    expect(await certs.remove('B', c.certificate.id)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
-    expect(await certs.list('A')).toHaveLength(1);
+    expect(await sessions.replaceWithFile('B', run.session.id, { activity: {} }, T0 + 4)).toMatchObject({ ok: false, error: 'NOT_FOUND' });
   });
 
   it('share links', async () => {
