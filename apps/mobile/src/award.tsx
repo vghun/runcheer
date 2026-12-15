@@ -13,12 +13,17 @@ import {
   type ActivityOverview,
   type ImportPayload,
 } from '@runcheer/geo-core';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as DocumentPicker from 'expo-document-picker';
-import { File } from 'expo-file-system';
+import { File, Paths } from 'expo-file-system';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, Modal, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Pressable, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
-import { ApiError, getMe, replaceWithFile, updateRace, type RunnerSignature, type Stroke } from './api';
+import { ApiError, avatarDataUrl, getMe, replaceWithFile, updateRace, type RunnerSignature, type Stroke } from './api';
+import { AWARD_ACCENTS, AWARD_PAPERS, parseAwardStyle, rememberSpots, spotsInOrder, type SavedAwardStyle } from './award-style';
+import { bytesToBase64 } from './base64';
 import { distanceLabel } from './race-kind';
 import { KindPrompt } from './race-kind-fields';
 import { loadRaces } from './races';
@@ -46,6 +51,8 @@ export interface AwardInput {
   records?: Array<{ label: string; value: string }>;
   gaps?: string;
   signatures: Stroke[][];
+  /** The account's avatar as a data: URL. */
+  avatar?: string;
 }
 
 const routeLength = (points: ReadonlyArray<{ lat: number; lon: number }> | undefined) => (points && points.length >= 2 ? cumulativeDistancesMeters(points).at(-1) : undefined);
@@ -82,10 +89,76 @@ export function awardInputOf(row: RunRow, all: RunRow[], runnerName: string): Aw
   };
 }
 
+const STYLE_PREFIX = 'runcheer.awardStyle.';
+const PHOTO_MAX_SIDE = 1920;
+
+async function loadStyle(raceId: string): Promise<SavedAwardStyle> {
+  return parseAwardStyle(await AsyncStorage.getItem(STYLE_PREFIX + raceId).catch(() => null));
+}
+const keepStyle = (raceId: string, style: SavedAwardStyle) => AsyncStorage.setItem(STYLE_PREFIX + raceId, JSON.stringify(style)).catch(() => undefined);
+
+async function photoDataUrl(name: string | undefined): Promise<string | undefined> {
+  if (!name) return undefined;
+  try {
+    const file = new File(Paths.document, name);
+    if (!file.exists) return undefined;
+    return `data:image/jpeg;base64,${bytesToBase64(new Uint8Array(await file.arrayBuffer()))}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The background photo: shrunk on the phone (longest side 1920 px, JPEG) and kept in the app's documents only. */
+async function keepPhoto(raceId: string, uri: string, width: number, height: number): Promise<{ name: string; dataUrl: string }> {
+  const ctx = ImageManipulator.manipulate(uri);
+  if (Math.max(width, height) > PHOTO_MAX_SIDE) ctx.resize(width >= height ? { width: PHOTO_MAX_SIDE } : { height: PHOTO_MAX_SIDE });
+  const out = await (await ctx.renderAsync()).saveAsync({ format: SaveFormat.JPEG, compress: 0.8, base64: true });
+  if (!out.base64) throw new Error('Không xử lý được ảnh này.');
+  const name = `award-bg-${raceId.replace(/[^A-Za-z0-9-]/g, '')}-${Date.now()}.jpg`;
+  const file = new File(Paths.document, name);
+  file.create();
+  file.write(out.base64, { encoding: 'base64' });
+  return { name, dataUrl: `data:image/jpeg;base64,${out.base64}` };
+}
+
+function dropPhoto(name: string | undefined) {
+  if (!name) return;
+  try {
+    const file = new File(Paths.document, name);
+    if (file.exists) file.delete();
+  } catch {
+    /* already gone */
+  }
+}
+
+/** What the drawing page gets for the look. */
+const styleMessage = (style: SavedAwardStyle, photo: string | undefined, signatures: Stroke[][]) => ({
+  paper: style.paper,
+  accent: style.accent,
+  ...(photo ? { photo } : {}),
+  spots: spotsInOrder(signatures, style.spots),
+});
+
+function Swatch({ color, label, on, onPress }: { color: string; label: string; on: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ selected: on }}
+      accessibilityLabel={label}
+      hitSlop={6}
+      style={{ width: 34, height: 34, borderRadius: 17, borderWidth: on ? 2 : 1, borderColor: on ? colors.ink : colors.line, alignItems: 'center', justifyContent: 'center' }}
+    >
+      <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: color, borderWidth: 1, borderColor: 'rgba(17,20,24,0.15)' }} />
+    </Pressable>
+  );
+}
+
 /**
- * The award: drawn by the web page /embed/award in a WebView (same drawing as everywhere), from the figures the phone
- * worked out. "Chữ ký" hides and orders the handwritten wishes; the award is redrawn at once. "Lưu / chia sẻ ảnh"
- * gets the PNG back and opens the share sheet. Nothing goes to a server except the signature changes.
+ * The finisher certificate: drawn by the web page /embed/award in a WebView (same drawing as everywhere), from the
+ * figures the phone worked out. The Runner picks the colours and a photo behind it, and drags the signatures on the
+ * drawing; all of it stays on this phone. "Chữ ký" hides and orders the handwritten wishes (on the server); the
+ * certificate is redrawn at once. "Lưu / chia sẻ ảnh" gets the PNG back and opens the share sheet.
  */
 export function AwardModal({ input, raceId, open, onClose, onSignedOut }: { input: AwardInput; raceId: string; open: boolean; onClose: (changed: boolean) => void; onSignedOut?: () => void }) {
   const web = useRef<ComponentRef<typeof WebView>>(null);
@@ -93,9 +166,46 @@ export function AwardModal({ input, raceId, open, onClose, onSignedOut }: { inpu
   const [attempt, setAttempt] = useState(0);
   const [signing, setSigning] = useState(false);
   const [current, setCurrent] = useState(input);
+  const [style, setStyle] = useState<SavedAwardStyle>();
+  const [photo, setPhoto] = useState<string>();
+  const [photoBusy, setPhotoBusy] = useState(false);
   const changed = useRef(false);
+  const ready = useRef(false);
   useEffect(() => setCurrent(input), [input]);
-  const inject = useMemo(() => `window.__RUNCHEER_AWARD__ = ${JSON.stringify(input)}; true;`, [input]);
+
+  // The look kept on the phone, read before the page opens so the first drawing already has it.
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    void loadStyle(raceId).then(async (saved) => {
+      const url = await photoDataUrl(saved.photo);
+      if (!live) return;
+      setPhoto(url);
+      setStyle(url || !saved.photo ? saved : { ...saved, photo: undefined });
+    });
+    return () => {
+      live = false;
+      ready.current = false;
+      setStyle(undefined);
+      setState('loading');
+    };
+  }, [open, raceId]);
+
+  // Fixed once the page is up: later changes go by message.
+  const inject = useMemo(
+    () => (style ? `window.__RUNCHEER_AWARD__ = ${JSON.stringify(current)}; window.__RUNCHEER_AWARD_STYLE__ = ${JSON.stringify(styleMessage(style, photo, current.signatures))}; true;` : ''),
+    [style === undefined, attempt],
+  );
+
+  const send = (msg: Record<string, unknown>) => {
+    if (ready.current) web.current?.postMessage(JSON.stringify(msg));
+  };
+
+  const restyle = (next: SavedAwardStyle, nextPhoto = photo) => {
+    setStyle(next);
+    void keepStyle(raceId, next);
+    send({ style: styleMessage(next, nextPhoto, current.signatures) });
+  };
 
   const redraw = (list: RunnerSignature[]) => {
     const signatures = list.filter((x) => !x.hidden).map((x) => x.strokes);
@@ -104,20 +214,49 @@ export function AwardModal({ input, raceId, open, onClose, onSignedOut }: { inpu
     const next = { ...current, signatures };
     setCurrent(next);
     changed.current = true;
-    web.current?.postMessage(JSON.stringify({ award: next }));
+    send({ award: next, ...(style ? { style: styleMessage(style, photo, signatures) } : {}) });
   };
+
+  async function pickPhoto() {
+    if (!style) return;
+    const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
+    const asset = picked.canceled ? undefined : picked.assets[0];
+    if (!asset) return;
+    setPhotoBusy(true);
+    try {
+      const kept = await keepPhoto(raceId, asset.uri, asset.width, asset.height);
+      dropPhoto(style.photo);
+      setPhoto(kept.dataUrl);
+      restyle({ ...style, photo: kept.name }, kept.dataUrl);
+    } catch (e) {
+      Alert.alert('Không dùng được ảnh này', e instanceof Error ? e.message : 'Thử ảnh khác.');
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
+  function removePhoto() {
+    if (!style) return;
+    dropPhoto(style.photo);
+    setPhoto(undefined);
+    const { photo: _gone, ...rest } = style;
+    restyle(rest, undefined);
+  }
 
   const close = () => {
     onClose(changed.current);
     changed.current = false;
   };
 
+  const moved = style ? spotsInOrder(current.signatures, style.spots).some(Boolean) : false;
+  const label = { fontFamily: fonts.medium, fontSize: 11, letterSpacing: 1.2, color: colors.mut } as const;
+
   return (
     <Modal visible={open} animationType="slide" presentationStyle="fullScreen" onRequestClose={close}>
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
         <View style={{ paddingTop: 56, paddingHorizontal: 18, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <BackButton onPress={close} />
-          <Text style={{ flex: 1, fontFamily: fonts.displayBold, fontSize: 24, lineHeight: 30, color: colors.ink }} accessibilityRole="header">Bằng khen</Text>
+          <Text style={{ flex: 1, fontFamily: fonts.displayBold, fontSize: 22, lineHeight: 28, color: colors.ink }} accessibilityRole="header">Finisher Certificate</Text>
           <Button title={`Chữ ký · ${current.signatures.length}`} tone="soft" height={42} onPress={() => setSigning(true)} />
         </View>
         {state === 'error' ? (
@@ -127,28 +266,39 @@ export function AwardModal({ input, raceId, open, onClose, onSignedOut }: { inpu
           </View>
         ) : (
           <View style={{ flex: 1 }}>
-            <WebView
-              ref={web}
-              key={attempt}
-              source={{ uri: `${WEB_URL}/embed/award` }}
-              injectedJavaScriptBeforeContentLoaded={inject}
-              style={{ flex: 1, backgroundColor: colors.bg }}
-              onMessage={(e) => {
-                try {
-                  const msg = JSON.parse(e.nativeEvent.data) as { type?: string; name?: string; base64?: string };
-                  if (msg.type === 'ready') {
-                    setState('ready');
-                    // A redraw asked for before the page was ready.
-                    if (current !== input) web.current?.postMessage(JSON.stringify({ award: current }));
+            {style ? (
+              <WebView
+                ref={web}
+                key={attempt}
+                source={{ uri: `${WEB_URL}/embed/award` }}
+                injectedJavaScriptBeforeContentLoaded={inject}
+                style={{ flex: 1, backgroundColor: colors.bg }}
+                onMessage={(e) => {
+                  try {
+                    const msg = JSON.parse(e.nativeEvent.data) as { type?: string; name?: string; base64?: string; spots?: unknown[] };
+                    if (msg.type === 'ready') {
+                      ready.current = true;
+                      setState('ready');
+                      // Anything changed before the page was ready.
+                      send({ award: current, style: styleMessage(style, photo, current.signatures) });
+                    }
+                    if (msg.type === 'spots' && Array.isArray(msg.spots)) {
+                      setStyle((old) => {
+                        if (!old) return old;
+                        const next = { ...old, spots: rememberSpots(current.signatures, msg.spots!, old.spots) };
+                        void keepStyle(raceId, next);
+                        return next;
+                      });
+                    }
+                    if (msg.type === 'png' && msg.base64) void sharePngFile(msg.name ?? 'runcheer-finisher.png', msg.base64);
+                  } catch {
+                    /* not ours */
                   }
-                  if (msg.type === 'png' && msg.base64) void sharePngFile(msg.name ?? 'runcheer-bang-khen.png', msg.base64);
-                } catch {
-                  /* not ours */
-                }
-              }}
-              onError={() => setState('error')}
-              onHttpError={() => setState('error')}
-            />
+                }}
+                onError={() => setState('error')}
+                onHttpError={() => setState('error')}
+              />
+            ) : null}
             {state === 'loading' ? (
               <View pointerEvents="none" style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', gap: 10 }}>
                 <ActivityIndicator color={colors.ink} />
@@ -157,6 +307,28 @@ export function AwardModal({ input, raceId, open, onClose, onSignedOut }: { inpu
             ) : null}
           </View>
         )}
+        {style && state !== 'error' ? (
+          <View style={{ paddingHorizontal: 18, paddingTop: 12, paddingBottom: 34, gap: 12, borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.sf }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Text style={[label, { width: 72 }]}>MÀU GIẤY</Text>
+              {AWARD_PAPERS.map((p) => (
+                <Swatch key={p.color} color={p.color} label={`Giấy ${p.label}`} on={style.paper === p.color} onPress={() => restyle({ ...style, paper: p.color })} />
+              ))}
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Text style={[label, { width: 72 }]}>MÀU NHẤN</Text>
+              {AWARD_ACCENTS.map((p) => (
+                <Swatch key={p.color} color={p.color} label={`Màu nhấn ${p.label}`} on={style.accent === p.color} onPress={() => restyle({ ...style, accent: p.color })} />
+              ))}
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <Button title={photo ? 'Đổi ảnh nền' : 'Chọn ảnh nền'} tone="soft" height={40} busy={photoBusy} onPress={() => void pickPhoto()} />
+              {photo ? <Button title="Bỏ ảnh nền" tone="soft" height={40} onPress={removePhoto} /> : null}
+              {moved ? <Button title="Xếp lại chữ ký" tone="soft" height={40} onPress={() => restyle({ ...style, spots: {} })} /> : null}
+            </View>
+            <Text style={{ fontFamily: fonts.body, fontSize: 12, lineHeight: 17, color: colors.mut }}>Màu, ảnh nền và vị trí chữ ký chỉ lưu trên máy này, không gửi lên máy chủ.</Text>
+          </View>
+        ) : null}
         <Sheet open={signing} onClose={() => setSigning(false)} title="Chữ ký trên bằng khen">
           <SignaturesPanel raceId={raceId} onChange={redraw} {...(onSignedOut ? { onSignedOut } : {})} />
         </Sheet>
@@ -175,15 +347,28 @@ export function AwardSection({ row, all, onChanged, onSignedOut }: { row: RunRow
   const award = result.award;
   const [open, setOpen] = useState(false);
   const [runnerName, setRunnerName] = useState<string>();
+  const [avatar, setAvatar] = useState<string>();
 
   useEffect(() => {
     if (!award?.eligible) return;
+    let live = true;
     getMe()
-      .then((r) => setRunnerName(r.profile.displayName))
-      .catch(() => setRunnerName(''));
+      .then(async (r) => {
+        const url = r.profile.hasAvatar ? await avatarDataUrl() : undefined;
+        if (!live) return;
+        setAvatar(url);
+        setRunnerName(r.profile.displayName);
+      })
+      .catch(() => live && setRunnerName(''));
+    return () => {
+      live = false;
+    };
   }, [award?.eligible]);
 
-  const input = useMemo(() => (runnerName !== undefined ? awardInputOf(row, all, runnerName) : undefined), [row, all, runnerName]);
+  const input = useMemo(() => {
+    const base = runnerName !== undefined ? awardInputOf(row, all, runnerName) : undefined;
+    return base && avatar ? { ...base, avatar } : base;
+  }, [row, all, runnerName, avatar]);
 
   if (race && !race.kind) {
     return (
@@ -206,7 +391,7 @@ export function AwardSection({ row, all, onChanged, onSignedOut }: { row: RunRow
   if (award.eligible) {
     return (
       <View style={{ gap: 12, padding: 18, borderRadius: 24, backgroundColor: colors.blk }}>
-        <Text style={{ fontFamily: fonts.medium, fontSize: 11, letterSpacing: 1.6, color: colors.ac }}>BẰNG KHEN</Text>
+        <Text style={{ fontFamily: fonts.medium, fontSize: 11, letterSpacing: 1.6, color: colors.ac }}>FINISHER CERTIFICATE</Text>
         <Text style={{ fontFamily: fonts.display, fontSize: 20, lineHeight: 26, color: colors.onblk }}>Bạn đã hoàn thành {award.race.name}</Text>
         <Text style={{ fontFamily: fonts.body, fontSize: 13, lineHeight: 19, color: colors.blkmut }}>
           RunCheer tự cấp: giải tạo trước, chạy đủ tuyến. {award.signatures.length ? `Có ${award.signatures.length} lời chúc viết tay của người cổ vũ.` : 'Chưa có lời chúc viết tay nào; người cổ vũ ký được tới 24 giờ sau khi bạn về đích.'}

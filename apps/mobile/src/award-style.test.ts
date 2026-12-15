@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest';
+import { AWARD_ACCENTS, DEFAULT_AWARD_STYLE, parseAwardStyle, rememberSpots, signatureKey, spotsInOrder } from './award-style';
+
+const a = [[[0.1, 0.2], [0.3, 0.4]]] as Array<Array<[number, number]>>;
+const b = [[[0.5, 0.5]], [[0.6, 0.1], [0.7, 0.9]]] as Array<Array<[number, number]>>;
+
+describe('award style kept on the phone', () => {
+  it('falls back to the defaults for missing or broken values', () => {
+    expect(parseAwardStyle(null)).toEqual(DEFAULT_AWARD_STYLE);
+    expect(parseAwardStyle('{oops')).toEqual(DEFAULT_AWARD_STYLE);
+    const s = parseAwardStyle(JSON.stringify({ paper: '#000000', accent: AWARD_ACCENTS[2].color, photo: '../x.jpg', spots: { k: { x: 0.1, y: 0.2, w: 0.1 }, bad: { x: 'a' } } }));
+    expect(s.paper).toBe(DEFAULT_AWARD_STYLE.paper);
+    expect(s.accent).toBe(AWARD_ACCENTS[2].color);
+    expect(s.photo).toBeUndefined();
+    expect(s.spots).toEqual({ k: { x: 0.1, y: 0.2, w: 0.1 } });
+  });
+
+  it('keys a signature by its strokes, not its place in the list', () => {
+    expect(signatureKey(a)).toBe(signatureKey(JSON.parse(JSON.stringify(a))));
+    expect(signatureKey(a)).not.toBe(signatureKey(b));
+    const saved = rememberSpots([a, b], [{ x: 0.5, y: 0.5, w: 0.2 }, null], {});
+    expect(spotsInOrder([b, a], saved)).toEqual([null, { x: 0.5, y: 0.5, w: 0.2 }]);
+  });
+});

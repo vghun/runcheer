@@ -1,6 +1,7 @@
 import type { AssignedWorkout, PersonalPlanDay, PlanDay, Workout, WorkoutStatus } from '@runcheer/geo-core';
 import type { Checkpoint, UpdatePayload } from '@runcheer/geo-core';
 import type { FetchOutcome, RemoteMessage, RunInfo, StartOp, UploadOutcome, Uploader } from './engine/types';
+import { bytesToBase64 } from './base64';
 import { currentServerUrl } from './server-url';
 import { DEFAULT_SERVER_URL, readServerUrl, readToken } from './storage';
 
@@ -269,6 +270,23 @@ export async function avatarSource(version: number): Promise<{ uri: string; head
   const token = await readToken();
   if (!token) return undefined;
   return { uri: `${await readServerUrl()}/me/avatar?v=${version}`, headers: { Authorization: `Bearer ${token}` } };
+}
+
+/**
+ * The own avatar as a data: URL, for the certificate drawn in a web page (the file is private: the page cannot load
+ * it with the sign-in itself). Undefined when there is none or it cannot be fetched.
+ */
+export async function avatarDataUrl(): Promise<string | undefined> {
+  const token = await readToken();
+  if (!token) return undefined;
+  try {
+    const res = await fetch(`${await readServerUrl()}/me/avatar?v=${Date.now()}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) return undefined;
+    const type = res.headers.get('content-type') ?? 'image/jpeg';
+    return `data:${type.split(';')[0]};base64,${bytesToBase64(new Uint8Array(await res.arrayBuffer()))}`;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Friends (kết bạn qua link): a person seen by others shows only the display name and photos, never the email. */
