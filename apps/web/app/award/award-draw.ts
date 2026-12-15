@@ -1,14 +1,15 @@
-import { formatPace, shareRouteLayout, SIGNATURE_ASPECT, type LatLon, type Stroke } from '@runcheer/geo-core';
-import { drawRouteMark, shareDate } from '../share-image-draw';
+import { formatPace, SIGNATURE_ASPECT, type LatLon, type Stroke } from '@runcheer/geo-core';
+import { shareDate } from '../share-image-draw';
 
 /**
- * The award ("bằng khen", owner's decision 14/12/2026): issued by the app on its own after a race run in full,
- * drawn on the phone (embed page in the app's WebView), never on a server. The Runner's name, the race, the finish
- * time in large lime figures, the route ("two lines side by side", cut 300 m at each end like the share image), new
- * personal records, and the supporters' handwritten wishes and signatures (pen strokes) in a grid.
+ * The finisher certificate (owner's decisions 14–15/12/2026, design "Hướng A · Cổ điển"): issued by the app on its
+ * own after a race run in full, drawn on the phone (embed page in the app's WebView), never on a server. 16:9, white
+ * paper with a thin double frame, the Runner's avatar and name, the results table (BIB, distance, finish time, pace)
+ * and the supporters' handwritten wishes on white cards in black ink. The Runner picks the colours, may put a photo
+ * of their own behind (kept on the phone) and drags each signature where they like.
  */
-export const AWARD_W = 1080;
-export const AWARD_H = 1350;
+export const AWARD_W = 1920;
+export const AWARD_H = 1080;
 
 /** What the app hands to the embed page: figures already worked out by geo-core on the phone. */
 export interface AwardImageInput {
@@ -23,6 +24,7 @@ export interface AwardImageInput {
   averagePaceSecondsPerKm?: number;
   /** "Từ Garmin · Forerunner 55" or the ESTIMATED wording. */
   source: string;
+  /** Not drawn on this design; kept so older app builds still send a valid input. */
   route: LatLon[];
   routeDistances?: number[];
   /** New personal records set in this race: label + value ("10 km", "48:12"). */
@@ -31,24 +33,92 @@ export interface AwardImageInput {
   gaps?: string;
   /** Not hidden, in the Runner's order. */
   signatures: Stroke[][];
+  /** The account's avatar as a data: URL (the file is private; the app fetches it with its sign-in). */
+  avatar?: string;
 }
 
-const INK = '#141517';
-const WHITE = '#ffffff';
-const MUTE = 'rgba(255,255,255,.62)';
-const FAINT = 'rgba(255,255,255,.14)';
-const LIME = '#cdf23f';
-/** Proposed: the award has room for this many handwritten cells; more become "và N người khác". */
+/** Where a signature card sits: top-left corner and width, as shares of the certificate's width and height. */
+export interface Spot {
+  x: number;
+  y: number;
+  w: number;
+}
+
+/** The Runner's own look, kept only on the phone. */
+export interface AwardStyle {
+  paper: string;
+  accent: string;
+  /** A photo behind the certificate, as a data: URL. */
+  photo?: string;
+  /** One per drawn signature, in order; null or missing: the default place. */
+  spots?: Array<Spot | null>;
+}
+
+export const AWARD_PAPERS = ['#FBFBF8', '#F2F5F3', '#FFFFFF'] as const;
+export const AWARD_ACCENTS = ['#1B4D3E', '#1F3A7A', '#7A1F2B', '#111418'] as const;
+export const DEFAULT_AWARD_STYLE: AwardStyle = { paper: AWARD_PAPERS[0], accent: AWARD_ACCENTS[0] };
+
+/** Proposed: the certificate has room for this many handwritten cards; more become "và N người khác". */
 export const AWARD_MAX_SIGNATURES = 12;
+/** Smallest and largest card when the Runner resizes one, as a share of the width (proposed). */
+export const SPOT_MIN_W = 0.07;
+export const SPOT_MAX_W = 0.32;
+
+const INK = '#111418';
+const MUTE = '#4b4f55';
+const HAIR = 'rgba(17,20,24,0.18)';
+const CARD_LINE = 'rgba(17,20,24,0.22)';
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+export interface AwardFonts {
+  body: string;
+  serif: string;
+  numbers: string;
+  brand: string;
+}
+
+export interface AwardImages {
+  avatar?: HTMLImageElement;
+  photo?: HTMLImageElement;
+}
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
 export const awardValid = (v: unknown): v is AwardImageInput =>
   !!v &&
   typeof v === 'object' &&
   typeof (v as AwardImageInput).runnerName === 'string' &&
   typeof (v as AwardImageInput).raceName === 'string' &&
-  Array.isArray((v as AwardImageInput).route) &&
   Array.isArray((v as AwardImageInput).signatures) &&
   typeof (v as AwardImageInput).distanceMeters === 'number';
+
+const spotValid = (s: unknown): s is Spot =>
+  !!s && typeof s === 'object' && [(s as Spot).x, (s as Spot).y, (s as Spot).w].every((n) => typeof n === 'number' && Number.isFinite(n));
+
+/** Anything the app sends for the look, made safe: unknown colours fall back, spots are kept inside the sheet. */
+export function styleOf(v: unknown): AwardStyle {
+  const o = (v && typeof v === 'object' ? v : {}) as Partial<AwardStyle>;
+  return {
+    paper: typeof o.paper === 'string' && HEX.test(o.paper) ? o.paper : DEFAULT_AWARD_STYLE.paper,
+    accent: typeof o.accent === 'string' && HEX.test(o.accent) ? o.accent : DEFAULT_AWARD_STYLE.accent,
+    ...(typeof o.photo === 'string' && o.photo.startsWith('data:image/') ? { photo: o.photo } : {}),
+    ...(Array.isArray(o.spots) ? { spots: o.spots.map((s) => (spotValid(s) ? clampSpot(s) : null)) } : {}),
+  };
+}
+
+/** Keeps a card the right size and wholly on the certificate. */
+export function clampSpot(s: Spot): Spot {
+  const w = Math.min(SPOT_MAX_W, Math.max(SPOT_MIN_W, s.w));
+  const hShare = (w * AWARD_W) / SIGNATURE_ASPECT / AWARD_H;
+  return { w, x: Math.min(1 - w, Math.max(0, s.x)), y: Math.min(1 - hShare, Math.max(0, s.y)) };
+}
+
+export const spotBox = (s: Spot): Box => ({ x: s.x * AWARD_W, y: s.y * AWARD_H, w: s.w * AWARD_W, h: (s.w * AWARD_W) / SIGNATURE_ASPECT });
 
 const clock = (s: number) => {
   const t = Math.round(s);
@@ -59,8 +129,41 @@ const clock = (s: number) => {
   return h > 0 ? `${h}:${two(m)}:${two(sec)}` : `${m}:${two(sec)}`;
 };
 
+// The sheet: frame at 40 px, content between X and R.
+const X = 136;
+const R = AWARD_W - 136;
+const SIG_LEFT = X + 232;
+const SIG_TOP = 664;
+const SIG_BOTTOM = 964;
+
+/** Where the signatures sit before the Runner moves any: one row along the foot, two rows past 6. */
+export function defaultSpots(n: number): Spot[] {
+  if (n <= 0) return [];
+  const cols = n <= 6 ? n : Math.ceil(n / 2);
+  const rows = Math.ceil(n / cols);
+  const gap = 16;
+  const width = R - SIG_LEFT;
+  const w = Math.min(300, (width - gap * (cols - 1)) / cols);
+  const h = w / SIGNATURE_ASPECT;
+  const top = SIG_BOTTOM - rows * h - (rows - 1) * gap;
+  return Array.from({ length: n }, (_, i) => ({
+    x: (SIG_LEFT + (i % cols) * (w + gap)) / AWARD_W,
+    y: (top + Math.floor(i / cols) * (h + gap)) / AWARD_H,
+    w: w / AWARD_W,
+  }));
+}
+
+/** The place of each drawn signature: the Runner's own where set, the default otherwise. */
+export function spotsFor(count: number, saved: ReadonlyArray<Spot | null> | undefined): Spot[] {
+  const base = defaultSpots(count);
+  return base.map((d, i) => {
+    const s = saved?.[i];
+    return s ? clampSpot(s) : d;
+  });
+}
+
 /** Pen strokes into a box, keeping the signing box's shape. */
-export function drawStrokes(ctx: CanvasRenderingContext2D, strokes: readonly Stroke[], box: { x: number; y: number; w: number; h: number }, color: string): void {
+export function drawStrokes(ctx: CanvasRenderingContext2D, strokes: readonly Stroke[], box: Box, color: string): void {
   const w = Math.min(box.w, box.h * SIGNATURE_ASPECT);
   const h = w / SIGNATURE_ASPECT;
   const x0 = box.x + (box.w - w) / 2;
@@ -86,18 +189,33 @@ export function drawStrokes(ctx: CanvasRenderingContext2D, strokes: readonly Str
   ctx.restore();
 }
 
-export function drawAward(canvas: HTMLCanvasElement, d: AwardImageInput, family: string): void {
+/** Draws the image to cover the box (cropped, centred), like CSS object-fit: cover. */
+function cover(ctx: CanvasRenderingContext2D, img: HTMLImageElement, box: Box): void {
+  const scale = Math.max(box.w / img.naturalWidth, box.h / img.naturalHeight);
+  const w = img.naturalWidth * scale;
+  const h = img.naturalHeight * scale;
+  ctx.drawImage(img, box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h);
+}
+
+/** The size of the resize handle at a card's lower-right corner, in certificate pixels. */
+export const HANDLE = 44;
+
+/**
+ * Draws the certificate. `selected` (editing only, never in the saved PNG) outlines one card and shows its resize
+ * handle. Returns where each signature card was drawn, for dragging.
+ */
+export function drawAward(canvas: HTMLCanvasElement, d: AwardImageInput, styleIn: AwardStyle, fonts: AwardFonts, images: AwardImages, selected?: number): Box[] {
   canvas.width = AWARD_W;
   canvas.height = AWARD_H;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  const F = (weight: number, size: number) => `${weight} ${size}px ${family}`;
-  const X = 96;
-  const R = AWARD_W - X;
-  const spaced = (text: string, x: number, y: number, px: number, align: 'left' | 'right' = 'left') => {
+  if (!ctx) return [];
+  const style = styleOf(styleIn);
+  const accent = style.accent;
+  const font = (family: string, weight: number, size: number, italic = false) => `${italic ? 'italic ' : ''}${weight} ${size}px ${family}`;
+  const spaced = (text: string, x: number, y: number, px: number, align: 'left' | 'right' | 'center' = 'left') => {
     const widths = [...text].map((ch) => ctx.measureText(ch).width + px);
     const total = widths.reduce((a, b) => a + b, 0) - px;
-    let at = align === 'right' ? x - total : x;
+    let at = align === 'right' ? x - total : align === 'center' ? x - total / 2 : x;
     [...text].forEach((ch, i) => {
       ctx.fillText(ch, at, y);
       at += widths[i]!;
@@ -109,130 +227,224 @@ export function drawAward(canvas: HTMLCanvasElement, d: AwardImageInput, family:
     while (t.length > 1 && ctx.measureText(`${t}…`).width > max) t = t.slice(0, -1);
     return `${t.trimEnd()}…`;
   };
-
-  ctx.fillStyle = INK;
-  ctx.fillRect(0, 0, AWARD_W, AWARD_H);
-  ctx.strokeStyle = FAINT;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(36, 36, AWARD_W - 72, AWARD_H - 72, 36);
-  ctx.stroke();
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
 
-  // Head.
-  ctx.fillStyle = LIME;
-  ctx.font = F(700, 28);
-  spaced('RUNCHEER', X, 128, 8);
-  ctx.fillStyle = MUTE;
-  ctx.font = F(600, 22);
-  spaced('BẰNG KHEN', R, 128, 6, 'right');
-  ctx.font = F(600, 26);
-  spaced('CHỨNG NHẬN HOÀN THÀNH', X, 222, 4);
-  ctx.fillStyle = WHITE;
-  let nameSize = 88;
-  ctx.font = F(700, nameSize);
-  while (nameSize > 54 && ctx.measureText(d.runnerName).width > R - X) ctx.font = F(700, (nameSize -= 4));
-  ctx.fillText(fit(d.runnerName, R - X), X, 316);
-  ctx.font = F(700, 36);
-  ctx.fillText(fit(d.raceName, R - X), X, 378);
-  ctx.fillStyle = MUTE;
-  ctx.font = F(400, 30);
-  ctx.fillText(fit([d.distanceLabel, d.bib ? `BIB ${d.bib}` : '', shareDate(d.startedAt)].filter(Boolean).join(' · '), R - X), X, 424);
-
-  // Finish time, distance, pace on the left; the route on the right.
-  ctx.fillStyle = MUTE;
-  ctx.font = F(600, 22);
-  spaced('THỜI GIAN VỀ ĐÍCH', X, 500, 4);
-  const big = d.durationSeconds !== undefined ? clock(d.durationSeconds) : '—';
-  let size = 150;
-  ctx.font = F(700, size);
-  while (size > 90 && ctx.measureText(big).width > 520) ctx.font = F(700, (size -= 6));
-  ctx.fillStyle = LIME;
-  ctx.fillText(big, X - 4, 500 + size * 0.86);
-  const rowY = 500 + size * 0.86 + 62;
-  const row: Array<[string, string]> = [
-    ['CỰ LY', `${(d.distanceMeters / 1000).toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} km`],
-    ['PACE TB', d.averagePaceSecondsPerKm !== undefined ? formatPace({ secondsPerKm: d.averagePaceSecondsPerKm }) : '—'],
-  ];
-  row.forEach(([label, value], i) => {
-    const x = X + i * 260;
-    ctx.fillStyle = MUTE;
-    ctx.font = F(600, 20);
-    spaced(label, x, rowY, 4);
-    ctx.fillStyle = WHITE;
-    ctx.font = F(700, 40);
-    ctx.fillText(value, x, rowY + 48);
-  });
-  if (d.route.length >= 2) {
-    const layout = shareRouteLayout(d.route, { ...(d.routeDistances ? { distances: d.routeDistances } : {}), trim: true }, { routeBox: { x: 650, y: 462, w: 334, h: 300 }, sideOffsetPx: 11 });
-    drawRouteMark(ctx, layout, { line: WHITE, buddy: LIME }, 0.7);
+  // Paper, or the Runner's photo under a veil of paper so the ink still reads.
+  ctx.fillStyle = style.paper;
+  ctx.fillRect(0, 0, AWARD_W, AWARD_H);
+  if (images.photo) {
+    cover(ctx, images.photo, { x: 0, y: 0, w: AWARD_W, h: AWARD_H });
+    ctx.globalAlpha = 0.8;
+    ctx.fillStyle = style.paper;
+    ctx.fillRect(0, 0, AWARD_W, AWARD_H);
+    ctx.globalAlpha = 1;
   }
 
-  // New personal records, on a lime strip.
-  let y = 800;
-  if (d.records && d.records.length > 0) {
-    ctx.fillStyle = LIME;
-    ctx.beginPath();
-    ctx.roundRect(X, y, R - X, 64, 32);
-    ctx.fill();
-    ctx.fillStyle = INK;
-    ctx.font = F(700, 26);
-    const text = `KỶ LỤC CÁ NHÂN MỚI · ${d.records.map((r) => `${r.label}: ${r.value}`).join(' · ')}`;
-    ctx.fillText(fit(text, R - X - 56), X + 28, y + 42);
-    y += 96;
-  } else y += 20;
+  // Double frame.
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(40, 40, AWARD_W - 80, AWARD_H - 80);
+  ctx.globalAlpha = 0.45;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(52, 52, AWARD_W - 104, AWARD_H - 104);
+  ctx.globalAlpha = 1;
 
-  // Handwritten wishes and signatures.
-  ctx.strokeStyle = FAINT;
+  // Head.
+  ctx.fillStyle = INK;
+  ctx.font = font(fonts.brand, 700, 28);
+  ctx.fillText('RunCheer', X, 122);
+  ctx.fillStyle = accent;
+  ctx.font = font(fonts.body, 600, 15);
+  spaced('ALWAYS BY YOUR SIDE', R, 118, 4, 'right');
+  ctx.font = font(fonts.body, 600, 24);
+  spaced('FINISHER CERTIFICATE', AWARD_W / 2, 180, 18, 'center');
+  ctx.fillStyle = MUTE;
+  ctx.font = font(fonts.serif, 500, 30, true);
+  ctx.textAlign = 'center';
+  ctx.fillText('Chứng nhận hoàn thành', AWARD_W / 2, 222);
+  ctx.textAlign = 'left';
+
+  // Avatar and name, centred together.
+  const avatar = 120;
+  let nameSize = 118;
+  ctx.font = font(fonts.serif, 500, nameSize);
+  const nameMax = R - X - (images.avatar ? avatar + 40 : 0);
+  while (nameSize > 64 && ctx.measureText(d.runnerName).width > nameMax) ctx.font = font(fonts.serif, 500, (nameSize -= 4));
+  const name = fit(d.runnerName, nameMax);
+  const nameW = ctx.measureText(name).width;
+  const groupW = nameW + (images.avatar ? avatar + 40 : 0);
+  let gx = (AWARD_W - groupW) / 2;
+  const cy = 300;
+  if (images.avatar) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(gx + avatar / 2, cy, avatar / 2 + 9, 0, Math.PI * 2);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(gx + avatar / 2, cy, avatar / 2, 0, Math.PI * 2);
+    ctx.clip();
+    cover(ctx, images.avatar, { x: gx, y: cy - avatar / 2, w: avatar, h: avatar });
+    ctx.restore();
+    gx += avatar + 40;
+  }
+  ctx.fillStyle = INK;
+  ctx.fillText(name, gx, cy + nameSize * 0.3);
+
+  // "đã về đích <race> · <date>".
+  const parts: Array<[string, number, string]> = [
+    ['đã về đích  ', 400, MUTE],
+    [d.raceName, 600, INK],
+    [`  ·  ${shareDate(d.startedAt)}`, 400, MUTE],
+  ];
+  ctx.font = font(fonts.body, 600, 24);
+  const raceMax = R - X - 420;
+  const raceName = fit(d.raceName, raceMax);
+  parts[1]![0] = raceName;
+  const widths = parts.map(([t, w]) => {
+    ctx.font = font(fonts.body, w, 24);
+    return ctx.measureText(t).width;
+  });
+  let rx = (AWARD_W - widths.reduce((a, b) => a + b, 0)) / 2;
+  parts.forEach(([t, w, c], i) => {
+    ctx.font = font(fonts.body, w, 24);
+    ctx.fillStyle = c;
+    ctx.fillText(t, rx, 432);
+    rx += widths[i]!;
+  });
+
+  // Results table: BIB (or the registered distance), distance run, finish time, pace.
+  const kmText = (d.distanceMeters / 1000).toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const record = d.records?.length ? `Kỷ lục mới · ${d.records.map((r) => `${r.label} ${r.value}`).join(' · ')}` : undefined;
+  const cells: Array<{ label: string; value: string; unit?: string; sub?: string; accent?: boolean; weight?: number; share: number }> = [
+    d.bib ? { label: 'BIB', value: d.bib, share: 1 } : { label: 'CỰ LY ĐĂNG KÝ', value: d.distanceLabel || '—', share: 1 },
+    { label: 'CỰ LY', value: kmText, unit: 'KM', ...(d.bib && d.distanceLabel ? { sub: `đăng ký ${d.distanceLabel}` } : {}), share: 1 },
+    { label: 'THỜI GIAN VỀ ĐÍCH', value: d.durationSeconds !== undefined ? clock(d.durationSeconds) : '—', accent: true, weight: 600, share: 1.25 },
+    {
+      label: 'PACE TB',
+      value: d.averagePaceSecondsPerKm !== undefined ? formatPace({ secondsPerKm: d.averagePaceSecondsPerKm }).replace(/\s*\/\s*km$/i, '') : '—',
+      ...(d.averagePaceSecondsPerKm !== undefined ? { unit: '/KM' } : {}),
+      ...(record ? { sub: record } : {}),
+      share: 1,
+    },
+  ];
+  const tableTop = 470;
+  const tableBottom = 656;
+  ctx.strokeStyle = INK;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(X, y);
-  ctx.lineTo(R, y);
+  ctx.moveTo(X, tableTop);
+  ctx.lineTo(R, tableTop);
+  ctx.moveTo(X, tableBottom);
+  ctx.lineTo(R, tableBottom);
   ctx.stroke();
-  ctx.fillStyle = MUTE;
-  ctx.font = F(600, 22);
-  spaced('LỜI CHÚC CỦA NGƯỜI CỔ VŨ', X, y + 42, 4);
-  const top = y + 66;
-  const bottom = 1236;
-  const sigs = d.signatures;
-  if (sigs.length === 0) {
-    ctx.font = F(400, 28);
-    ctx.fillText('Chưa có lời chúc viết tay nào.', X, top + 40);
-  } else {
-    const extra = sigs.length > AWARD_MAX_SIGNATURES ? sigs.length - (AWARD_MAX_SIGNATURES - 1) : 0;
-    const shown = extra ? sigs.slice(0, AWARD_MAX_SIGNATURES - 1) : sigs;
-    const cells = shown.length + (extra ? 1 : 0);
-    const cols = cells <= 2 ? 2 : cells <= 6 ? 3 : 4;
-    const rows = Math.ceil(cells / cols);
-    const gap = 16;
-    const cw = (R - X - gap * (cols - 1)) / cols;
-    const ch = Math.min(cw / SIGNATURE_ASPECT, (bottom - top - gap * (rows - 1)) / rows);
-    for (let i = 0; i < cells; i++) {
-      const box = { x: X + (i % cols) * (cw + gap), y: top + Math.floor(i / cols) * (ch + gap), w: cw, h: ch };
-      ctx.strokeStyle = FAINT;
+  const total = cells.reduce((a, c) => a + c.share, 0);
+  let cx = X;
+  cells.forEach((c, i) => {
+    const cw = ((R - X) * c.share) / total;
+    if (i < cells.length - 1) {
+      ctx.strokeStyle = HAIR;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(box.x, box.y, box.w, box.h, 18);
+      ctx.moveTo(cx + cw, tableTop + 1);
+      ctx.lineTo(cx + cw, tableBottom - 1);
       ctx.stroke();
-      if (i < shown.length) drawStrokes(ctx, shown[i]!, { x: box.x + 10, y: box.y + 8, w: box.w - 20, h: box.h - 16 }, WHITE);
-      else {
-        ctx.fillStyle = MUTE;
-        ctx.font = F(600, 26);
-        ctx.textAlign = 'center';
-        ctx.fillText(`và ${extra} người khác`, box.x + box.w / 2, box.y + box.h / 2 + 9);
-        ctx.textAlign = 'left';
-      }
+    }
+    const left = cx + (i === 0 ? 0 : 30);
+    const room = cw - (i === 0 ? 30 : 60);
+    ctx.fillStyle = accent;
+    ctx.font = font(fonts.body, 600, 15);
+    spaced(c.label, left, tableTop + 38, 4);
+    let size = 104;
+    const unitSize = () => Math.round(size * 0.4);
+    const width = () => {
+      ctx.font = font(fonts.numbers, c.weight ?? 500, size);
+      const v = ctx.measureText(c.value).width;
+      if (!c.unit) return v;
+      ctx.font = font(fonts.numbers, 500, unitSize());
+      return v + 8 + ctx.measureText(c.unit).width;
+    };
+    while (size > 56 && width() > room) size -= 4;
+    ctx.font = font(fonts.numbers, c.weight ?? 500, size);
+    ctx.fillStyle = c.accent ? accent : INK;
+    const vy = tableTop + 140;
+    ctx.fillText(c.value, left, vy);
+    if (c.unit) {
+      const vw = ctx.measureText(c.value).width;
+      ctx.font = font(fonts.numbers, 500, unitSize());
+      ctx.fillStyle = INK;
+      ctx.fillText(c.unit, left + vw + 8, vy);
+    }
+    if (c.sub) {
+      ctx.fillStyle = MUTE;
+      ctx.font = font(fonts.body, 400, 17);
+      ctx.fillText(fit(c.sub, room), left, vy + 30);
+    }
+    cx += cw;
+  });
+
+  // Supporters' wishes: the caption, then the cards (anywhere the Runner put them).
+  const shown = d.signatures.slice(0, AWARD_MAX_SIGNATURES);
+  const extra = d.signatures.length - shown.length;
+  ctx.fillStyle = INK;
+  ctx.font = font(fonts.serif, 500, 28, true);
+  if (shown.length === 0) {
+    ctx.fillText('Chưa có lời chúc viết tay nào.', X, SIG_BOTTOM - 12);
+  } else {
+    ctx.fillText('Lời chúc từ những', X, SIG_BOTTOM - 62);
+    ctx.fillText('người cổ vũ', X, SIG_BOTTOM - 28);
+    if (extra > 0) {
+      ctx.fillStyle = MUTE;
+      ctx.font = font(fonts.body, 400, 17);
+      ctx.fillText(`và ${extra} người khác`, X, SIG_BOTTOM + 2);
     }
   }
+  const spots = spotsFor(shown.length, style.spots);
+  const boxes = spots.map(spotBox);
+  boxes.forEach((b, i) => {
+    ctx.save();
+    ctx.shadowColor = 'rgba(17,20,24,0.10)';
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 4;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.restore();
+    ctx.strokeStyle = CARD_LINE;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+    drawStrokes(ctx, shown[i]!, { x: b.x + b.w * 0.04, y: b.y + b.h * 0.06, w: b.w * 0.92, h: b.h * 0.88 }, INK);
+    if (i === selected) {
+      ctx.save();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 4;
+      ctx.setLineDash([14, 10]);
+      ctx.strokeRect(b.x - 6, b.y - 6, b.w + 12, b.h + 12);
+      ctx.setLineDash([]);
+      ctx.fillStyle = accent;
+      ctx.fillRect(b.x + b.w - HANDLE / 2, b.y + b.h - HANDLE / 2, HANDLE, HANDLE);
+      ctx.restore();
+    }
+  });
 
   // Foot: where the figures come from, and who issued it.
+  const footY = 1000;
+  ctx.font = font(fonts.body, 400, 16);
+  const issued = 'RunCheer tự cấp: giải tạo trước, chạy đủ tuyến.';
+  const issuedW = ctx.measureText(issued).width;
   ctx.fillStyle = MUTE;
-  ctx.font = F(400, 21);
-  ctx.fillText(fit([d.source, d.gaps].filter(Boolean).join(' · '), R - X), X, 1270);
-  ctx.font = F(400, 20);
-  ctx.fillText('RunCheer tự cấp: giải tạo trước, chạy đủ tuyến.', X, 1304);
-  ctx.fillStyle = LIME;
-  ctx.font = F(600, 20);
-  spaced('ALWAYS BY YOUR SIDE', R, 1304, 3, 'right');
+  ctx.textAlign = 'right';
+  ctx.fillText(issued, R, footY);
+  ctx.textAlign = 'left';
+  const [label, ...rest] = d.source.split(' · ');
+  ctx.font = font(fonts.body, 600, 16);
+  ctx.fillStyle = INK;
+  ctx.fillText(label ?? '', X, footY);
+  const labelW = ctx.measureText(label ?? '').width;
+  ctx.font = font(fonts.body, 400, 16);
+  ctx.fillStyle = MUTE;
+  const tail = [rest.join(' · '), d.gaps].filter(Boolean).join(' · ');
+  if (tail) ctx.fillText(fit(` · ${tail}`, R - X - issuedW - labelW - 40), X + labelW, footY);
+  return boxes;
 }

@@ -1,13 +1,35 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { bodyFontFamily, canvasPng, loadShareFonts } from '../share-image-draw';
-import { awardValid, drawAward, type AwardImageInput } from './award-draw';
+import { Barlow_Condensed, Cormorant_Garamond } from 'next/font/google';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { bodyFontFamily, canvasPng } from '../share-image-draw';
+import {
+  AWARD_H,
+  AWARD_MAX_SIGNATURES,
+  AWARD_W,
+  awardValid,
+  clampSpot,
+  drawAward,
+  HANDLE,
+  spotsFor,
+  styleOf,
+  type AwardFonts,
+  type AwardImageInput,
+  type AwardImages,
+  type AwardStyle,
+  type Box,
+  type Spot,
+} from './award-draw';
 import '../runner/runner.css';
+
+// Only this page loads them: the certificate's serif name and condensed figures.
+const serif = Cormorant_Garamond({ subsets: ['latin', 'vietnamese'], weight: ['500'], style: ['normal', 'italic'], display: 'swap' });
+const numbers = Barlow_Condensed({ subsets: ['latin', 'vietnamese'], weight: ['500', '600'], display: 'swap' });
 
 declare global {
   interface Window {
     __RUNCHEER_AWARD__?: AwardImageInput;
+    __RUNCHEER_AWARD_STYLE__?: AwardStyle;
   }
 }
 
@@ -21,28 +43,72 @@ const base64Of = (blob: Blob) =>
     reader.readAsDataURL(blob);
   });
 
-export const awardFileName = (d: AwardImageInput) => `runcheer-bang-khen-${new Date(d.startedAt).toISOString().slice(0, 10)}.png`;
+const imageOf = (src: string | undefined) =>
+  new Promise<HTMLImageElement | undefined>((resolve) => {
+    if (!src) return resolve(undefined);
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(undefined);
+    img.src = src;
+  });
+
+async function loadFonts(f: AwardFonts): Promise<void> {
+  const sample = 'Chạy sáng ạ ế ở Nguyễn 0123';
+  await Promise.all(
+    [
+      `400 40px ${f.body}`,
+      `600 40px ${f.body}`,
+      `500 60px ${f.serif}`,
+      `italic 500 40px ${f.serif}`,
+      `500 60px ${f.numbers}`,
+      `600 60px ${f.numbers}`,
+      `700 30px ${f.brand}`,
+    ].map((spec) => document.fonts.load(spec, sample).catch(() => [])),
+  );
+  await document.fonts.ready;
+}
+
+// The race day in Vietnam (sv-SE writes YYYY-MM-DD).
+export const awardFileName = (d: AwardImageInput) => `runcheer-finisher-${new Date(d.startedAt).toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' })}.png`;
+
+type Drag = { index: number; mode: 'move' | 'size'; startX: number; startY: number; spot: Spot; pointer: number };
 
 /**
- * For the app only: the award drawn from the figures the app worked out (window.__RUNCHEER_AWARD__ or a postMessage
- * `{ award }`, which also redraws it after the Runner hides or moves a signature). "Lưu ảnh" posts the PNG (base64)
- * back to the app, which opens the phone's share sheet. Nothing goes to a server.
+ * For the app only: the finisher certificate drawn from the figures the app worked out (window.__RUNCHEER_AWARD__
+ * and __RUNCHEER_AWARD_STYLE__, or a postMessage `{ award?, style? }` when the Runner changes something). The Runner
+ * drags a signature card to move it and its corner square to resize it; the new places go back to the app
+ * (`{ type: 'spots' }`), which keeps them on the phone. "Lưu / chia sẻ ảnh" posts the PNG (base64) back to the app.
+ * Nothing goes to a server.
  */
 export function AwardEmbed() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [input, setInput] = useState<AwardImageInput>();
-  const [family, setFamily] = useState<string>();
+  const [style, setStyle] = useState<AwardStyle>(() => styleOf(undefined));
+  const [fonts, setFonts] = useState<AwardFonts>();
+  const [images, setImages] = useState<AwardImages>({});
+  const [selected, setSelected] = useState<number>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const boxes = useRef<Box[]>([]);
+  const drag = useRef<Drag | undefined>(undefined);
 
   useEffect(() => {
-    const f = bodyFontFamily();
-    void loadShareFonts(f).then(() => setFamily(f));
+    const root = getComputedStyle(document.documentElement);
+    const body = bodyFontFamily();
+    const f: AwardFonts = {
+      body,
+      serif: serif.style.fontFamily,
+      numbers: numbers.style.fontFamily,
+      brand: root.getPropertyValue('--font-display').trim() || body,
+    };
+    void loadFonts(f).then(() => setFonts(f));
     if (awardValid(window.__RUNCHEER_AWARD__)) setInput(window.__RUNCHEER_AWARD__);
+    if (window.__RUNCHEER_AWARD_STYLE__) setStyle(styleOf(window.__RUNCHEER_AWARD_STYLE__));
     const onMessage = (e: MessageEvent) => {
       try {
-        const data = (typeof e.data === 'string' ? JSON.parse(e.data) : e.data) as { award?: unknown };
+        const data = (typeof e.data === 'string' ? JSON.parse(e.data) : e.data) as { award?: unknown; style?: unknown };
         if (awardValid(data?.award)) setInput(data.award);
+        if (data?.style) setStyle(styleOf(data.style));
       } catch {
         /* not ours */
       }
@@ -56,22 +122,95 @@ export function AwardEmbed() {
     };
   }, []);
 
+  // Pictures: decoded once per change, not on every drag.
   useEffect(() => {
-    if (input && family && canvas.current) {
-      drawAward(canvas.current, input, family);
+    let live = true;
+    void Promise.all([imageOf(input?.avatar), imageOf(style.photo)]).then(([avatar, photo]) => {
+      if (live) setImages({ ...(avatar ? { avatar } : {}), ...(photo ? { photo } : {}) });
+    });
+    return () => {
+      live = false;
+    };
+  }, [input?.avatar, style.photo]);
+
+  useEffect(() => {
+    if (input && fonts && canvas.current) {
+      boxes.current = drawAward(canvas.current, input, style, fonts, images, selected);
       tell({ type: 'drawn' });
     }
-  }, [input, family]);
+  }, [input, fonts, style, images, selected]);
+
+  const count = Math.min(input?.signatures.length ?? 0, AWARD_MAX_SIGNATURES);
+
+  /** Certificate pixels under the finger. */
+  const at = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * AWARD_W, y: ((e.clientY - r.top) / r.height) * AWARD_H, scale: AWARD_W / r.width };
+  };
+
+  const onDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!input) return;
+    const p = at(e);
+    // A finger is big next to a card shown a fifth of its size: the handle catches ~22 screen px around it.
+    const grab = Math.max(HANDLE, 22 * p.scale);
+    const list = boxes.current;
+    let hit: { index: number; mode: Drag['mode'] } | undefined;
+    if (selected !== undefined && list[selected]) {
+      const b = list[selected];
+      if (Math.abs(p.x - (b.x + b.w)) <= grab && Math.abs(p.y - (b.y + b.h)) <= grab) hit = { index: selected, mode: 'size' };
+    }
+    if (!hit) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        const b = list[i]!;
+        if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) {
+          hit = { index: i, mode: 'move' };
+          break;
+        }
+      }
+    }
+    if (!hit) {
+      setSelected(undefined);
+      return;
+    }
+    const spots = spotsFor(count, style.spots);
+    drag.current = { ...hit, startX: p.x, startY: p.y, spot: spots[hit.index]!, pointer: e.pointerId };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setSelected(hit.index);
+  };
+
+  const onMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    const d = drag.current;
+    if (!d || d.pointer !== e.pointerId) return;
+    const p = at(e);
+    const dx = (p.x - d.startX) / AWARD_W;
+    const dy = (p.y - d.startY) / AWARD_H;
+    const next = d.mode === 'move' ? { ...d.spot, x: d.spot.x + dx, y: d.spot.y + dy } : { ...d.spot, w: d.spot.w + dx };
+    setStyle((s) => {
+      const spots: Array<Spot | null> = spotsFor(count, s.spots);
+      spots[d.index] = clampSpot(next);
+      return { ...s, spots };
+    });
+  };
+
+  const onUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    const d = drag.current;
+    if (!d || d.pointer !== e.pointerId) return;
+    drag.current = undefined;
+    tell({ type: 'spots', spots: spotsFor(count, style.spots) });
+  };
 
   const save = async () => {
-    if (!canvas.current || !input) return;
+    if (!canvas.current || !input || !fonts) return;
     setBusy(true);
     setError(undefined);
     try {
+      // The saved picture has no editing marks.
+      drawAward(canvas.current, input, style, fonts, images);
       tell({ type: 'png', name: awardFileName(input), base64: await base64Of(await canvasPng(canvas.current)) });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Không tạo được ảnh.');
     } finally {
+      boxes.current = drawAward(canvas.current, input, style, fonts, images, selected);
       setBusy(false);
     }
   };
@@ -79,10 +218,22 @@ export function AwardEmbed() {
   return (
     <main className="si-embed aw-embed">
       {!input ? <p className="rn-hint">Đang chờ dữ liệu bằng khen…</p> : null}
-      <canvas ref={canvas} className="aw-canvas" aria-label={input ? `Bằng khen của ${input.runnerName}: ${input.raceName}` : 'Bằng khen'} hidden={!input} />
+      <canvas
+        ref={canvas}
+        className="aw-canvas"
+        aria-label={input ? `Finisher certificate của ${input.runnerName}: ${input.raceName}` : 'Finisher certificate'}
+        hidden={!input}
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+      />
       {input ? (
         <>
-          <button type="button" className="sp-btn primary si-send" disabled={!family || busy} onClick={() => void save()}>
+          {count > 0 ? (
+            <p className="rn-hint aw-hint">{selected === undefined ? 'Chạm vào một chữ ký để chọn, kéo để đổi chỗ.' : 'Kéo chữ ký để đổi chỗ, kéo ô vuông ở góc để đổi cỡ. Chạm ra ngoài để bỏ chọn.'}</p>
+          ) : null}
+          <button type="button" className="sp-btn primary si-send" disabled={!fonts || busy} onClick={() => void save()}>
             {busy ? 'Đang tạo ảnh…' : 'Lưu / chia sẻ ảnh'}
           </button>
           {error ? <p className="rn-err" role="alert">{error}</p> : null}
