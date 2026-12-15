@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProgressSample } from '../pace/pace';
-import { bestEffort, newRecordsOf, personalRecords, recordTime, runEfforts, type RecordRun } from './records';
+import { bestEffort, newRecordsOf, personalRecords, recordsByRun, recordTime, runEfforts, type RecordRun } from './records';
 
 const T0 = Date.UTC(2026, 11, 1, 0, 0, 0);
 
@@ -102,6 +102,22 @@ describe('records: best efforts and personal records (PR, 14/12/2026)', () => {
     // a later, slower run sets nothing.
     const c = rec('c', T0 + 2 * 86_400_000, run([400]));
     expect(newRecordsOf(c, [a, b, c])).toEqual([]);
+  });
+
+  it('recordsByRun gives the same records as newRecordsOf for every run of a history', () => {
+    const day = 86_400_000;
+    const runs = [
+      rec('a', T0, run([330, 330])),
+      rec('b', T0 + day, run([300, 300, 300, 300, 300])),
+      rec('c', T0 + 2 * day, run([400])),
+      rec('d', T0 + 3 * day, run([290, 310, 320, 330, 340, 350])),
+      // Same start as d: not compared with it.
+      rec('e', T0 + 3 * day, run([280])),
+    ];
+    const all = recordsByRun([...runs].reverse());
+    for (const r of runs) expect(all.get(r.sessionId)).toEqual(newRecordsOf(r, runs));
+    expect(all.get('c')).toEqual([]);
+    expect(all.get('a')!.every((x) => x.previous === undefined)).toBe(true);
   });
 
   it('formats record times', () => {

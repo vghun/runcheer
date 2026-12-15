@@ -228,6 +228,34 @@ export function newRecordsOf(run: RecordRun, all: readonly RecordRun[], config: 
   return out;
 }
 
+/**
+ * The records each run set, for a whole history at once (each run's efforts worked out once): same answer as
+ * `newRecordsOf` for every run, without redoing the runs before it each time. Runs that started at the same moment are
+ * not compared with each other, like `newRecordsOf`. Keyed by session id; a run that set nothing has an empty list.
+ */
+export function recordsByRun(runs: readonly RecordRun[], config: Partial<RecordsConfig> = {}): Map<string, NewRecord[]> {
+  const out = new Map<string, NewRecord[]>();
+  const best: PersonalRecords = {};
+  const sorted = [...runs].sort((a, b) => a.startedAt - b.startedAt);
+  for (let i = 0; i < sorted.length; ) {
+    // One group of runs started at the same moment: compared with the records before the group only.
+    let j = i;
+    while (j < sorted.length && sorted[j]!.startedAt === sorted[i]!.startedAt) j++;
+    const group = sorted.slice(i, j).map((run) => ({ run, efforts: runEfforts(run, config) }));
+    for (const { run, efforts } of group) {
+      const fresh: NewRecord[] = [];
+      for (const e of efforts) {
+        const prev = best[e.key];
+        if (e.key === 'LONGEST' ? !prev || e.meters > prev.meters + 1e-6 : beats(e, prev)) fresh.push({ effort: e, ...(prev ? { previous: prev } : {}) });
+      }
+      out.set(run.sessionId, fresh);
+    }
+    for (const { efforts } of group) for (const e of efforts) if (beats(e, best[e.key])) best[e.key] = e;
+    i = j;
+  }
+  return out;
+}
+
 /** "24:10" or "1:42:05": a record's time. */
 export function recordTime(seconds: number): string {
   const s = Math.round(seconds);

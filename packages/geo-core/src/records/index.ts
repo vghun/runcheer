@@ -8,6 +8,7 @@ export {
   RECORD_KEYS,
   RECORD_LABEL,
   recordSamples,
+  recordsByRun,
   recordTime,
   runEfforts,
   STANDARD_EFFORTS,
