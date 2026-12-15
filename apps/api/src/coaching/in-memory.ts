@@ -1,4 +1,4 @@
-import type { AssignmentRecord, CoachingRepository, GroupRecord, MemberRecord, TargetRecord } from './types.js';
+import type { AssignmentRecord, CoachingRepository, FeedbackRecord, GroupRecord, MemberRecord, TargetRecord } from './types.js';
 
 const copy = <T>(v: T): T => structuredClone(v);
 const byDate = (a: AssignmentRecord, b: AssignmentRecord) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt;
@@ -71,6 +71,19 @@ export class InMemoryCoachingRepository implements CoachingRepository {
       .filter((x): x is { assignment: AssignmentRecord; target: TargetRecord } => !!x.assignment && x.assignment.date >= from && x.assignment.date <= to)
       .sort((a, b) => byDate(a.assignment, b.assignment))
       .map(copy);
+  }
+
+  async listFeedbackSince(coachId: string, after: number, limit: number) {
+    const out: FeedbackRecord[] = [];
+    for (const t of this.targets) {
+      if (t.feedback === undefined || t.feedbackAt === undefined || t.feedbackAt <= after) continue;
+      const assignment = this.assignments.get(t.assignmentId);
+      const group = assignment && this.groups.get(assignment.groupId);
+      if (!assignment || !group || group.coachId !== coachId) continue;
+      if (!this.members.some((m) => m.groupId === group.id && m.runnerId === t.runnerId)) continue;
+      out.push(copy({ group, assignment, target: t }));
+    }
+    return out.sort((a, b) => a.target.feedbackAt! - b.target.feedbackAt!).slice(0, limit);
   }
 
   async deleteAllOf(accountId: string) {

@@ -142,6 +142,9 @@ describe('authorization: Runner B cannot read, change or delete Runner A\'s data
     const m2 = await coaching.assignedTo('M2', '2026-12-01', '2026-12-31');
     expect(m2).toMatchObject([{ id: aid, status: 'PLANNED' }]);
     expect(JSON.stringify(m2)).not.toContain('riêng tư');
+    // Only the coach gets the reply as a notification.
+    for (const who of ['B', 'M1', 'M2']) expect(await coaching.coachFeedback(who, '0', T0)).toMatchObject({ ok: true, items: [] });
+    expect(await coaching.coachFeedback('A', '0', T0)).toMatchObject({ ok: true, items: [{ runnerId: 'M1', feedback: 'riêng tư' }] });
 
     // The coach's view holds names and statuses only: no emails, no own workouts of members.
     await training.create('M1', { date: '2026-12-15', type: 'EASY', distanceMeters: 5000, notes: 'bài riêng' }, T0);

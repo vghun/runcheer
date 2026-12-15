@@ -16,6 +16,7 @@ export const DEFAULT_COACHING_CONFIG: CoachingConfig = {
   maxGroupsPerRunner: 50,
   maxAssignmentsPerGroup: 3000,
   maxCodeTriesPerHour: 20,
+  maxFeedbackItems: 50,
 };
 
 export type CoachingError = 'INVALID_INPUT' | 'NOT_FOUND' | 'LIMIT' | 'TOO_MANY_TRIES';
@@ -68,6 +69,20 @@ export interface CoachAssignmentView {
   targets: Array<{ runnerId: string; status: TargetStatus; feedback?: string; statusAt?: number }>;
   createdAt: number;
   updatedAt: number;
+}
+
+/** A member's reply, for the coach's phone notification. Never the email. */
+export interface CoachFeedbackView {
+  assignmentId: string;
+  groupId: string;
+  groupName: string;
+  date: string;
+  title: string;
+  runnerId: string;
+  runnerName: string;
+  status: TargetStatus;
+  feedback: string;
+  feedbackAt: number;
 }
 
 export interface AssignedView {
@@ -362,9 +377,36 @@ export class CoachingService {
       else if (typeof f !== 'string') return invalid('Phản hồi không hợp lệ.');
       else if (f.trim().length > this.config.maxFeedbackLength) return invalid(`Phản hồi tối đa ${this.config.maxFeedbackLength} ký tự.`);
       else next.feedback = f.trim();
+      if (next.feedback !== undefined && next.feedback !== target.feedback) next.feedbackAt = now;
+      if (next.feedback === undefined) delete next.feedbackAt;
     }
     await this.repo.updateTarget(next);
     return { ok: true, status: next.status, ...(next.feedback !== undefined ? { feedback: next.feedback } : {}) };
+  }
+
+  /**
+   * Replies newer than `after` in the groups this account coaches, oldest first, for the coach's notifications.
+   * `now` lets a first call start from here without showing old replies. Replies of members who left are gone.
+   */
+  async coachFeedback(coachId: string, rawAfter: unknown, now: number): Promise<CoachingResult<{ items: CoachFeedbackView[]; now: number }>> {
+    const after = rawAfter === undefined || rawAfter === '' ? 0 : Number(rawAfter);
+    if (!Number.isFinite(after) || after < 0) return invalid('after phải là mốc thời gian (ms).');
+    const rows = await this.repo.listFeedbackSince(coachId, after, this.config.maxFeedbackItems);
+    const items = await Promise.all(
+      rows.map(async ({ group, assignment, target }) => ({
+        assignmentId: assignment.id,
+        groupId: group.id,
+        groupName: group.name,
+        date: assignment.date,
+        title: assignment.title,
+        runnerId: target.runnerId,
+        runnerName: (await this.names(target.runnerId)) ?? 'Thành viên',
+        status: target.status,
+        feedback: target.feedback ?? '',
+        feedbackAt: target.feedbackAt ?? 0,
+      })),
+    );
+    return { ok: true, items, now };
   }
 
   async deleteAllOf(accountId: string): Promise<void> {

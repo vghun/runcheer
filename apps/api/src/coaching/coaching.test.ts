@@ -185,3 +185,45 @@ describe('members: mark and reply only', () => {
     expect(await coaching.assignedTo('minh', '2026-12-01', '2026-12-31')).toEqual([]);
   });
 });
+
+describe('coach notifications: replies newer than what the phone saw', () => {
+  it('lists a new reply once, with names but no email; changing only the status does not repeat it', async () => {
+    const g = await groupWith('lan', 'minh');
+    const plan = await coaching.assignPlan('coach', g.id, { days: week }, T0);
+    const id = plan.ok ? plan.assignments[1]!.id : '';
+    expect(await coaching.coachFeedback('coach', undefined, T0)).toEqual({ ok: true, items: [], now: T0 });
+    await coaching.updateMyStatus('lan', id, { status: 'DONE' }, T0 + 1);
+    expect(await coaching.coachFeedback('coach', '0', T0 + 2)).toMatchObject({ items: [] });
+    await coaching.updateMyStatus('lan', id, { status: 'DONE', feedback: 'Km 5 hơi đuối' }, T0 + 10);
+    expect(await coaching.coachFeedback('coach', String(T0), T0 + 11)).toEqual({
+      ok: true,
+      now: T0 + 11,
+      items: [{
+        assignmentId: id, groupId: g.id, groupName: 'CLB Thủ Đức', date: '2026-12-15', title: 'Interval',
+        runnerId: 'lan', runnerName: 'Lan', status: 'DONE', feedback: 'Km 5 hơi đuối', feedbackAt: T0 + 10,
+      }],
+    });
+    expect(await coaching.coachFeedback('coach', String(T0 + 10), T0 + 12)).toMatchObject({ items: [] });
+    // Same text again, or a status change only: no new notification.
+    await coaching.updateMyStatus('lan', id, { status: 'SKIPPED', feedback: 'Km 5 hơi đuối' }, T0 + 20);
+    expect(await coaching.coachFeedback('coach', String(T0 + 10), T0 + 21)).toMatchObject({ items: [] });
+    // A new text is new; clearing it is not.
+    await coaching.updateMyStatus('minh', id, { feedback: 'Xong, chân ổn' }, T0 + 30);
+    await coaching.updateMyStatus('lan', id, { feedback: '' }, T0 + 31);
+    const after = await coaching.coachFeedback('coach', String(T0 + 10), T0 + 32);
+    expect(after.ok && after.items.map((i) => [i.runnerName, i.feedback])).toEqual([['Minh', 'Xong, chân ổn']]);
+  });
+
+  it('only the coach of the group sees replies; members who left are gone', async () => {
+    const g = await groupWith('lan', 'minh');
+    const plan = await coaching.assignPlan('coach', g.id, { days: week }, T0);
+    const id = plan.ok ? plan.assignments[1]!.id : '';
+    await coaching.updateMyStatus('lan', id, { feedback: 'Ổn' }, T0 + 1);
+    await coaching.updateMyStatus('minh', id, { feedback: 'Mệt' }, T0 + 2);
+    for (const who of ['lan', 'minh', 'other']) expect(await coaching.coachFeedback(who, '0', T0 + 3)).toMatchObject({ ok: true, items: [] });
+    await coaching.leave('minh', g.id);
+    const left = await coaching.coachFeedback('coach', '0', T0 + 3);
+    expect(left.ok && left.items.map((i) => i.runnerId)).toEqual(['lan']);
+    expect(await coaching.coachFeedback('coach', 'abc', T0 + 3)).toMatchObject({ ok: false, error: 'INVALID_INPUT' });
+  });
+});

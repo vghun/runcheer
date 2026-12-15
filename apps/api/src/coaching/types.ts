@@ -42,6 +42,15 @@ export interface TargetRecord {
   status: TargetStatus;
   feedback?: string;
   statusAt?: number;
+  /** When the feedback text last changed to a new, non-empty text. Coach notifications ask for newer ones. */
+  feedbackAt?: number;
+}
+
+/** A member's reply, for the coach's notifications. */
+export interface FeedbackRecord {
+  group: GroupRecord;
+  assignment: AssignmentRecord;
+  target: TargetRecord;
 }
 
 export interface CoachingRepository {
@@ -74,6 +83,8 @@ export interface CoachingRepository {
   updateTarget(t: TargetRecord): Promise<void>;
   /** Workouts given to the Runner, days from..to, with their own status row. */
   listAssignedTo(runnerId: string, from: string, to: string): Promise<Array<{ assignment: AssignmentRecord; target: TargetRecord }>>;
+  /** Replies with feedbackAt > after in groups this account coaches, from members still in the group; oldest first. */
+  listFeedbackSince(coachId: string, after: number, limit: number): Promise<FeedbackRecord[]>;
 
   /** Account deletion: groups they coach, their memberships and status rows. */
   deleteAllOf(accountId: string): Promise<void>;
@@ -104,4 +115,6 @@ export interface CoachingConfig {
   maxAssignmentsPerGroup: number;
   /** Wrong invite codes per account per hour. */
   maxCodeTriesPerHour: number;
+  /** Replies returned by one coach-notification call. */
+  maxFeedbackItems: number;
 }

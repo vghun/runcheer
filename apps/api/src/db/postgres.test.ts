@@ -128,7 +128,7 @@ const count = async (table: string) => Number((await db.query<{ n: string | numb
 describe('database: schema and migrations', () => {
   it('applies each migration once', async () => {
     expect(await runMigrations(db)).toEqual([]);
-    expect(await count('schema_migrations')).toBe(14);
+    expect(await count('schema_migrations')).toBe(15);
   });
 
   it('turns row level security on for every table, so the public Supabase key reads nothing', async () => {
@@ -443,6 +443,12 @@ describe('database: coach groups (migration 007)', () => {
     expect(detail.ok && detail.members.map((m) => m.displayName)).toEqual(['Lan']);
     expect(detail.ok && detail.assignments[0]!.targets).toEqual([{ runnerId: runner, status: 'DONE', feedback: 'Ổn', statusAt: T0 + 5 }]);
     expect(await b.coaching.groupDetail(runner, g.group.id, '2027-01-01', '2027-01-31')).toMatchObject({ ok: false, error: 'NOT_FOUND' });
+    // Coach notifications (migration 015): the reply and when it was sent survive a restart.
+    expect(await b.coaching.coachFeedback(coach, String(T0), T0 + 6)).toMatchObject({
+      ok: true, items: [{ assignmentId: first, groupName: 'CLB Thủ Đức', title: 'Interval', runnerName: 'Lan', feedback: 'Ổn', feedbackAt: T0 + 5 }],
+    });
+    expect(await b.coaching.coachFeedback(coach, String(T0 + 5), T0 + 6)).toMatchObject({ ok: true, items: [] });
+    expect(await b.coaching.coachFeedback(runner, '0', T0 + 6)).toMatchObject({ ok: true, items: [] });
 
     expect(await b.coaching.leave(runner, g.group.id)).toEqual({ ok: true });
     expect(await count('assignment_targets')).toBe(0);

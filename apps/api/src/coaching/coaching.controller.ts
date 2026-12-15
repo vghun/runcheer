@@ -31,6 +31,12 @@ export class CoachController {
     return reply(res, await this.coaching.listGroups(await this.me(req)));
   }
 
+  /** Members' replies newer than `after` (ms), for the coach's phone notifications. */
+  @Get('feedback')
+  async feedback(@Req() req: Request, @Query('after') after: unknown, @Res({ passthrough: true }) res: Response) {
+    return reply(res, await this.coaching.coachFeedback(await this.me(req), after, Date.now()));
+  }
+
   @Post('groups')
   async create(@Req() req: Request, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
     return reply(res, await this.coaching.createGroup(await this.me(req), body, Date.now()));

@@ -1,5 +1,5 @@
 import type { Db } from '../db/db.js';
-import type { AssignmentRecord, CoachingRepository, GroupRecord, MemberRecord, TargetRecord } from './types.js';
+import type { AssignmentRecord, CoachingRepository, FeedbackRecord, GroupRecord, MemberRecord, TargetRecord } from './types.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -9,7 +9,7 @@ interface AssignmentRow {
   id: string; group_id: string; date: string; title: string; detail: string; planned_km: string | number | null;
   audience: AssignmentRecord['audience']; created_at: string | number; updated_at: string | number;
 }
-interface TargetRow { assignment_id: string; runner_id: string; status: TargetRecord['status']; feedback: string | null; status_at: string | number | null }
+interface TargetRow { assignment_id: string; runner_id: string; status: TargetRecord['status']; feedback: string | null; status_at: string | number | null; feedback_at?: string | number | null }
 
 const group = (r: GroupRow): GroupRecord => ({
   id: r.id, coachId: r.coach_id, name: r.name, inviteCode: r.invite_code, createdAt: Number(r.created_at), updatedAt: Number(r.updated_at),
@@ -32,6 +32,7 @@ const target = (r: TargetRow): TargetRecord => ({
   status: r.status,
   ...(r.feedback !== null ? { feedback: r.feedback } : {}),
   ...(r.status_at !== null ? { statusAt: Number(r.status_at) } : {}),
+  ...(r.feedback_at !== null && r.feedback_at !== undefined ? { feedbackAt: Number(r.feedback_at) } : {}),
 });
 
 /** Coach groups in Postgres (migration 007). Foreign keys cascade deletes; ids that are not UUIDs find nothing. */
@@ -142,18 +143,38 @@ export class PgCoachingRepository implements CoachingRepository {
     return rows[0] && target(rows[0]);
   }
   async updateTarget(t: TargetRecord) {
-    await this.db.query('update assignment_targets set status=$3, feedback=$4, status_at=$5 where assignment_id=$1 and runner_id=$2', [
-      t.assignmentId, t.runnerId, t.status, t.feedback ?? null, t.statusAt ?? null,
+    await this.db.query('update assignment_targets set status=$3, feedback=$4, status_at=$5, feedback_at=$6 where assignment_id=$1 and runner_id=$2', [
+      t.assignmentId, t.runnerId, t.status, t.feedback ?? null, t.statusAt ?? null, t.feedbackAt ?? null,
     ]);
   }
   async listAssignedTo(runnerId: string, from: string, to: string) {
     const { rows } = await this.db.query<AssignmentRow & TargetRow>(
-      `select a.*, t.assignment_id, t.runner_id, t.status, t.feedback, t.status_at
+      `select a.*, t.assignment_id, t.runner_id, t.status, t.feedback, t.status_at, t.feedback_at
        from assignment_targets t join coach_assignments a on a.id = t.assignment_id
        where t.runner_id=$1 and a.date between $2 and $3 order by a.date, a.created_at`,
       [runnerId, from, to],
     );
     return rows.map((r) => ({ assignment: assignment(r), target: target(r) }));
+  }
+  async listFeedbackSince(coachId: string, after: number, limit: number): Promise<FeedbackRecord[]> {
+    if (!UUID.test(coachId)) return [];
+    const { rows } = await this.db.query<AssignmentRow & TargetRow & { g_id: string; g_coach_id: string; g_name: string; g_invite_code: string; g_created_at: string | number; g_updated_at: string | number }>(
+      `select a.*, t.assignment_id, t.runner_id, t.status, t.feedback, t.status_at, t.feedback_at,
+              g.id as g_id, g.coach_id as g_coach_id, g.name as g_name, g.invite_code as g_invite_code,
+              g.created_at as g_created_at, g.updated_at as g_updated_at
+       from assignment_targets t
+       join coach_assignments a on a.id = t.assignment_id
+       join coach_groups g on g.id = a.group_id
+       join coach_members m on m.group_id = g.id and m.runner_id = t.runner_id
+       where g.coach_id=$1 and t.feedback is not null and t.feedback_at > $2
+       order by t.feedback_at limit $3`,
+      [coachId, after, limit],
+    );
+    return rows.map((r) => ({
+      group: group({ id: r.g_id, coach_id: r.g_coach_id, name: r.g_name, invite_code: r.g_invite_code, created_at: r.g_created_at, updated_at: r.g_updated_at }),
+      assignment: assignment(r),
+      target: target(r),
+    }));
   }
 
   async deleteAllOf(accountId: string) {

@@ -2,7 +2,7 @@ import type { AccountDataCleaner } from '../accounts/types.js';
 import type { CoachingService } from './coaching.service.js';
 
 export { CoachingService, DEFAULT_COACHING_CONFIG, vietnamToday, normalizeCode } from './coaching.service.js';
-export type { CoachingError, CoachingResult, AssignedView, CoachAssignmentView, CoachGroupView } from './coaching.service.js';
+export type { CoachingError, CoachingResult, AssignedView, CoachAssignmentView, CoachFeedbackView, CoachGroupView } from './coaching.service.js';
 export { InMemoryCoachingRepository } from './in-memory.js';
 export type * from './types.js';
 
