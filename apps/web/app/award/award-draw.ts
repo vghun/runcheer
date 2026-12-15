@@ -196,6 +196,72 @@ function cover(ctx: CanvasRenderingContext2D, img: HTMLImageElement, box: Box): 
   ctx.drawImage(img, box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h);
 }
 
+/** The badge: a round seal in the accent colour, right of the name. */
+const BADGE = { x: 1650, y: 300, r: 112 };
+
+/** The race year, in Vietnam. */
+const raceYear = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' });
+
+/**
+ * A seal like a finisher medal: notched rim, "FINISHER · RUNCHEER" set round the band, the registered distance large
+ * in the middle and the year under it. Paper-coloured ink on the accent.
+ */
+function drawBadge(ctx: CanvasRenderingContext2D, d: AwardImageInput, accent: string, paper: string, fonts: AwardFonts): void {
+  const { x, y, r } = BADGE;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate((-8 * Math.PI) / 180);
+  // Notched rim.
+  const teeth = 56;
+  ctx.beginPath();
+  for (let i = 0; i <= teeth * 2; i++) {
+    const a = (i / (teeth * 2)) * Math.PI * 2;
+    const rr = i % 2 === 0 ? r : r * 0.93;
+    if (i === 0) ctx.moveTo(rr * Math.cos(a), rr * Math.sin(a));
+    else ctx.lineTo(rr * Math.cos(a), rr * Math.sin(a));
+  }
+  ctx.closePath();
+  ctx.fillStyle = accent;
+  ctx.fill();
+  ctx.strokeStyle = paper;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.84, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.58, 0, Math.PI * 2);
+  ctx.stroke();
+  // Words round the band, reading clockwise from the top.
+  ctx.fillStyle = paper;
+  ctx.font = `600 15px ${fonts.body}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const band = 'FINISHER  ★  RUNCHEER  ★  FINISHER  ★  RUNCHEER  ★  ';
+  const chars = [...band];
+  const radius = r * 0.71;
+  const step = (Math.PI * 2) / chars.length;
+  chars.forEach((ch, i) => {
+    const a = -Math.PI / 2 + i * step;
+    ctx.save();
+    ctx.translate(radius * Math.cos(a), radius * Math.sin(a));
+    ctx.rotate(a + Math.PI / 2);
+    ctx.fillText(ch, 0, 0);
+    ctx.restore();
+  });
+  // Distance and year in the middle.
+  const big = (d.distanceLabel || 'FINISH').toUpperCase();
+  let size = 56;
+  ctx.font = `600 ${size}px ${fonts.numbers}`;
+  while (size > 26 && ctx.measureText(big).width > r * 0.95) ctx.font = `600 ${(size -= 2)}px ${fonts.numbers}`;
+  ctx.fillText(big, 0, -6);
+  ctx.font = `500 18px ${fonts.numbers}`;
+  ctx.fillText(raceYear(d.startedAt), 0, size * 0.5 + 8);
+  ctx.restore();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+}
+
 /** The size of the resize handle at a card's lower-right corner, in certificate pixels. */
 export const HANDLE = 44;
 
@@ -256,25 +322,26 @@ export function drawAward(canvas: HTMLCanvasElement, d: AwardImageInput, styleIn
   ctx.fillStyle = accent;
   ctx.font = font(fonts.body, 600, 15);
   spaced('ALWAYS BY YOUR SIDE', R, 118, 4, 'right');
-  ctx.font = font(fonts.body, 600, 24);
-  spaced('FINISHER CERTIFICATE', AWARD_W / 2, 180, 18, 'center');
+  ctx.font = font(fonts.body, 600, 40);
+  spaced('FINISHER CERTIFICATE', AWARD_W / 2, 184, 14, 'center');
   ctx.fillStyle = MUTE;
   ctx.font = font(fonts.serif, 500, 30, true);
   ctx.textAlign = 'center';
-  ctx.fillText('Chứng nhận hoàn thành', AWARD_W / 2, 222);
+  ctx.fillText('Chứng nhận hoàn thành', AWARD_W / 2, 226);
   ctx.textAlign = 'left';
 
   // Avatar and name, centred together.
   const avatar = 120;
   let nameSize = 118;
   ctx.font = font(fonts.serif, 500, nameSize);
-  const nameMax = R - X - (images.avatar ? avatar + 40 : 0);
+  // Centred, clear of the badge on the right.
+  const nameMax = 2 * (BADGE.x - BADGE.r - 30 - AWARD_W / 2) - (images.avatar ? avatar + 40 : 0);
   while (nameSize > 64 && ctx.measureText(d.runnerName).width > nameMax) ctx.font = font(fonts.serif, 500, (nameSize -= 4));
   const name = fit(d.runnerName, nameMax);
   const nameW = ctx.measureText(name).width;
   const groupW = nameW + (images.avatar ? avatar + 40 : 0);
   let gx = (AWARD_W - groupW) / 2;
-  const cy = 300;
+  const cy = 318;
   if (images.avatar) {
     ctx.save();
     ctx.beginPath();
@@ -291,6 +358,8 @@ export function drawAward(canvas: HTMLCanvasElement, d: AwardImageInput, styleIn
   }
   ctx.fillStyle = INK;
   ctx.fillText(name, gx, cy + nameSize * 0.3);
+
+  drawBadge(ctx, d, accent, style.paper, fonts);
 
   // "đã về đích <race> · <date>".
   const parts: Array<[string, number, string]> = [
