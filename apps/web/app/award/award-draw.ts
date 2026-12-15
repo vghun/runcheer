@@ -197,7 +197,7 @@ function cover(ctx: CanvasRenderingContext2D, img: HTMLImageElement, box: Box): 
 }
 
 /** The badge: a round seal in the accent colour, right of the name. */
-const BADGE = { x: 1650, y: 300, r: 112 };
+const BADGE = { x: 1650, y: 336, r: 108 };
 
 /** The race year, in Vietnam. */
 const raceYear = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' });
@@ -322,12 +322,12 @@ export function drawAward(canvas: HTMLCanvasElement, d: AwardImageInput, styleIn
   ctx.fillStyle = accent;
   ctx.font = font(fonts.body, 600, 15);
   spaced('ALWAYS BY YOUR SIDE', R, 118, 4, 'right');
-  ctx.font = font(fonts.body, 600, 40);
-  spaced('FINISHER CERTIFICATE', AWARD_W / 2, 184, 14, 'center');
+  ctx.font = font(fonts.body, 600, 64);
+  spaced('FINISHER CERTIFICATE', AWARD_W / 2, 200, 10, 'center');
   ctx.fillStyle = MUTE;
   ctx.font = font(fonts.serif, 500, 30, true);
   ctx.textAlign = 'center';
-  ctx.fillText('Chứng nhận hoàn thành', AWARD_W / 2, 226);
+  ctx.fillText('Chứng nhận hoàn thành', AWARD_W / 2, 248);
   ctx.textAlign = 'left';
 
   // Avatar and name, centred together.
@@ -341,7 +341,7 @@ export function drawAward(canvas: HTMLCanvasElement, d: AwardImageInput, styleIn
   const nameW = ctx.measureText(name).width;
   const groupW = nameW + (images.avatar ? avatar + 40 : 0);
   let gx = (AWARD_W - groupW) / 2;
-  const cy = 318;
+  const cy = 336;
   if (images.avatar) {
     ctx.save();
     ctx.beginPath();
@@ -379,7 +379,7 @@ export function drawAward(canvas: HTMLCanvasElement, d: AwardImageInput, styleIn
   parts.forEach(([t, w, c], i) => {
     ctx.font = font(fonts.body, w, 24);
     ctx.fillStyle = c;
-    ctx.fillText(t, rx, 432);
+    ctx.fillText(t, rx, 450);
     rx += widths[i]!;
   });
 
@@ -398,8 +398,8 @@ export function drawAward(canvas: HTMLCanvasElement, d: AwardImageInput, styleIn
       share: 1,
     },
   ];
-  const tableTop = 470;
-  const tableBottom = 656;
+  const tableTop = 484;
+  const tableBottom = 670;
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2;
   ctx.beginPath();
