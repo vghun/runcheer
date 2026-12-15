@@ -18,3 +18,4 @@ export * from './calendar';
 export * from './activity-import';
 export * from './share-image';
 export * from './records';
+export * from './award';
