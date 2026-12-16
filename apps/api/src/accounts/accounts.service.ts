@@ -17,11 +17,17 @@ import type {
 import { checkCode, generateCode, hashCode, hashIp } from './otp.js';
 
 const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 const MINUTE = 60_000;
 const SECOND = 1000;
 
+/** Who signs in: the phone app (sends `client: "app"`) or the web. Older app builds send nothing and get the web length. */
+export type SignInClient = 'APP' | 'WEB';
+export const signInClient = (raw: unknown): SignInClient => (raw === 'app' ? 'APP' : 'WEB');
+
 export const DEFAULT_ACCOUNTS_CONFIG: AccountsConfig = {
   sessionHours: 24,
+  appSessionDays: 30,
   allowedEmailDomain: 'gmail.com',
   passwordMinLength: 8,
   otpDigits: 6,
@@ -137,7 +143,7 @@ export class AccountsService {
   }
 
   /** Step 2 of registration: the right code activates the account and signs in. */
-  async verifyRegistration(emailRaw: string, code: string, now: number): Promise<Result<{ token: string; expiresAt: number; profile: Profile }>> {
+  async verifyRegistration(emailRaw: string, code: string, now: number, client: SignInClient = 'WEB'): Promise<Result<{ token: string; expiresAt: number; profile: Profile }>> {
     const email = normalizeEmail(emailRaw) ?? '';
     const account = email ? await this.repo.findAccountByEmail(email) : undefined;
     const checked = await this.useCode(email, 'REGISTER', code, now);
@@ -146,7 +152,7 @@ export class AccountsService {
     if (!account || account.verifiedAt !== undefined) return { ok: false, error: 'INVALID_CODE', message: MSG.badCode };
     account.verifiedAt = now;
     await this.repo.updateAccount(account);
-    return this.startSession(account, now);
+    return this.startSession(account, now, client);
   }
 
   /** "Gửi lại mã". Same answer whether or not there is anything to send. */
@@ -186,7 +192,7 @@ export class AccountsService {
     return { ok: true };
   }
 
-  async login(emailRaw: string, password: string, now: number, ip?: string): Promise<Result<{ token: string; expiresAt: number; profile: Profile }>> {
+  async login(emailRaw: string, password: string, now: number, ip?: string, client: SignInClient = 'WEB'): Promise<Result<{ token: string; expiresAt: number; profile: Profile }>> {
     const email = normalizeEmail(emailRaw) ?? emailRaw.trim().toLowerCase();
     const keys = [`email:${email}`, ...(ip ? [`ip:${hashIp(this.secret, ip)}`] : [])];
     const locked = await this.lockedFor(keys, now);
@@ -201,7 +207,7 @@ export class AccountsService {
     // Only after the right password, so this does not reveal which emails registered.
     if (account.verifiedAt === undefined) return { ok: false, error: 'NOT_VERIFIED', message: MSG.notVerified };
     await this.repo.clearAttempts(`email:${email}`);
-    return this.startSession(account, now);
+    return this.startSession(account, now, client);
   }
 
   async logout(token: string): Promise<void> {
@@ -326,9 +332,10 @@ export class AccountsService {
     return { ok: true };
   }
 
-  private async startSession(account: AccountRecord, now: number): Promise<Result<{ token: string; expiresAt: number; profile: Profile }>> {
+  private async startSession(account: AccountRecord, now: number, client: SignInClient): Promise<Result<{ token: string; expiresAt: number; profile: Profile }>> {
     const token = generateToken();
-    const expiresAt = now + this.config.sessionHours * HOUR;
+    // The app runs work in the background (GPS, coach notifications, reminders) that stops silently once signed out.
+    const expiresAt = now + (client === 'APP' ? this.config.appSessionDays * DAY : this.config.sessionHours * HOUR);
     await this.repo.insertSession({ tokenHash: hashToken(token), accountId: account.id, createdAt: now, expiresAt });
     return { ok: true, token, expiresAt, profile: toProfile(account) };
   }

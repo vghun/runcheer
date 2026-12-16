@@ -9,6 +9,7 @@ import { initialRunState, type RunInfo } from '../engine/types';
 import { askLocationPermissions, startTracking } from '../location';
 import { askNotificationPermission, cancelReadyReminder } from '../notifications';
 import { PickedSummary, pickGpx, type Picked } from '../gpx-pick';
+import { startFreeRun } from '../free-run';
 import { analyzeRaceRoute, armRace, cachedRaceDetail, canPressReady, loadRaces, raceDetail, readyOpensAt } from '../races';
 import { clearAuth, readServerUrl, readToken, saveNewRun } from '../storage';
 import { TAGLINE } from '../brand';
@@ -87,7 +88,7 @@ function NextRace({ race, meters, now, busy, onReady, onOpen }: { race: RaceSumm
  * FR-063: races planned on the web or here. On race day, at the start line, "Sẵn sàng" turns GPS on and waits:
  * the race starts on its own when the Runner leaves the line after the scheduled time (or by hand on the run screen).
  */
-function Races({ onArmed, onCreate, onOpen, onSignedOut, onFree, onLoaded }: { onArmed: () => void; onCreate: () => void; onOpen: (raceId: string) => void; onSignedOut: () => void; onFree: () => void; onLoaded: (races: RaceSummary[]) => void }) {
+function Races({ onArmed, onCreate, onOpen, onSignedOut, onFree, onRunNow, starting, onLoaded }: { onArmed: () => void; onCreate: () => void; onOpen: (raceId: string) => void; onSignedOut: () => void; onFree: () => void; onRunNow: () => void; starting: boolean; onLoaded: (races: RaceSummary[]) => void }) {
   const [races, setRaces] = useState<RaceSummary[]>();
   const [meters, setMeters] = useState<Record<string, number>>({});
   const [offline, setOffline] = useState(false);
@@ -225,16 +226,22 @@ function Races({ onArmed, onCreate, onOpen, onSignedOut, onFree, onLoaded }: { o
         ) : null}
       </View>
 
-      <Pressable onPress={onFree} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 18, borderRadius: 22, backgroundColor: pressed ? '#dedcd4' : colors.sf2 })}>
-        <View style={{ width: 46, height: 46, borderRadius: 15, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ fontFamily: fonts.display, fontSize: 20, color: colors.ink }}>~</Text>
-        </View>
-        <View style={{ flex: 1, gap: 3 }}>
-          <Text style={{ fontFamily: fonts.semi, fontSize: 15.5, color: colors.ink }}>Chạy tự do</Text>
-          <Text style={{ fontFamily: fonts.body, fontSize: 13, lineHeight: 18, color: colors.mut }}>Không có race. Chọn file GPX của tuyến rồi bắt đầu ngay.</Text>
-        </View>
-        <Chevron color={colors.mut} />
-      </Pressable>
+      <View style={{ borderRadius: 26, backgroundColor: colors.blk, padding: 18, gap: 14 }}>
+        <Pressable onPress={onRunNow} disabled={starting} accessibilityRole="button" accessibilityLabel="Chạy ngay, ghi GPS không cần tuyến" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, opacity: pressed || starting ? 0.8 : 1 })}>
+          <View style={{ width: 58, height: 58, borderRadius: 29, backgroundColor: colors.ac, alignItems: 'center', justifyContent: 'center' }}>
+            {starting ? <ActivityIndicator color={colors.acInk} /> : <Icon name="play" size={26} color={colors.acInk} />}
+          </View>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={{ fontFamily: fonts.numBold, fontSize: 22, letterSpacing: -0.4, color: colors.onblk }}>Chạy ngay</Text>
+            <Text style={{ fontFamily: fonts.body, fontSize: 13, lineHeight: 18, color: colors.blkmut }}>Ghi quãng đường bằng GPS, không cần tuyến. Người thân xem trực tiếp qua link.</Text>
+          </View>
+        </Pressable>
+        <Pressable onPress={onFree} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 12, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.1)', opacity: pressed ? 0.7 : 1 })}>
+          <Icon name="route" size={18} color={colors.blkmut} />
+          <Text style={{ flex: 1, fontFamily: fonts.medium, fontSize: 13.5, color: colors.onblk }}>Chạy theo tuyến GPX</Text>
+          <Chevron color={colors.blkmut} />
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -387,6 +394,26 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
     }
   }
 
+  const [starting, setStarting] = useState(false);
+  /** "Chạy ngay": GPS on and the run screen, at once. The server hears of it when there is a network. */
+  async function runNow() {
+    setStarting(true);
+    try {
+      const perm = await askLocationPermissions();
+      if (!perm.ok) return Alert.alert('Cần quyền vị trí', perm.message ?? '');
+      if (!(await readToken())) return onSignedOut();
+      if (perm.message) Alert.alert('Quyền vị trí', perm.message);
+      await askNotificationPermission().catch(() => false);
+      await startFreeRun();
+      await startTracking();
+      onStarted();
+    } catch (e) {
+      Alert.alert('Chưa bắt đầu được', e instanceof Error ? e.message : 'Không bật được ghi vị trí.');
+    } finally {
+      setStarting(false);
+    }
+  }
+
   const initial = (displayName.trim()[0] ?? '?').toUpperCase();
   const avatar = (size: number) => (
     <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
@@ -431,7 +458,7 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
           {countdown ? <View style={{ marginTop: 4 }}><CountdownLine countdown={countdown} /></View> : null}
         </View>
 
-        <Races onArmed={onStarted} onCreate={onCreateRace} onOpen={onOpenRace} onSignedOut={onSignedOut} onFree={() => setSheet('free')} onLoaded={setAllRaces} />
+        <Races onArmed={onStarted} onCreate={onCreateRace} onOpen={onOpenRace} onSignedOut={onSignedOut} onFree={() => setSheet('free')} onRunNow={() => void runNow()} starting={starting} onLoaded={setAllRaces} />
         </View>
       </ScrollView>
 
@@ -469,7 +496,7 @@ export function HomeScreen({ displayName, onStarted, onCreateRace, onOpenRace, o
         </Pressable>
       </Sheet>
 
-      <Sheet open={sheet === 'free'} onClose={() => setSheet('none')} title="Chạy tự do">
+      <Sheet open={sheet === 'free'} onClose={() => setSheet('none')} title="Chạy theo tuyến GPX">
         <Text style={[s.p, { fontSize: 13.5, lineHeight: 20 }]}>Chọn file GPX của tuyến rồi bắt đầu ngay, không cần tạo race.</Text>
         {picked.kind === 'ready' ? <PickedSummary picked={picked} onChange={() => void pick()} /> : <DashedButton onPress={() => void pick()} title="Chọn file GPX" />}
         {picked.kind === 'rejected' ? <PickedSummary picked={picked} /> : null}

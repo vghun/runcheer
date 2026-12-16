@@ -178,7 +178,7 @@ function RunMap({ row }: { row: CardRow }) {
         </View>
       ) : null}
       <View style={{ position: 'absolute', top: 8, right: 8, backgroundColor: 'rgba(255,255,255,0.9)', borderRadius: 7 }}>
-        {view.file ? <SourceTag label="FILE" text={fileSourceShort(view.sourceLabel)} /> : <SourceTag label="ESTIMATED" />}
+        {view.gps ? <SourceTag label="GPS" /> : view.file ? <SourceTag label="FILE" text={fileSourceShort(view.sourceLabel)} /> : <SourceTag label="ESTIMATED" />}
       </View>
     </View>
   );

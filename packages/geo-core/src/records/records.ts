@@ -1,4 +1,5 @@
 import { movingSamples } from '../activity-import/summary';
+import { movingSamplesFree } from '../free-run/free-run';
 import type { ProgressSample } from '../pace/pace';
 import { DEFAULT_SPLIT_CONFIG } from '../pace/splits';
 
@@ -139,8 +140,8 @@ function cursorOver(seg: readonly ProgressSample[]) {
 export interface RecordRun {
   sessionId: string;
   startedAt: number;
-  /** FILE: samples are (time, watch distance); ESTIMATED: progress along the route. */
-  source: 'FILE' | 'ESTIMATED';
+  /** FILE: samples are (time, watch distance); GPS: a free run, (time, the phone's GPS distance); ESTIMATED: progress along the route. */
+  source: 'FILE' | 'GPS' | 'ESTIMATED';
   /** "Từ Garmin · Forerunner 55" for a file. */
   sourceLabel?: string;
   samples: readonly ProgressSample[];
@@ -159,7 +160,7 @@ export interface Effort {
   seconds?: number;
   sessionId: string;
   startedAt: number;
-  source: 'FILE' | 'ESTIMATED';
+  source: 'FILE' | 'GPS' | 'ESTIMATED';
   sourceLabel?: string;
 }
 
@@ -168,7 +169,9 @@ export function recordSamples(run: Pick<RecordRun, 'startedAt' | 'source' | 'sam
   const base =
     run.source === 'FILE'
       ? movingSamples(run.samples.map((s) => ({ time: s.time, distanceMeters: s.progressMeters })), run.startedAt, run.timerSeconds)
-      : [...run.samples];
+      : run.source === 'GPS'
+        ? movingSamplesFree(run.samples.map((s) => ({ time: s.time, distanceMeters: s.progressMeters })), run.startedAt)
+        : [...run.samples];
   const first = base[0];
   // The run starts at progress 0 when it starts; an app run whose first sample is further along keeps the gap rule.
   if (!first || first.time > run.startedAt) base.unshift({ time: run.startedAt, progressMeters: 0 });

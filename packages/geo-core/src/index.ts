@@ -9,6 +9,7 @@ export * from './checkpoints';
 export * from './pace';
 export * from './spectator';
 export * from './live-tracking';
+export * from './free-run';
 export * from './session-route';
 export * from './race-start';
 export { haversineMeters } from './shared/haversine';

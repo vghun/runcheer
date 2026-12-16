@@ -2,7 +2,7 @@ import {
   Body, Controller, Delete, Get, HttpCode, Inject, Patch, Post, Put, Req, Res,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { AccountsService } from './accounts.service.js';
+import { AccountsService, signInClient } from './accounts.service.js';
 import { bearerToken as bearer, requireAccountId } from './http-auth.js';
 import type { AccountError, Result } from './types.js';
 
@@ -41,7 +41,7 @@ export class AccountsController {
   @Post('auth/verify')
   @HttpCode(200)
   async verify(@Body() body: Json, @Res({ passthrough: true }) res: Response) {
-    return this.reply(res, await this.accounts.verifyRegistration(str(body?.email), str(body?.code), Date.now()));
+    return this.reply(res, await this.accounts.verifyRegistration(str(body?.email), str(body?.code), Date.now(), signInClient(body?.client)));
   }
 
   /** `{email, purpose: REGISTER|RESET}`: a new code, which voids the previous one. */
@@ -55,7 +55,7 @@ export class AccountsController {
   @Post('auth/login')
   @HttpCode(200)
   async login(@Body() body: Json, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    return this.reply(res, await this.accounts.login(str(body?.email), str(body?.password), Date.now(), req.ip));
+    return this.reply(res, await this.accounts.login(str(body?.email), str(body?.password), Date.now(), req.ip, signInClient(body?.client)));
   }
 
   @Post('auth/logout')

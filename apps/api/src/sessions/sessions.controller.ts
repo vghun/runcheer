@@ -104,6 +104,13 @@ export class SessionsController {
     return { session: result.session };
   }
 
+  /** "Chạy ngay": a free run with no route. `{ id, startedAt, name? }`, chosen by the phone; sending again is safe. */
+  @Post('free')
+  @HttpCode(200)
+  async startFree(@Req() req: Request, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+    return this.reply(res, await this.sessions.startFree(await requireAccountId(this.accounts, req), body, Date.now()));
+  }
+
   @Post()
   async start(@Req() req: Request, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
     return this.reply(res, await this.sessions.start(await requireAccountId(this.accounts, req), body, Date.now()));

@@ -10,6 +10,11 @@ export interface RunInfo {
   startedAt: number;
   /** Set for a race (FR-063): the run starts by hand or on its own from GPS ("Sẵn sàng"). */
   race?: { id: string; scheduledStartAt: number };
+  /**
+   * "Chạy ngay": a free run with no route (owner's decision 16/12/2026). Distance comes from the phone's GPS (label GPS),
+   * the route stays empty, and the phone tells the server it started (`startOp`), so it can start offline.
+   */
+  free?: true;
   route: {
     name?: string;
     /** Points with cumulative distance (geo-core `AnalyzedRoute.points`), what route matching needs. */
@@ -166,6 +171,8 @@ export interface Uploader {
   /** `confirmed=false` undoes a confirmation. `at` is when the Runner tapped, so a late upload keeps the real time. */
   confirmCheckpoint(info: Pick<RunInfo, 'sessionId' | 'serverUrl'>, checkpointId: string, confirmed: boolean, at: number): Promise<UploadOutcome>;
   endSession(info: Pick<RunInfo, 'sessionId' | 'serverUrl'>): Promise<UploadOutcome>;
+  /** "Chạy ngay": the free run `info.sessionId` started at `op.startedAt`. Sending it again is safe. */
+  startFree(info: Pick<RunInfo, 'sessionId' | 'serverUrl' | 'raceName'>, op: StartOp): Promise<UploadOutcome>;
   /** FR-063: the race becomes this run (`info.sessionId`). Sending it again is safe. */
   startRace(info: Pick<RunInfo, 'sessionId' | 'serverUrl'> & { raceId: string }, op: StartOp): Promise<UploadOutcome>;
   /** Every scheduled message of the race (hidden ones flagged). */

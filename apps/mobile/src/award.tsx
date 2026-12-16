@@ -8,6 +8,7 @@ import {
   fileMatchText,
   gapsText,
   progressGaps,
+  skippedText,
   readActivityFile,
   RECORD_LABEL,
   thinActivity,
@@ -58,8 +59,15 @@ export interface AwardInput {
 
 const routeLength = (points: ReadonlyArray<{ lat: number; lon: number }> | undefined) => (points && points.length >= 2 ? cumulativeDistancesMeters(points).at(-1) : undefined);
 
-/** "Thiếu dữ liệu GPS km 6,8–9,5" for a run recorded by the app; a watch file has its own record. */
-const gapsOf = ({ result, view }: RunRow) => (view.file ? undefined : gapsText(progressGaps(result.samples, result.session.startedAt)));
+/**
+ * "Thiếu dữ liệu GPS km 6,8–9,5 · Bỏ qua km 5–5,3" for a run recorded by the app; a watch file has its own record.
+ * A skipped part (turned back early) is said as such, not as missing GPS.
+ */
+const gapsOf = ({ result, view }: RunRow) => {
+  if (view.file) return undefined;
+  const skipped = view.summary.skipped;
+  return [gapsText(progressGaps(result.samples, result.session.startedAt, {}, skipped)), skippedText(skipped)].filter(Boolean).join(' · ') || undefined;
+};
 
 /**
  * The award's figures, worked out on the phone by geo-core (same numbers as the result screen); the server only

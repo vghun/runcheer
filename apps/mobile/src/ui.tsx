@@ -13,9 +13,12 @@ import ImageIcon from 'lucide-react-native/icons/image';
 import Info from 'lucide-react-native/icons/info';
 import Lock from 'lucide-react-native/icons/lock';
 import Palette from 'lucide-react-native/icons/palette';
+import Pause from 'lucide-react-native/icons/pause';
 import PenLine from 'lucide-react-native/icons/pen-line';
+import Play from 'lucide-react-native/icons/play';
 import Plus from 'lucide-react-native/icons/plus';
 import RotateCw from 'lucide-react-native/icons/rotate-cw';
+import RouteIcon from 'lucide-react-native/icons/route';
 import Scissors from 'lucide-react-native/icons/scissors';
 import Share2 from 'lucide-react-native/icons/share-2';
 import Trophy from 'lucide-react-native/icons/trophy';
@@ -40,9 +43,12 @@ const ICONS = {
   info: Info,
   lock: Lock,
   palette: Palette,
+  pause: Pause,
   'pen-line': PenLine,
+  play: Play,
   plus: Plus,
   'rotate-cw': RotateCw,
+  route: RouteIcon,
   scissors: Scissors,
   'share-2': Share2,
   trophy: Trophy,

@@ -9,6 +9,7 @@ import {
   fileMatchText,
   gapsText,
   progressGaps,
+  skippedText,
   readActivityFile,
   thinActivity,
   type ActivityOverview,
@@ -68,7 +69,9 @@ export function AwardNote({ result, view, onChanged }: { result: RunResult; view
   if (award.reason === 'NOT_EVENT' || award.reason === 'NOT_ENDED') return null;
   if (award.reason === 'RACE_TOO_LATE') return <p className="aw-note off"><b>Không có bằng khen</b> · {awardReasonText('RACE_TOO_LATE')}</p>;
   const routeMeters = lengthOf(view.file ? result.raceRoute?.points : result.route?.points);
-  const gaps = view.file ? undefined : gapsText(progressGaps(result.samples, result.session.startedAt));
+  // A skipped part (turned back early) is said as such, not as missing GPS.
+  const skipped = view.summary.skipped;
+  const gaps = view.file ? undefined : [gapsText(progressGaps(result.samples, result.session.startedAt, {}, skipped)), skippedText(skipped)].filter(Boolean).join(' · ') || undefined;
   return (
     <p className="aw-note off">
       <b>Chưa có bằng khen</b> · {awardReasonText('INCOMPLETE', view.distanceMeters, routeMeters)}

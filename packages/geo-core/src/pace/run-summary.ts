@@ -1,4 +1,5 @@
 import { DEFAULT_PACE_CONFIG, type Pace, type ProgressSample } from './pace';
+import { skippedMeters, skippedSections, type SkipConfig, type SkippedSection } from './skipped';
 import { kmSplits, type KmSplit, type SplitConfig } from './splits';
 
 /**
@@ -6,8 +7,12 @@ import { kmSplits, type KmSplit, type SplitConfig } from './splits';
  * the route (route matching), so the label is ESTIMATED: distance is along the GPX route, not the raw GPS track.
  */
 export interface RunSummary {
-  /** Furthest progress along the route. */
+  /** Distance run along the route: the furthest progress less the parts skipped (`skipped`). */
   distanceMeters: number;
+  /** Furthest progress along the route (where the map's covered part ends). */
+  furthestMeters: number;
+  /** Parts of the route not run (turned back early, left the route): never counted as run. */
+  skipped: SkippedSection[];
   /** From the start to the moment progress first reached `distanceMeters`; absent before any progress. */
   durationSeconds?: number;
   /** Elapsed time over distance (stops included); absent under `minAverageDistanceMeters`. */
@@ -22,6 +27,8 @@ export interface RunSummary {
 export interface RunSummaryConfig {
   minAverageDistanceMeters: number;
   splits: Partial<SplitConfig>;
+  /** How skipped parts are found; false for a watch's own distance (a file), which never skips. */
+  skips: Partial<SkipConfig> | false;
 }
 
 /**
@@ -40,11 +47,19 @@ export function runSummary(samples: readonly ProgressSample[], startedAtMs: numb
     }
   }
   const upToEnd = reachedAt === undefined ? [] : samples.filter((s) => s.time <= reachedAt);
-  const splits = kmSplits(upToEnd, startedAtMs, config.splits);
-  const summary: RunSummary = { distanceMeters: furthest, splits };
+  const skipped = config.skips === false ? [] : skippedSections(upToEnd, startedAtMs, config.skips);
+  const inSkip = (m: number) => skipped.some((x) => m > x.fromMeters && m <= x.toMeters);
+  // A km whose start or end was skipped has no pace: shown as skipped, not as missing GPS.
+  const splits = kmSplits(upToEnd, startedAtMs, config.splits).map((sp) =>
+    sp.status === 'NO_DATA' && (inSkip(sp.fromMeters) || inSkip(sp.toMeters) || skipped.some((x) => x.fromMeters >= sp.fromMeters && x.toMeters <= sp.toMeters))
+      ? { ...sp, status: 'SKIPPED' as const }
+      : sp,
+  );
+  const distance = Math.max(0, furthest - skippedMeters(skipped));
+  const summary: RunSummary = { distanceMeters: distance, furthestMeters: furthest, skipped, splits };
   if (reachedAt !== undefined) {
     summary.durationSeconds = (reachedAt - startedAtMs) / 1000;
-    if (furthest >= minAverage) summary.averagePace = { secondsPerKm: (summary.durationSeconds / furthest) * 1000 };
+    if (distance >= minAverage) summary.averagePace = { secondsPerKm: (summary.durationSeconds / distance) * 1000 };
   }
   const whole = splits.filter((s) => !s.partial && s.status === 'OK' && s.pace);
   if (whole.length >= 2) {

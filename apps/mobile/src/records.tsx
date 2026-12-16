@@ -29,7 +29,7 @@ export function recordRunOf({ result, view }: RunRow): RecordRun {
   return {
     sessionId: result.session.id,
     startedAt: result.session.startedAt,
-    source: view.file ? 'FILE' : 'ESTIMATED',
+    source: view.gps ? 'GPS' : view.file ? 'FILE' : 'ESTIMATED',
     ...(view.sourceLabel ? { sourceLabel: view.sourceLabel } : {}),
     samples: result.samples,
     distanceMeters: view.distanceMeters,
@@ -47,7 +47,7 @@ const TILE: Record<RecordKey, string> = { '1K': '1 KM', '5K': '5 KM', '10K': '10
 
 const ddmm = (ms: number) => new Date(ms).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
 /** "ESTIMATED", "FILE Garmin". */
-const sourceOf = (e: Effort) => (e.source === 'FILE' ? `FILE${e.sourceLabel ? ` ${e.sourceLabel.replace(/^Từ /, '').split(' · ')[0]}` : ''}` : 'ESTIMATED');
+const sourceOf = (e: Effort) => (e.source === 'GPS' ? 'GPS' : e.source === 'FILE' ? `FILE${e.sourceLabel ? ` ${e.sourceLabel.replace(/^Từ /, '').split(' · ')[0]}` : ''}` : 'ESTIMATED');
 /** "42,2" for the marathon: the distance a record needs, for "Chưa có buổi đủ … km". */
 const needKm = (key: RecordKey) => {
   const m = STANDARD_EFFORTS.find((e) => e.key === key)?.meters;

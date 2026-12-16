@@ -45,6 +45,11 @@ export interface SpectatorSnapshot {
   lastFix?: { lat: number; lon: number; time: number };
   /** Set while GPS is lost. */
   gpsLostSinceMs?: number;
+  /**
+   * A free run ("Chạy ngay"): no planned route. `route` is then the path run so far (GPS points) and the samples are
+   * the GPS distance. `moving` is the phone's moving time (pauses left out) and distance. Label GPS.
+   */
+  free?: { moving?: { seconds: number; distanceMeters: number } };
 }
 
 export interface SpectatorView {
@@ -73,6 +78,8 @@ export interface SpectatorView {
   dataAgeSeconds?: number;
   /** Live session whose data has stopped coming. */
   stale: boolean;
+  /** A free run: no route, so no "còn lại", terrain or checkpoints. Distance and time from the phone's GPS (label GPS). */
+  free?: { distanceMeters: number; movingSeconds?: number };
 }
 
 export interface SpectatorViewConfig {
@@ -132,6 +139,17 @@ export function buildSpectatorView(snapshot: SpectatorSnapshot, config: Partial<
     if (matched) view.positions.matched = matched;
   }
   if (snapshot.lastFix) view.positions.rawGps = { lat: snapshot.lastFix.lat, lon: snapshot.lastFix.lon, time: snapshot.lastFix.time };
+
+  if (snapshot.free) {
+    view.free = {
+      distanceMeters: snapshot.free.moving?.distanceMeters ?? progressMeters,
+      ...(snapshot.free.moving ? { movingSeconds: snapshot.free.moving.seconds } : {}),
+    };
+    // The path is the run itself: the Runner is where the GPS says, not on a planned route.
+    delete view.upcomingTerrain;
+    delete view.positions.matched;
+    view.checkpoints = [];
+  }
 
   if (lastSample) {
     view.dataAgeSeconds = Math.max(0, (snapshot.asOf - lastSample.time) / 1000);

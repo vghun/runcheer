@@ -30,6 +30,9 @@ export interface CheckpointData {
 export interface SampleData {
   time: number;
   progressMeters: number;
+  /** Free runs only: the GPS point the sample was taken at (the path run). Label GPS. */
+  lat?: number;
+  lon?: number;
 }
 
 /** Heart rate / cadence of an imported run at one moment. Health data: only the owner ever gets it. */
@@ -40,12 +43,15 @@ export interface MetricData {
   cadence?: number;
 }
 
-/** Where an imported run came from (label FILE): the numbers are the watch's, not estimated. */
+/**
+ * Where a run measured by positions came from: a watch file (label FILE), or the phone's own GPS in a free run
+ * (`source` PHONE, `format` LIVE, label GPS). Either way the numbers are measured, not estimated along a route.
+ */
 export interface ImportInfo {
-  source: 'GARMIN' | 'STRAVA' | 'OTHER';
-  format: 'TCX' | 'FIT' | 'GPX';
+  source: 'GARMIN' | 'STRAVA' | 'OTHER' | 'PHONE';
+  format: 'TCX' | 'FIT' | 'GPX' | 'LIVE';
   device?: string;
-  /** Watch running time (pauses left out), when the file had it. */
+  /** Watch running time (pauses left out), when the file had it. Free runs: the phone's moving time. */
   timerSeconds?: number;
   /** The watch's total distance (or summed from positions when `distanceFromPositions`). */
   distanceMeters: number;
@@ -54,7 +60,8 @@ export interface ImportInfo {
   routeDistances: number[];
 }
 
-export type SessionSource = 'APP' | 'FILE';
+/** APP: along a route, recorded by the phone. FILE: from a watch file. GPS: a free run ("Chạy ngay"), no route. */
+export type SessionSource = 'APP' | 'FILE' | 'GPS';
 
 export interface LiveState {
   match?: { confidence?: { value: number; level: 'HIGH' | 'MEDIUM' | 'LOW' }; status: MatchStatusName };
@@ -141,4 +148,13 @@ export interface StartSessionInput {
 
 export interface SessionUpdateInput extends LiveState {
   samples: SampleData[];
+  /** Free runs: the phone's GPS distance and moving time so far. */
+  moving?: { seconds: number; distanceMeters: number };
+}
+
+/** `POST /sessions/free`: the phone chose the id and the start time (it may have started offline). */
+export interface FreeStartInput {
+  id: string;
+  startedAt: number;
+  name?: string;
 }

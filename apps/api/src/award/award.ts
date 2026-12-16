@@ -1,7 +1,7 @@
 import type { EventDistance, RaceRecord } from '../races/types.js';
 import type { SessionRecord } from '../sessions/types.js';
 import type { Stroke } from '../signatures/types.js';
-import { routeLengthMeters } from './geo.js';
+import { routeLengthMeters, skippedMeters } from './geo.js';
 
 /**
  * The award ("bằng khen", owner's decision 14/12/2026): the app issues it by itself, no button, nothing stored.
@@ -22,8 +22,14 @@ export type AwardView =
     }
   | { eligible: false; reason: AwardReason };
 
-/** Furthest distance run: the watch's (FILE) or the furthest progress along the route (ESTIMATED). */
-export const ranMetersOf = (run: SessionRecord): number => (run.source === 'FILE' && run.import ? run.import.distanceMeters : (run.samples.at(-1)?.progressMeters ?? 0));
+/**
+ * Distance run: the watch's (FILE), or the furthest progress along the route less the parts skipped (ESTIMATED;
+ * turning back early is not running the route in full).
+ */
+export const ranMetersOf = (run: SessionRecord): number =>
+  run.source === 'FILE' && run.import
+    ? run.import.distanceMeters
+    : Math.max(0, (run.samples.at(-1)?.progressMeters ?? 0) - skippedMeters(run.samples, run.startedAt));
 
 export async function awardFor(run: SessionRecord, race: RaceRecord | undefined, signatures: (raceId: string) => Promise<Stroke[][]>): Promise<AwardView> {
   if (!race || race.runnerId !== run.runnerId || race.kind !== 'EVENT' || !race.eventDistance) return { eligible: false, reason: 'NOT_EVENT' };

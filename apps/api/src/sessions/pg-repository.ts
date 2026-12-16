@@ -15,7 +15,7 @@ interface Row {
   last_update_at: string | number;
   race_id: string | null;
   started_by: 'AUTO_GPS' | 'MANUAL' | 'IMPORT' | null;
-  source: 'APP' | 'FILE' | null;
+  source: 'APP' | 'FILE' | 'GPS' | null;
   import: SessionRecord['import'] | null;
 }
 
@@ -63,8 +63,8 @@ export class PgSessionRepository implements SessionRepository {
   /** Saves the scalar fields and the checkpoints (their confirmations change). Samples are added with `appendSamples`. */
   async update(r: SessionRecord): Promise<void> {
     await this.db.query(
-      'update run_sessions set ended_at=$2, match=$3::jsonb, last_fix=$4::jsonb, gps_lost_since_ms=$5, last_update_at=$6, checkpoints=$7::jsonb where id=$1',
-      [r.id, r.endedAt ?? null, json(r.match), json(r.lastFix), r.gpsLostSinceMs ?? null, r.lastUpdateAt, JSON.stringify(r.checkpoints)],
+      'update run_sessions set ended_at=$2, match=$3::jsonb, last_fix=$4::jsonb, gps_lost_since_ms=$5, last_update_at=$6, checkpoints=$7::jsonb, import=$8::jsonb where id=$1',
+      [r.id, r.endedAt ?? null, json(r.match), json(r.lastFix), r.gpsLostSinceMs ?? null, r.lastUpdateAt, JSON.stringify(r.checkpoints), json(r.import && { ...r.import, routeDistances: r.source === 'GPS' ? [] : r.import.routeDistances })],
     );
   }
 
@@ -107,8 +107,8 @@ export class PgSessionRepository implements SessionRepository {
   async appendSamples(sessionId: string, samples: SampleData[]): Promise<void> {
     if (samples.length === 0) return;
     await this.db.query(
-      'insert into session_samples (session_id, time, progress_meters) select $1, t, p from unnest($2::bigint[], $3::float8[]) as x(t, p)',
-      [sessionId, samples.map((s) => s.time), samples.map((s) => s.progressMeters)],
+      'insert into session_samples (session_id, time, progress_meters, lat, lon) select $1, t, p, la, lo from unnest($2::bigint[], $3::float8[], $4::float8[], $5::float8[]) as x(t, p, la, lo)',
+      [sessionId, samples.map((s) => s.time), samples.map((s) => s.progressMeters), samples.map((s) => s.lat ?? null), samples.map((s) => s.lon ?? null)],
     );
   }
 
@@ -145,8 +145,11 @@ export class PgSessionRepository implements SessionRepository {
   }
 
   private async samplesOf(id: string): Promise<SampleData[]> {
-    const { rows } = await this.db.query<{ time: string | number; progress_meters: number }>('select time, progress_meters from session_samples where session_id=$1 order by time', [id]);
-    return rows.map((r) => ({ time: Number(r.time), progressMeters: Number(r.progress_meters) }));
+    const { rows } = await this.db.query<{ time: string | number; progress_meters: number; lat: number | null; lon: number | null }>(
+      'select time, progress_meters, lat, lon from session_samples where session_id=$1 order by time',
+      [id],
+    );
+    return rows.map((r) => ({ time: Number(r.time), progressMeters: Number(r.progress_meters), ...(r.lat !== null && r.lon !== null ? { lat: Number(r.lat), lon: Number(r.lon) } : {}) }));
   }
 }
 

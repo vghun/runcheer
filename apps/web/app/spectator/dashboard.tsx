@@ -10,7 +10,7 @@ import { PROFILE_OVERLAY_INSET, ProfileOverlay } from '../profile-overlay';
 import { RouteMap } from '../route-map';
 import { RouteMap3D } from '../route-map-3d';
 import { CourseTrack } from './course-track';
-import { Splits } from './splits';
+import { clock, Splits } from './splits';
 
 const NAME_KEY = 'runcheer.spectatorName';
 const NAME_MAX = 40;
@@ -81,8 +81,107 @@ function Figure({ label, value, unit, source }: { label: string; value?: string;
   );
 }
 
+/**
+ * A free run ("Chạy ngay" in the app, owner's decision 16/12/2026): no planned route, so no "còn lại", terrain or
+ * checkpoints. The map draws the path run so far; distance, moving time and pace come from the phone's GPS (label GPS).
+ */
+function FreeDashboard({ view, embedded, cheer }: { view: SpectatorView; embedded: boolean; cheer?: ReactNode }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const [mapMode, setMapMode] = useState<MapMode>('2d');
+  const free = view.free!;
+  const live = view.status === 'LIVE';
+  const raw = view.positions.rawGps;
+  const runnerAt = raw ? { raw } : {};
+  const avg = free.movingSeconds !== undefined && free.distanceMeters >= 100 ? (free.movingSeconds / free.distanceMeters) * 1000 : undefined;
+  const path = view.route.points;
+  return (
+    <div className="sp-root">
+      {embedded ? null : (
+        <SiteNav>
+          <StatusPill status={view.status} />
+        </SiteNav>
+      )}
+
+      <header className="sp-wrap sp-hero">
+        <div className="sp-hero-name">
+          <span className="sp-chip">{view.raceName ?? 'Chạy tự do'}</span>
+          <h1 className="sp-display">
+            {view.runnerName}
+            {live ? <span className="sp-live-dot" aria-label="đang chạy" /> : null}
+          </h1>
+        </div>
+        <div className="sp-hero-now">
+          <p className="sp-lede">
+            {live ? 'Đang chạy tự do, không theo tuyến định trước' : 'Đã kết thúc buổi chạy tự do'} · {formatKm(free.distanceMeters)} <Tag>GPS</Tag>
+          </p>
+          {view.startedAt !== undefined && <p className="sp-meta">Bắt đầu lúc {when(view.startedAt)} · Runner bấm bắt đầu</p>}
+          {view.progressText.gpsLost && <div className="sp-note">{view.progressText.gpsLost}</div>}
+          {view.stale && !view.progressText.gpsLost && view.dataAgeSeconds !== undefined && (
+            <div className="sp-note">
+              Dữ liệu chưa được cập nhật {Math.round(view.dataAgeSeconds / 60) >= 1 ? `${Math.round(view.dataAgeSeconds / 60)} phút` : `${Math.round(view.dataAgeSeconds)} giây`} (Runner đang tạm dừng hoặc mất mạng), đang hiển thị vị trí cuối cùng.
+            </div>
+          )}
+        </div>
+      </header>
+
+      <section className="sp-wrap sp-band" aria-label="Số liệu chính">
+        <div className="sp-band-in">
+          <div className="sp-figs">
+            <Figure label="Đã chạy" value={formatKm(free.distanceMeters).replace(' km', '')} unit="km" source="GPS" />
+            <Figure label="Thời gian di chuyển" {...(free.movingSeconds !== undefined ? { value: clock(free.movingSeconds) } : {})} unit="" source="GPS" />
+            <Figure label="Pace hiện tại" {...(view.pace.current ? { value: formatPace(view.pace.current).replace(' /km', '') } : {})} unit="/km" source="GPS" />
+            <Figure label="Pace trung bình" {...(avg !== undefined ? { value: formatPace({ secondsPerKm: avg }).replace(' /km', '') } : {})} unit="/km" source="GPS" />
+          </div>
+        </div>
+      </section>
+
+      <section className="sp-wrap sp-section">
+        <SectionHead eyebrow="Bản đồ trực tiếp" title="Đường đã chạy" aside={<><Tag>GPS</Tag><MapSwitch mode={mapMode} onChange={setMapMode} /></>} />
+        {path.length < 2 ? (
+          <p className="sp-legend">Chưa có đủ điểm GPS để vẽ đường. Trang tự cập nhật.</p>
+        ) : mapMode === '3d' ? (
+          <RouteMap3D points={path} checkpoints={[]} runner={runnerAt} />
+        ) : (
+          <RouteMap points={path} checkpoints={[]} runner={runnerAt} highlightIndex={hover} onHoverIndex={setHover} />
+        )}
+        <p className="sp-legend">
+          <span className="key key-raw" /> vị trí GPS mới nhất &nbsp; Đường đen là đường điện thoại của Runner ghi được (GPS). Buổi chạy tự do không có tuyến định trước, nên không có quãng còn lại, checkpoint hay địa hình phía trước.
+        </p>
+      </section>
+
+      {view.status !== 'SCHEDULED' && (
+        <section className="sp-wrap sp-section">
+          <SectionHead eyebrow="Đã chạy" title="Pace từng km" aside={<Tag>GPS</Tag>} />
+          <Splits splits={view.splits} live={live} />
+          <p className="sp-legend">Tính từ quãng đường GPS; thời gian gồm cả lúc Runner dừng lại. Thanh dài hơn là km nhanh hơn.</p>
+        </section>
+      )}
+
+      <section className="sp-wrap sp-section">
+        {cheer ?? (
+          <div className="sp-cheer">
+            <div>
+              <span className="eyebrow">Gửi tới Runner</span>
+              <h2 className="sp-h2" style={{ marginTop: 10 }}>Cổ vũ</h2>
+              <p>Tên này giúp Runner biết ai gửi lời nhắn. Gửi lời nhắn được từ liên kết Runner chia sẻ.</p>
+            </div>
+            <DisplayNameForm />
+          </div>
+        )}
+      </section>
+
+      {embedded ? null : <SiteFooter map />}
+    </div>
+  );
+}
+
 /** `cheer`: the message box of a real share link; without it (replay tool) only the name form shows. */
 export function SpectatorDashboard({ view, embedded = false, cheer }: { view: SpectatorView; embedded?: boolean; cheer?: ReactNode }) {
+  if (view.free) return <FreeDashboard view={view} embedded={embedded} {...(cheer ? { cheer } : {})} />;
+  return <RouteDashboard view={view} embedded={embedded} {...(cheer ? { cheer } : {})} />;
+}
+
+function RouteDashboard({ view, embedded = false, cheer }: { view: SpectatorView; embedded?: boolean; cheer?: ReactNode }) {
   const [hover, setHover] = useState<number | null>(null);
   const [mapMode, setMapMode] = useState<MapMode>('2d');
   const [profileOpen, setProfileOpen] = useState(true);

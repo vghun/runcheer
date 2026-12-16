@@ -39,6 +39,6 @@ describe('runMap', () => {
       { index: 2, fromMeters: 1000, toMeters: 2000, partial: false, status: 'OK', seconds: 300, pace: { secondsPerKm: 300, source: 'ESTIMATED' } as never },
     ] });
     expect(map.marks.map((k) => [k.label, k.tone])).toEqual([['Km 1 · không đủ dữ liệu', 'NO_DATA'], ['Km 2 · 5:00', 'NORMAL']]);
-    expect(runMap(route, { distanceMeters: 0, splits: [] })).toEqual({ done: [], marks: [] });
+    expect(runMap(route, { distanceMeters: 0, splits: [] })).toEqual({ done: [], marks: [], skipped: [] });
   });
 });

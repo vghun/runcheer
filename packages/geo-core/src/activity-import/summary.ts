@@ -109,7 +109,8 @@ export function kmMetrics(samples: readonly ProgressSample[], metrics: readonly 
 /** Everything the preview and the result page show, worked out the same way on the web, the phone and in tests. */
 export function activityOverview(a: Pick<ImportPayload, 'startedAt' | 'distanceMeters' | 'timerSeconds' | 'points'>): ActivityOverview {
   const samples = movingSamples(a.points, a.startedAt, a.timerSeconds);
-  const summary = runSummary(samples, a.startedAt);
+  // The watch's own distance: it never skips along a route (there is none).
+  const summary = runSummary(samples, a.startedAt, { skips: false });
   // Metrics are joined by the recorded time, so they use the samples as recorded.
   const metrics = kmMetrics(activitySamples(a.points), a.points, summary.splits);
   const last = a.points[a.points.length - 1];
@@ -178,8 +179,9 @@ export function thinActivity(activity: Activity, max = 2000): ImportPayload {
 
 const round = (v: number, digits: number) => Math.round(v * 10 ** digits) / 10 ** digits;
 
-/** "Từ Garmin · Forerunner 55", "Từ Strava", "Từ file". */
-export function activitySourceLabel(source: ActivitySource, device?: string): string {
+/** "Từ Garmin · Forerunner 55", "Từ Strava", "Từ file"; a free run: "GPS điện thoại". */
+export function activitySourceLabel(source: ActivitySource | 'PHONE', device?: string): string {
+  if (source === 'PHONE') return 'GPS điện thoại';
   const base = source === 'GARMIN' ? 'Từ Garmin' : source === 'STRAVA' ? 'Từ Strava' : 'Từ file';
   return device ? `${base} · ${device}` : base;
 }

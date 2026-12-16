@@ -6,3 +6,5 @@ export { runSummary } from './run-summary';
 export type { RunSummary, RunSummaryConfig } from './run-summary';
 export { runMap } from './run-map';
 export type { KmMark, KmMarkTone, RunMap } from './run-map';
+export { skippedSections, skippedMeters, skippedText, skippedNotice, DEFAULT_SKIP_CONFIG } from './skipped';
+export type { SkipConfig, SkippedSection } from './skipped';

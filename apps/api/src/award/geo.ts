@@ -2,7 +2,7 @@
  * The only distance math in the API (owner approved 15/12/2026, deviation from "every distance through geo-core"):
  * the API runs as built JS on Vercel and does not import geo-core, yet it must itself check that a run earns the
  * award (route run in full) and that a watch file is on the run's route. Same formulas as geo-core
- * (`haversineMeters`, `cumulativeDistancesMeters`, `projectOnSegment`, `shareNearRoute`), checked against it in
+ * (`haversineMeters`, `cumulativeDistancesMeters`, `projectOnSegment`, `shareNearRoute`, `skippedSections`), checked against it in
  * geo.test.ts. Used only to allow or refuse: nothing computed here is ever shown.
  */
 export interface LatLon {
@@ -73,4 +73,57 @@ export function shareNearRoute(track: readonly LatLon[], route: readonly LatLon[
     if (list.some((i) => deviation(p, route[i]!, route[Math.min(i + 1, route.length - 1)]!, c) <= nearMeters)) near++;
   }
   return near / track.length;
+}
+
+/**
+ * Metres of the route skipped in an app run (turned back early, left the route): the same rule and the same
+ * proposed values as geo-core `skippedSections` / `DEFAULT_SKIP_CONFIG`. The award counts the run without them.
+ */
+export const SKIP = { minSkipMeters: 250, speedFactor: 1.6, maxRunMetersPerSecond: 1000 / 120, referenceSeconds: 600, minReferenceSeconds: 120 } as const;
+
+export function skippedMeters(samples: ReadonlyArray<{ time: number; progressMeters: number }>, startedAtMs: number): number {
+  const pts = [{ time: startedAtMs, progressMeters: 0 }];
+  for (const s of samples) {
+    const prev = pts[pts.length - 1]!;
+    if (s.time <= prev.time || s.progressMeters < prev.progressMeters) continue;
+    pts.push({ time: s.time, progressMeters: s.progressMeters });
+  }
+  const found: Array<{ atMs: number; span: number; notRun: number }> = [];
+  const recentSpeed = (at: { time: number; progressMeters: number }): number | undefined => {
+    const since = at.time - SKIP.referenceSeconds * 1000;
+    let from = pts[0]!;
+    for (const p of pts) {
+      if (p.time > at.time) break;
+      if (p.time <= since) from = p;
+    }
+    const seconds = (at.time - from.time) / 1000;
+    const notRun = found.filter((x) => x.atMs > from.time && x.atMs <= at.time).reduce((sum, x) => sum + x.notRun, 0);
+    return seconds >= SKIP.minReferenceSeconds ? Math.max(0, at.progressMeters - from.progressMeters - notRun) / seconds : undefined;
+  };
+  let held = pts[0]!;
+  let open: { atMs: number; span: number; notRun: number } | undefined;
+  let openLimit = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1]!;
+    const b = pts[i]!;
+    const dp = b.progressMeters - a.progressMeters;
+    if (dp <= 0) continue;
+    const seconds = Math.max((b.time - held.time) / 1000, 0.001);
+    const speed = dp / seconds;
+    if (open && speed > openLimit) {
+      open.span += dp;
+      open.notRun += dp;
+    } else {
+      open = undefined;
+      const ref = recentSpeed(held);
+      const limit = Math.min(ref !== undefined ? ref * SKIP.speedFactor : SKIP.maxRunMetersPerSecond, SKIP.maxRunMetersPerSecond);
+      if (dp >= SKIP.minSkipMeters && speed > limit) {
+        open = { atMs: b.time, span: dp, notRun: Math.max(0, dp - (ref ?? 0) * seconds) };
+        openLimit = limit;
+        found.push(open);
+      }
+    }
+    held = b;
+  }
+  return found.reduce((sum, x) => sum + Math.min(x.notRun, x.span), 0);
 }

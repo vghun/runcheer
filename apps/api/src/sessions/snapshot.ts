@@ -16,6 +16,8 @@ export interface SpectatorSnapshotData extends LiveState {
   route: RouteData;
   checkpoints: CheckpointData[];
   samples: SampleData[];
+  /** A free run: `route` is the path run so far; `moving` the phone's GPS distance and moving time. */
+  free?: { moving?: { seconds: number; distanceMeters: number } };
 }
 
 /**
@@ -39,5 +41,11 @@ export function buildSnapshot(session: SessionRecord, runnerName: string, schedu
   if (session.match) snapshot.match = session.match;
   if (session.lastFix) snapshot.lastFix = session.lastFix;
   if (session.gpsLostSinceMs !== undefined) snapshot.gpsLostSinceMs = session.gpsLostSinceMs;
+  if (session.source === 'GPS') {
+    const info = session.import;
+    snapshot.free = info && info.timerSeconds !== undefined ? { moving: { seconds: info.timerSeconds, distanceMeters: info.distanceMeters } } : {};
+    // The positions are already the route; the samples go out as (time, distance) like any run.
+    snapshot.samples = session.samples.map((x) => ({ time: x.time, progressMeters: x.progressMeters }));
+  }
   return snapshot;
 }

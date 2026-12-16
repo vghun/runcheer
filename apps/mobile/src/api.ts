@@ -92,7 +92,7 @@ export interface CodeSent {
 export type CodePurpose = 'REGISTER' | 'RESET';
 
 export const login = (serverUrl: string, email: string, password: string) =>
-  call<LoginResult>(serverUrl, '/auth/login', { method: 'POST', json: { email, password }, timeoutMs: WAKE_TIMEOUT_MS });
+  call<LoginResult>(serverUrl, '/auth/login', { method: 'POST', json: { email, password, client: 'app' }, timeoutMs: WAKE_TIMEOUT_MS });
 
 /** Step 1: the server emails a 6-digit code; the account is active only once the code is entered. */
 export const register = (serverUrl: string, body: { email: string; password: string; passwordConfirm: string }) =>
@@ -100,7 +100,7 @@ export const register = (serverUrl: string, body: { email: string; password: str
 
 /** Step 2: the right code activates the account and signs in. */
 export const verifyRegistration = (serverUrl: string, email: string, code: string) =>
-  call<LoginResult>(serverUrl, '/auth/verify', { method: 'POST', json: { email, code }, timeoutMs: WAKE_TIMEOUT_MS });
+  call<LoginResult>(serverUrl, '/auth/verify', { method: 'POST', json: { email, code, client: 'app' }, timeoutMs: WAKE_TIMEOUT_MS });
 
 export const resendCode = (serverUrl: string, email: string, purpose: CodePurpose) =>
   call<CodeSent>(serverUrl, '/auth/resend', { method: 'POST', json: { email, purpose }, timeoutMs: WAKE_TIMEOUT_MS });
@@ -136,8 +136,8 @@ export interface SessionSummary {
   endedAt?: number;
   status: 'LIVE' | 'ENDED';
   /** FILE: added afterwards from a watch file. Absent from API versions before 14/12/2026 (= APP). */
-  source?: 'APP' | 'FILE';
-  imported?: { source: 'GARMIN' | 'STRAVA' | 'OTHER'; device?: string; distanceMeters: number; timerSeconds?: number };
+  source?: 'APP' | 'FILE' | 'GPS';
+  imported?: { source: 'GARMIN' | 'STRAVA' | 'OTHER' | 'PHONE'; device?: string; distanceMeters: number; timerSeconds?: number };
 }
 
 export const listSessions = () => authed<{ sessions: SessionSummary[] }>('/sessions', { method: 'GET' });
@@ -154,7 +154,7 @@ export interface RunResultBody {
     route?: { points: Array<{ lat: number; lon: number }> };
     checkpoints?: Array<{ name: string; lat: number; lon: number; type?: string }>;
     /** A run imported from a watch file (label FILE). */
-    import?: { source: 'GARMIN' | 'STRAVA' | 'OTHER'; device?: string; timerSeconds?: number; distanceMeters: number; routeDistances: number[] };
+    import?: { source: 'GARMIN' | 'STRAVA' | 'OTHER' | 'PHONE'; device?: string; timerSeconds?: number; distanceMeters: number; routeDistances: number[] };
     /** Heart rate / cadence: only ever sent to the owner. */
     metrics?: Array<{ time: number; heartRate?: number; cadence?: number }>;
     /** The planned route of the race an imported run belongs to. */
@@ -404,6 +404,10 @@ export const httpUploader: Uploader = {
   async endSession(info: Pick<RunInfo, 'sessionId' | 'serverUrl'>): Promise<UploadOutcome> {
     return post(`${host(info.serverUrl)}/sessions/${info.sessionId}/end`, undefined);
   },
+  async startFree(info: Pick<RunInfo, 'sessionId' | 'serverUrl' | 'raceName'>, op: StartOp): Promise<UploadOutcome> {
+    // 409 (another run is live) and 404 (the id is someone else's) will never change: say why.
+    return post(`${host(info.serverUrl)}/sessions/free`, { id: info.sessionId, startedAt: op.startedAt, ...(info.raceName ? { name: info.raceName } : {}) }, 'POST', false, true);
+  },
   async startRace(info: Pick<RunInfo, 'sessionId' | 'serverUrl'> & { raceId: string }, op: StartOp): Promise<UploadOutcome> {
     const url = `${host(info.serverUrl)}/races/${encodeURIComponent(info.raceId)}/start`;
     // 404 (race deleted) and 409 (started on another phone, or another run is live) will never change: say why.
@@ -449,7 +453,7 @@ async function post(url: string, json: unknown, method = 'POST', notFoundIsRejec
   if (res.ok) return { kind: 'OK' };
   if (res.status === 401) return { kind: 'UNAUTHORIZED' };
   if (res.status === 409 && conflictIsRejected) return { kind: 'REJECTED', message: (await errorOf(res)).message };
-  if (res.status === 404 && conflictIsRejected) return { kind: 'REJECTED', message: 'Race không còn trên máy chủ.' };
+  if (res.status === 404 && conflictIsRejected) return { kind: 'REJECTED', message: url.endsWith('/sessions/free') ? 'Máy chủ không nhận buổi chạy này.' : 'Race không còn trên máy chủ.' };
   if (res.status === 404 && notFoundIsRejected) return { kind: 'REJECTED', message: 'Máy chủ không nhận xác nhận checkpoint này.' };
   if (res.status === 404 || res.status === 409) return { kind: 'SESSION_CLOSED' };
   if (res.status === 400) return { kind: 'REJECTED', message: (await errorOf(res)).message };

@@ -3,6 +3,7 @@ import {
   formatPace,
   runMap,
   runSummary,
+  freeRunOverview,
   storedImportOverview,
   type KmMetrics,
   type KmSplit,
@@ -38,6 +39,8 @@ export interface RunView {
   file: boolean;
   /** "Từ Garmin · Forerunner 55" for an imported run. */
   sourceLabel?: string;
+  /** A free run ("Chạy ngay"): measured by the phone's GPS, no route (label GPS). `file` is true too: drawn like a file. */
+  gps?: boolean;
   /** Total time is the watch's running time (pauses left out). */
   timerFromDevice: boolean;
   distanceMeters: number;
@@ -51,6 +54,25 @@ export interface RunView {
 /** Same rules as the web's history page: geo-core works out every number. */
 export function analyzeRun(result: RunResultData): RunView {
   const points = result.route?.points ?? [];
+  if (result.import?.source === 'PHONE') {
+    const o = freeRunOverview({
+      startedAt: result.session.startedAt,
+      samples: result.samples,
+      distanceMeters: result.import.distanceMeters,
+      ...(result.import.timerSeconds !== undefined ? { movingSeconds: result.import.timerSeconds } : {}),
+    });
+    return {
+      file: true,
+      gps: true,
+      sourceLabel: activitySourceLabel('PHONE'),
+      timerFromDevice: o.timerFromDevice,
+      distanceMeters: o.distanceMeters,
+      durationSeconds: o.durationSeconds,
+      ...(o.averagePaceSecondsPerKm !== undefined ? { averagePaceSecondsPerKm: o.averagePaceSecondsPerKm } : {}),
+      summary: o.summary,
+      ...(points.length >= 2 ? { map: runMap(points, o.summary, result.import.routeDistances) } : {}),
+    };
+  }
   if (result.import) {
     const o = storedImportOverview({
       startedAt: result.session.startedAt,
@@ -87,6 +109,10 @@ export function analyzeRun(result: RunResultData): RunView {
 /** "FILE · Garmin · Forerunner 55" from "Từ Garmin · Forerunner 55". */
 export const fileTagText = (label?: string) => `FILE${label ? ` · ${label.replace(/^Từ /, '')}` : ''}`;
 
+/** The source tag of a run's figures: FILE (watch), GPS (free run on the phone) or ESTIMATED (along a route). */
+export const runSourceTag = (view: Pick<RunView, 'file' | 'gps' | 'sourceLabel'>): { label: 'FILE' | 'GPS' | 'ESTIMATED'; text?: string } =>
+  view.gps ? { label: 'GPS', text: 'GPS · điện thoại' } : view.file ? { label: 'FILE', text: fileTagText(view.sourceLabel) } : { label: 'ESTIMATED' };
+
 const markOf = (sp: KmSplit, sum: RunSummary) => (sp.index === sum.fastestIndex ? 'fast' : sp.index === sum.slowestIndex ? 'slow' : undefined);
 const th = { fontFamily: fonts.medium, fontSize: 12, color: colors.mut };
 
@@ -111,7 +137,7 @@ export function PaceChart({ summary, action }: { summary: RunSummary; action?: R
             const h = sp.pace ? (H - 10) * (1 - ((sp.pace.secondsPerKm - fastest) / span) * 0.7) : 22;
             return (
               <View key={sp.index} style={{ width: 38, alignItems: 'center', gap: 6 }}>
-                <Text style={{ fontFamily: fonts.semi, fontSize: 10.5, color: colors.ink }}>{sp.pace ? pace(sp.pace.secondsPerKm) : '?'}</Text>
+                <Text style={{ fontFamily: fonts.semi, fontSize: 10.5, color: colors.ink }}>{sp.pace ? pace(sp.pace.secondsPerKm) : sp.status === 'SKIPPED' ? 'bỏ qua' : '?'}</Text>
                 <View
                   style={{
                     width: 30,
@@ -120,7 +146,7 @@ export function PaceChart({ summary, action }: { summary: RunSummary; action?: R
                     backgroundColor: !sp.pace ? 'transparent' : mark === 'fast' ? colors.ac : mark === 'slow' ? colors.bad : colors.ink,
                     borderWidth: !sp.pace || mark === 'fast' ? 1.5 : 0,
                     borderStyle: !sp.pace ? 'dashed' : 'solid',
-                    borderColor: !sp.pace ? colors.mut : colors.ink,
+                    borderColor: !sp.pace ? (sp.status === 'SKIPPED' ? colors.bad : colors.mut) : colors.ink,
                     opacity: sp.partial ? 0.45 : 1,
                   }}
                 />
@@ -169,7 +195,7 @@ export function PaceTable({ summary, file, metrics }: { summary: RunSummary; fil
                 </Text>
               </>
             ) : (
-              <Text style={{ flex: 1, fontFamily: fonts.body, fontSize: 13, color: colors.mut }}>Không đủ dữ liệu ({file ? 'file thiếu điểm' : 'mất GPS'})</Text>
+              <Text style={{ flex: 1, fontFamily: fonts.body, fontSize: 13, color: sp.status === 'SKIPPED' ? colors.bad : colors.mut }}>{sp.status === 'SKIPPED' ? 'Có đoạn bỏ qua (không chạy qua)' : `Không đủ dữ liệu (${file ? 'file thiếu điểm' : 'mất GPS'})`}</Text>
             )}
             {hasHr ? <Text style={{ width: 48, textAlign: 'right', fontFamily: fonts.body, fontSize: 14, color: colors.ink }}>{m?.avgHeartRate ?? '—'}</Text> : null}
             {hasCad ? <Text style={{ width: 48, textAlign: 'right', fontFamily: fonts.body, fontSize: 14, color: colors.ink }}>{m?.avgCadence ?? '—'}</Text> : null}

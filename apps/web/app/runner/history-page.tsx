@@ -8,8 +8,10 @@ import {
   activitySourceLabel,
   DEFAULT_RACE_START_CONFIG,
   formatPace,
+  freeRunOverview,
   runMap,
   runSummary,
+  skippedNotice,
   storedImportOverview,
   type KmMetrics,
   type KmSplit,
@@ -36,7 +38,7 @@ export interface RunResult {
   route?: { points: LatLon[] };
   checkpoints?: Array<LatLon & { name: string; type?: string }>;
   /** A run imported from a watch file (label FILE). */
-  import?: { source: 'GARMIN' | 'STRAVA' | 'OTHER'; device?: string; timerSeconds?: number; distanceMeters: number; routeDistances: number[] };
+  import?: { source: 'GARMIN' | 'STRAVA' | 'OTHER' | 'PHONE'; device?: string; timerSeconds?: number; distanceMeters: number; routeDistances: number[] };
   /** Heart rate / cadence: only ever sent to the owner. */
   metrics?: MetricSample[];
   /** The planned route of the race an imported run belongs to. */
@@ -54,6 +56,8 @@ const isEvent = (r: RunResult) => r.race?.kind === 'EVENT';
 /** What the history shows for one run: from the app's estimated progress (ESTIMATED) or from a watch file (FILE). */
 export interface RunView {
   file: boolean;
+  /** A free run ("Chạy ngay" in the app): the phone's GPS, no route (label GPS). `file` is true too: drawn like a file. */
+  gps?: boolean;
   /** "Từ Garmin · Forerunner 55" for an imported run. */
   sourceLabel?: string;
   distanceMeters: number;
@@ -66,6 +70,24 @@ export interface RunView {
 
 export function analyzeRun(result: RunResult): RunView {
   const points = result.route?.points ?? [];
+  if (result.import?.source === 'PHONE') {
+    const o = freeRunOverview({
+      startedAt: result.session.startedAt,
+      samples: result.samples,
+      distanceMeters: result.import.distanceMeters,
+      ...(result.import.timerSeconds !== undefined ? { movingSeconds: result.import.timerSeconds } : {}),
+    });
+    return {
+      file: true,
+      gps: true,
+      sourceLabel: activitySourceLabel('PHONE'),
+      distanceMeters: o.distanceMeters,
+      durationSeconds: o.durationSeconds,
+      ...(o.averagePaceSecondsPerKm !== undefined ? { averagePaceSecondsPerKm: o.averagePaceSecondsPerKm } : {}),
+      summary: o.summary,
+      ...(points.length >= 2 ? { map: runMap(points, o.summary, result.import.routeDistances) } : {}),
+    };
+  }
   if (result.import) {
     const o = storedImportOverview({
       startedAt: result.session.startedAt,
@@ -112,7 +134,12 @@ export function FileTag({ label }: { label?: string | undefined }) {
   return <span className="sp-tag file" title="Đọc từ file đồng hồ / ứng dụng chạy mà bạn đã thêm">FILE{label ? ` · ${label.replace(/^Từ /, '')}` : ''}</span>;
 }
 
-const SourceTag = ({ view }: { view: RunView }) => (view.file ? <FileTag label={view.sourceLabel} /> : <EstTag />);
+/** GPS: a free run measured by the phone's own GPS (no route). */
+export function GpsTag() {
+  return <span className="sp-tag" title="Cộng từ các điểm GPS của điện thoại, không có tuyến">GPS · điện thoại</span>;
+}
+
+const SourceTag = ({ view }: { view: RunView }) => (view.gps ? <GpsTag /> : view.file ? <FileTag label={view.sourceLabel} /> : <EstTag />);
 
 /** "Lịch sử" has two parts (owner's decision 14/12/2026): the runs, and the personal records. */
 export function HistoryTabs({ on }: { on: 'runs' | 'records' }) {
@@ -206,7 +233,7 @@ function HistoryList() {
         {shown && shown.length > 0 && <RunRows rows={shown} hrefOf={(id) => `/history/${id}`} />}
         {rows && rows.length > 0 && shown?.length === 0 && <p className="rn-empty">{filter === 'EVENT' ? 'Chưa có giải chạy nào.' : 'Chưa có buổi tập nào.'}</p>}
         <p className="sp-legend">
-          <EstTag /> Buổi ghi bằng RunCheer: cự ly đo dọc tuyến GPX từ vị trí GPS đã khớp tuyến, có thể khác số trên đồng hồ. <FileTag /> Buổi thêm từ file: số của đồng hồ.
+          <EstTag /> Buổi ghi bằng RunCheer: cự ly đo dọc tuyến GPX từ vị trí GPS đã khớp tuyến, có thể khác số trên đồng hồ. <FileTag /> Buổi thêm từ file: số của đồng hồ. <GpsTag /> Buổi chạy tự do trong app (không có tuyến): cự ly cộng từ GPS điện thoại.
         </p>
       </section>
       {missed.length > 0 && (
@@ -310,10 +337,12 @@ export function RunResultView({ path, back, own = false }: { path: string; back:
         </p>
         <div className="hs-stats">
           <div className="hs-stat hs-stat-main"><small>Cự ly</small><b>{km(view.distanceMeters)}</b><em>km</em></div>
-          <div className="hs-stat"><small>{view.file && result.import?.timerSeconds !== undefined ? 'Thời gian (đồng hồ)' : 'Tổng thời gian'}</small><b>{view.durationSeconds !== undefined ? clock(view.durationSeconds) : '—'}</b></div>
+          <div className="hs-stat"><small>{view.gps ? 'Thời gian di chuyển' : view.file && result.import?.timerSeconds !== undefined ? 'Thời gian (đồng hồ)' : 'Tổng thời gian'}</small><b>{view.durationSeconds !== undefined ? clock(view.durationSeconds) : '—'}</b></div>
           <div className="hs-stat"><small>Pace trung bình</small><b>{view.averagePaceSecondsPerKm !== undefined ? paceText(view.averagePaceSecondsPerKm) : '—'}</b><em>/km</em></div>
         </div>
-        {view.file ? (
+        {view.gps ? (
+          <p className="sp-legend">{tag} Buổi chạy tự do, không có tuyến: cự ly cộng từ các điểm GPS của điện thoại sau khi bỏ nhiễu. Thời gian di chuyển không tính lúc tạm dừng hay đứng yên; pace từng km cũng vậy.</p>
+        ) : view.file ? (
           <p className="sp-legend">
             {tag} {own ? 'Số đọc từ file bạn đã thêm.' : 'Số đọc từ file đồng hồ.'} Thời gian là lúc đồng hồ chạy (không tính lúc tạm dừng); pace từng km cũng bỏ các lúc tạm dừng.
             {result.import?.timerSeconds === undefined ? ' File không có thời gian đồng hồ: tính từ điểm đầu tới điểm cuối.' : ''}
@@ -342,25 +371,31 @@ export function RunResultView({ path, back, own = false }: { path: string; back:
             run={view.map}
             {...(result.raceRoute && result.raceRoute.points.length >= 2 ? { plannedRoute: result.raceRoute.points } : {})}
           />
-          {view.file ? (
+          {view.gps ? (
+            <p className="sp-legend">Đường xanh là đường điện thoại ghi, mỗi mốc là cuối một km kèm pace (xanh: nhanh nhất, đỏ: chậm nhất).</p>
+          ) : view.file ? (
             <p className="sp-legend">
               Đường xanh là đường đồng hồ ghi, mỗi mốc là cuối một km theo đồng hồ, kèm pace (xanh: nhanh nhất, đỏ: chậm nhất).
               {result.raceRoute ? ' Xám: tuyến race đã đặt.' : ''}
             </p>
           ) : (
-            <p className="sp-legend">Đoạn xanh là phần tuyến đã chạy, mỗi mốc là cuối một km kèm pace (xanh: nhanh nhất, đỏ: chậm nhất). Vẽ trên tuyến GPX từ tiến độ ước tính; đường GPS thô không được lưu.</p>
+            <p className="sp-legend">
+              Đoạn xanh là phần tuyến đã chạy, mỗi mốc là cuối một km kèm pace (xanh: nhanh nhất, đỏ: chậm nhất).
+              {view.map.skipped.length ? ' Nét đứt đỏ: phần tuyến bỏ qua.' : ''} Vẽ trên tuyến GPX từ tiến độ ước tính; đường GPS thô không được lưu.
+            </p>
           )}
+          {!view.file && skippedNotice(summary.skipped) ? <p className="hs-skip" role="note">{skippedNotice(summary.skipped)}</p> : null}
         </section>
       ) : null}
 
       <section className="sp-section">
         <SectionHead eyebrow="Từng km" title="Biểu đồ pace" aside={tag} />
-        <PaceChart summary={summary} file={view.file} />
+        <PaceChart summary={summary} file={view.file && !view.gps} />
       </section>
 
       <section className="sp-section">
         <SectionHead eyebrow="Từng km" title="Bảng pace" aside={tag} />
-        <PaceTable summary={summary} live={live} file={view.file} {...(view.metrics ? { metrics: view.metrics } : {})} />
+        <PaceTable summary={summary} live={live} file={view.file && !view.gps} {...(view.metrics ? { metrics: view.metrics } : {})} />
         {view.metrics ? <p className="sp-legend">Nhịp tim và nhịp chân (bước/phút) lấy từ file; chỉ bạn xem được; cổ động viên, HLV và người theo dõi bạn không thấy.</p> : null}
       </section>
     </>
@@ -391,9 +426,9 @@ function PaceChart({ summary, file = false }: { summary: RunSummary; file?: bool
           if (!s.pace) {
             return (
               <g key={s.index}>
-                <rect x={x} y={H - 24} width={barW} height={24} rx="8" fill="none" stroke="var(--line-strong)" strokeDasharray="4 4" />
+                <rect x={x} y={H - 24} width={barW} height={24} rx="8" fill="none" stroke={s.status === 'SKIPPED' ? 'var(--bad)' : 'var(--line-strong)'} strokeDasharray="4 4" />
                 <text x={x + barW / 2} y={H + 18} textAnchor="middle" className="hs-chart-x">{label}</text>
-                <text x={x + barW / 2} y={H - 32} textAnchor="middle" className="hs-chart-v">?</text>
+                <text x={x + barW / 2} y={H - 32} textAnchor="middle" className="hs-chart-v">{s.status === 'SKIPPED' ? 'bỏ qua' : '?'}</text>
               </g>
             );
           }
@@ -410,7 +445,7 @@ function PaceChart({ summary, file = false }: { summary: RunSummary; file?: bool
         })}
       </svg>
       <p className="sp-legend">
-        <span className="hs-key fast" /> nhanh nhất <span className="hs-key slow" /> chậm nhất · cột cao hơn là km nhanh hơn · ô viền đứt: không đủ dữ liệu ({file ? 'file thiếu điểm' : 'mất GPS'})
+        <span className="hs-key fast" /> nhanh nhất <span className="hs-key slow" /> chậm nhất · cột cao hơn là km nhanh hơn · ô viền đứt: không đủ dữ liệu ({file ? 'file thiếu điểm' : 'mất GPS'}){summary.skipped.length ? ' · viền đỏ: có đoạn bỏ qua' : ''}
       </p>
     </div>
   );
@@ -445,7 +480,7 @@ export function PaceTable({ summary, live, file = false, metrics }: { summary: R
                   <td><b>{paceText(s.pace.secondsPerKm)}</b> /km</td>
                 </>
               ) : (
-                <td colSpan={2} className="hs-none">Không đủ dữ liệu ({file ? 'file thiếu điểm' : 'mất GPS'})</td>
+                <td colSpan={2} className="hs-none">{s.status === 'SKIPPED' ? 'Có đoạn bỏ qua (không chạy qua)' : `Không đủ dữ liệu (${file ? 'file thiếu điểm' : 'mất GPS'})`}</td>
               )}
               {hasHr ? <td>{byKm.get(s.index)?.avgHeartRate !== undefined ? <><b>{byKm.get(s.index)!.avgHeartRate}</b> <small>tối đa {byKm.get(s.index)!.maxHeartRate}</small></> : '—'}</td> : null}
               {hasCad ? <td>{byKm.get(s.index)?.avgCadence ?? '—'}</td> : null}

@@ -1,6 +1,6 @@
 import { shareNearRoute } from '../award/geo.js';
 import type { SessionDirectory, SessionInfo } from '../share-links/types.js';
-import { parseImportInput, parseStartInput, parseUpdateInput } from './validate.js';
+import { parseFreeStart, parseImportInput, parseStartInput, parseUpdateInput } from './validate.js';
 import type { CheckpointData, ImportInfo, MetricData, RouteData, SampleData, SessionRecord, SessionRepository, SessionsConfig, SessionSource, StartedBy, StartOptions } from './types.js';
 
 export const DEFAULT_SESSIONS_CONFIG: SessionsConfig = {
@@ -37,7 +37,7 @@ export interface SessionSummary {
   endedAt?: number;
   status: 'LIVE' | 'ENDED';
   source: SessionSource;
-  /** Imported runs: the watch's total distance and running time (label FILE). */
+  /** Imported runs: the watch's total distance and running time (label FILE). Free runs: the phone's (label GPS). */
   imported?: { source: ImportInfo['source']; device?: string; distanceMeters: number; timerSeconds?: number };
 }
 
@@ -51,6 +51,32 @@ export interface DuplicateRun {
 
 const NOT_FOUND = { ok: false, error: 'NOT_FOUND', message: 'Không tìm thấy buổi chạy.' } as const;
 
+/**
+ * A free run's path is its samples' positions: kept once (in the samples), not twice. On reading, the route becomes
+ * that path and `import.routeDistances` the GPS distance at each point, so every page draws it like a watch file.
+ */
+export function withFreePath(r: SessionRecord): SessionRecord {
+  if (r.source !== 'GPS') return r;
+  const points: RouteData['points'] = [];
+  const routeDistances: number[] = [];
+  for (const s of r.samples) {
+    if (s.lat === undefined || s.lon === undefined) continue;
+    points.push({ lat: s.lat, lon: s.lon });
+    routeDistances.push(s.progressMeters);
+  }
+  const info: ImportInfo = r.import ?? { source: 'PHONE', format: 'LIVE', distanceMeters: r.samples.at(-1)?.progressMeters ?? 0, distanceFromPositions: true, routeDistances: [] };
+  return { ...r, route: { ...r.route, points }, import: { ...info, routeDistances } };
+}
+
+const freeInfo = (moving: { seconds: number; distanceMeters: number }): ImportInfo => ({
+  source: 'PHONE',
+  format: 'LIVE',
+  distanceMeters: moving.distanceMeters,
+  timerSeconds: moving.seconds,
+  distanceFromPositions: true,
+  routeDistances: [],
+});
+
 const CHECKPOINT_NOT_FOUND = { ok: false, error: 'NOT_FOUND', message: 'Không tìm thấy checkpoint.' } as const;
 
 const summary = (r: SessionRecord): SessionSummary => ({
@@ -62,7 +88,7 @@ const summary = (r: SessionRecord): SessionSummary => ({
   ...(r.endedAt !== undefined ? { endedAt: r.endedAt } : {}),
   status: r.endedAt === undefined ? 'LIVE' : 'ENDED',
   source: r.source ?? 'APP',
-  ...(r.import
+  ...(r.import && (r.source !== 'GPS' || r.import.distanceMeters > 0 || r.endedAt !== undefined)
     ? {
         imported: {
           source: r.import.source,
@@ -117,6 +143,36 @@ export class SessionsService implements SessionDirectory {
   }
 
   /**
+   * "Chạy ngay": a free run with no route (owner's decision 16/12/2026). The phone chose the id and the start time,
+   * because it may start with no network and tell the server later. Sending it again is safe.
+   */
+  async startFree(runnerId: string, rawInput: unknown, now: number): Promise<SessionResult<{ session: SessionSummary }>> {
+    const parsed = parseFreeStart(rawInput, now);
+    if (!parsed.ok) return { ok: false, error: 'INVALID_INPUT', message: parsed.message };
+    const input = parsed.value;
+    const existing = await this.repo.findById(input.id);
+    if (existing) return existing.runnerId === runnerId && existing.source === 'GPS' ? { ok: true, session: summary(existing) } : NOT_FOUND;
+    if ((await this.repo.listByRunner(runnerId)).some((s) => s.endedAt === undefined)) {
+      return { ok: false, error: 'ALREADY_LIVE', message: 'Bạn đang có một buổi chạy chưa kết thúc.' };
+    }
+    const record: SessionRecord = {
+      id: input.id,
+      runnerId,
+      ...(input.name ? { raceName: input.name } : {}),
+      route: { points: [], elevationSource: 'NONE' },
+      checkpoints: [],
+      startedAt: input.startedAt,
+      startedBy: 'MANUAL',
+      samples: [],
+      lastUpdateAt: input.startedAt,
+      source: 'GPS',
+      import: freeInfo({ seconds: 0, distanceMeters: 0 }),
+    };
+    await this.repo.insert(record);
+    return { ok: true, session: summary(record) };
+  }
+
+  /**
    * The phone's latest state. `samples` are appended (oldest first). `match`, `lastFix` and `gpsLostSinceMs`
    * describe "now", so what is missing from this call is cleared: GPS back means no `gpsLostSinceMs`.
    */
@@ -152,6 +208,16 @@ export class SessionsService implements SessionDirectory {
     if (parsed.value.match) record.match = parsed.value.match;
     if (parsed.value.lastFix) record.lastFix = parsed.value.lastFix;
     if (parsed.value.gpsLostSinceMs !== undefined) record.gpsLostSinceMs = parsed.value.gpsLostSinceMs;
+    if (record.source === 'GPS') {
+      // A free run's samples carry their GPS point; a route run's never do (its path is the planned route).
+      if (fresh.some((x) => x.lat === undefined)) return { ok: false, error: 'INVALID_INPUT', message: 'Mẫu của buổi chạy tự do cần tọa độ.' };
+      if (parsed.value.moving) record.import = freeInfo(parsed.value.moving);
+    } else {
+      for (const x of fresh) {
+        delete x.lat;
+        delete x.lon;
+      }
+    }
     record.lastUpdateAt = now;
     await this.repo.appendSamples(record.id, fresh);
     await this.repo.update(record);
@@ -297,6 +363,7 @@ export class SessionsService implements SessionDirectory {
     const record = await this.owned(runnerId, sessionId);
     if (!record) return NOT_FOUND;
     if (record.endedAt === undefined) return { ok: false, error: 'LIVE', message: 'Buổi chạy đang diễn ra. Hãy kết thúc trước.' };
+    if (record.source === 'GPS') return { ok: false, error: 'NOT_APP_RUN', message: 'Buổi chạy tự do không có tuyến để so với file. Hãy thêm file như một buổi đã chạy: máy sẽ hỏi thay buổi này.' };
     if ((record.source ?? 'APP') !== 'APP') return { ok: false, error: 'NOT_APP_RUN', message: 'Buổi này đã lấy số liệu từ file.' };
     const parsed = parseImportInput(raw, this.config, now);
     if (!parsed.ok) return { ok: false, error: 'INVALID_INPUT', message: parsed.message };
@@ -342,14 +409,14 @@ export class SessionsService implements SessionDirectory {
 
   /** For share links: who owns the session and when it ended. */
   async getSession(sessionId: string): Promise<SessionInfo | undefined> {
-    const r = await this.repo.findById(sessionId);
+    const r = await this.find(sessionId);
     return r && { id: r.id, runnerId: r.runnerId, ...(r.raceId ? { raceId: r.raceId } : {}), ...(r.endedAt !== undefined ? { endedAt: r.endedAt } : {}) };
   }
 
   /** The run a race became, with its samples; undefined while the race has not started. */
   async findByRace(runnerId: string, raceId: string): Promise<SessionRecord | undefined> {
     const found = (await this.repo.listByRunner(runnerId)).find((s) => s.raceId === raceId);
-    return found && this.repo.findById(found.id);
+    return found && this.find(found.id);
   }
 
   /** The Runner's live session, else the one that ended last. Used by "all sessions" links. */
@@ -357,7 +424,7 @@ export class SessionsService implements SessionDirectory {
     const all = await this.repo.listByRunner(runnerId);
     const current = all.find((s) => s.endedAt === undefined) ?? all.at(-1);
     // The list may leave samples out; the full record has them.
-    return current && this.repo.findById(current.id);
+    return current && this.find(current.id);
   }
 
   /** Other modules (messages) clean up after a delete here; Postgres also cascades, memory does not. */
@@ -366,7 +433,7 @@ export class SessionsService implements SessionDirectory {
   }
 
   async getRecord(sessionId: string): Promise<SessionRecord | undefined> {
-    return this.repo.findById(sessionId);
+    return this.find(sessionId);
   }
 
   /** A run the Runner no longer wants: gone with its samples. A live run must be ended first. */
@@ -383,8 +450,13 @@ export class SessionsService implements SessionDirectory {
     await this.repo.deleteByRunner(runnerId);
   }
 
+  private async find(id: string): Promise<SessionRecord | undefined> {
+    const r = await this.repo.findById(id);
+    return r && withFreePath(r);
+  }
+
   private async owned(runnerId: string, sessionId: string): Promise<SessionRecord | undefined> {
-    const r = await this.repo.findById(sessionId);
+    const r = await this.find(sessionId);
     return r && r.runnerId === runnerId ? r : undefined;
   }
 }

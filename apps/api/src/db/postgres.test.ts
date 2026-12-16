@@ -128,7 +128,7 @@ const count = async (table: string) => Number((await db.query<{ n: string | numb
 describe('database: schema and migrations', () => {
   it('applies each migration once', async () => {
     expect(await runMigrations(db)).toEqual([]);
-    expect(await count('schema_migrations')).toBe(15);
+    expect(await count('schema_migrations')).toBe(16);
   });
 
   it('turns row level security on for every table, so the public Supabase key reads nothing', async () => {
@@ -479,6 +479,28 @@ describe('database: runs imported from a watch file (migration 008)', () => {
     expect(await b.accounts.deleteAccount(runner, 'matkhau-dai', T0 + 1)).toMatchObject({ ok: true });
     expect(await count('session_metrics')).toBe(0);
     expect(await count('run_sessions')).toBe(0);
+  });
+});
+
+describe('database: free runs, no route (migration 016)', () => {
+  it('keeps the GPS path in the samples and the moving time across a restart', async () => {
+    const a = boot();
+    const runner = (await activated(a)).profile.id;
+    const id = randomUUID();
+    expect(await a.sessions.startFree(runner, { id, startedAt: T0 }, T0)).toMatchObject({ ok: true });
+    const samples = [0, 1, 2].map((i) => ({ time: T0 + i * 10_000, progressMeters: i * 30, lat: 21 + i * 0.00027, lon: 105.5 }));
+    expect(await a.sessions.update(runner, id, { samples, moving: { seconds: 20, distanceMeters: 60 } }, T0 + 25_000)).toMatchObject({ ok: true });
+    await a.sessions.end(runner, id, T0 + 30_000);
+
+    const b = boot(); // restart
+    const result = await b.sessions.getResult(runner, id);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.session).toMatchObject({ source: 'GPS', status: 'ENDED', imported: { source: 'PHONE', distanceMeters: 60, timerSeconds: 20 } });
+    expect(result.route.points).toEqual(samples.map((x) => ({ lat: x.lat, lon: x.lon })));
+    expect(result.import!.routeDistances).toEqual([0, 30, 60]);
+    // The path is stored once: the run's route column stays empty.
+    const row = (await db.query<{ route: { points: unknown[] } }>('select route from run_sessions where id=$1', [id])).rows[0]!;
+    expect(row.route.points).toEqual([]);
   });
 });
 

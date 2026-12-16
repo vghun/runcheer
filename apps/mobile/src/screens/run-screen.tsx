@@ -2,8 +2,9 @@ import { checkSignal, classifyCheckpoints, confirmCheckpoint, describeRouteProgr
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Animated, Easing, Pressable, ScrollView, Text, View } from 'react-native';
-import { httpUploader } from '../api';
-import { finishRun, flush, setCheckpointConfirmed, setMessagesMuted, startNow } from '../engine/run-engine';
+import { deleteSession, httpUploader } from '../api';
+import { finishRun, flush, setCheckpointConfirmed, setMessagesMuted, setRunPaused, startNow } from '../engine/run-engine';
+import { FreeRunView } from '../free-run-view';
 import { downloadedText, MessagesPanel } from '../messages-panel';
 import { localNotifier } from '../notifications';
 import type { RunInfo, RunState } from '../engine/types';
@@ -100,7 +101,8 @@ function CheckRow({ done, bad, label, value, first }: { done: boolean; bad?: boo
   );
 }
 
-export function RunScreen({ onClosed, onShare, onSignedOut }: { onClosed: () => void; onShare: () => void; onSignedOut: () => void }) {
+/** `onClosed(sessionId)`: a free run that ended opens its result; otherwise back home. */
+export function RunScreen({ onClosed, onShare, onSignedOut }: { onClosed: (endedSessionId?: string) => void; onShare: () => void; onSignedOut: () => void }) {
   const [info, setInfo] = useState<RunInfo>();
   const [state, setState] = useState<RunState>();
   const [tracking, setTracking] = useState(true);
@@ -140,7 +142,7 @@ export function RunScreen({ onClosed, onShare, onSignedOut }: { onClosed: () => 
     setBusy(false);
   }
 
-  async function finish() {
+  async function finish(discard = false) {
     busyRef.current = true;
     setBusy(true);
     setMessage(undefined);
@@ -149,8 +151,13 @@ export function RunScreen({ onClosed, onShare, onSignedOut }: { onClosed: () => 
     busyRef.current = false;
     setBusy(false);
     if (res?.done) {
+      const ended = info?.free && !res.state.serverClosed ? info.sessionId : undefined;
       await clearRun();
-      return onClosed();
+      if (discard && ended) {
+        await deleteSession(ended).catch(() => undefined);
+        return onClosed();
+      }
+      return onClosed(ended);
     }
     if (res?.state.problem?.kind === 'UNAUTHORIZED') return onSignedOut();
     setMessage('Chưa kết thúc được trên máy chủ (không có mạng?). Dữ liệu vẫn lưu trên máy, bấm "Kết thúc" lại khi có mạng.');
@@ -194,6 +201,13 @@ export function RunScreen({ onClosed, onShare, onSignedOut }: { onClosed: () => 
   }
 
   function confirmFinish() {
+    if (info?.free && (state?.tracker.free?.distanceMeters ?? 0) < 50) {
+      return Alert.alert('Kết thúc buổi chạy?', 'Mới đi chưa tới 50 m (GPS). Lưu vào Lịch sử hay bỏ buổi này?', [
+        { text: 'Tiếp tục chạy', style: 'cancel' },
+        { text: 'Bỏ buổi này', style: 'destructive', onPress: () => void finish(true) },
+        { text: 'Lưu', onPress: () => void finish() },
+      ]);
+    }
     Alert.alert('Kết thúc buổi chạy?', 'Điện thoại sẽ ngừng ghi vị trí và báo cho người thân là buổi chạy đã xong.', [
       { text: 'Tiếp tục chạy', style: 'cancel' },
       { text: 'Kết thúc', style: 'destructive', onPress: () => void finish() },
@@ -284,6 +298,42 @@ export function RunScreen({ onClosed, onShare, onSignedOut }: { onClosed: () => 
           ) : null}
         </Sheet>
       </View>
+    );
+  }
+
+  if (info.free) {
+    const lostAt = checkSignal(state.tracker.match, Date.now());
+    return (
+      <>
+        <FreeRunView
+          info={info}
+          state={state}
+          tracking={tracking}
+          busy={busy}
+          {...(message ? { message } : {})}
+          messages={<MessagesPanel messages={state.messages} onToggleMute={(muted) => void (async () => { await setMessagesMuted(deps, muted); await reload(); })()} />}
+          onShare={onShare}
+          onPause={(paused) => void (async () => { await setRunPaused(deps, paused, Date.now()); await reload(); })()}
+          onFinish={confirmFinish}
+          onInfo={() => setSheet('info')}
+          onSignedOut={onSignedOut}
+        />
+        <Sheet open={sheet === 'info'} onClose={() => setSheet('none')} title="Ghi và gửi vị trí">
+          <InfoRows
+            rows={[
+              { k: 'GPS', v: lostAt.gpsLost && lostAt.lostSinceMs !== undefined ? `Mất từ ${hhmm(lostAt.lostSinceMs)}` : state.tracker.lastFix ? 'Đang nhận' : 'Chưa có tín hiệu' },
+              { k: 'Ghi vị trí ở nền', v: tracking ? 'Đang bật' : state.stoppedAt !== undefined ? 'Đã dừng' : 'Không ghi! Kiểm tra quyền vị trí' },
+              { k: 'Chờ gửi', v: `${state.tracker.pending.length} điểm` },
+              { k: 'Gửi lần cuối', v: state.lastUploadAt ? hhmm(state.lastUploadAt) : 'Chưa gửi lần nào' },
+              ...((state.tracker.free?.droppedJumps ?? 0) > 0 ? [{ k: 'Bỏ điểm GPS nhảy xa', v: `${state.tracker.free!.droppedJumps} điểm` }] : []),
+              ...(state.rejectedSamples > 0 ? [{ k: 'Máy chủ từ chối', v: `${state.rejectedSamples} điểm` }] : []),
+              ...(state.tracker.droppedSamples > 0 ? [{ k: 'Đã bỏ vì hàng đợi đầy', v: `${state.tracker.droppedSamples} điểm cũ` }] : []),
+            ]}
+          />
+          <Text style={{ fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.mut }}>Quãng đường cộng từ các điểm GPS của điện thoại (nhãn GPS), bỏ điểm sai số trên 30 m, bước dưới 8 m và cú nhảy bất thường. Mất mạng thì điểm xếp hàng trên máy và gửi lại khi có mạng.</Text>
+          <Button title="Gửi ngay" tone="soft" disabled={busy} onPress={() => void sendNow()} />
+        </Sheet>
+      </>
     );
   }
 

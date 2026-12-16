@@ -174,6 +174,8 @@ export function progressGaps(
   samples: readonly ProgressSample[],
   startedAtMs: number,
   config: Partial<Pick<SplitConfig, 'maxGapSeconds' | 'maxGapMeters'>> = {},
+  /** Parts the Runner skipped (`RunSummary.skipped`): GPS was there, so they are not missing GPS. */
+  skipped: readonly ProgressGap[] = [],
 ): ProgressGap[] {
   const cfg = { ...DEFAULT_SPLIT_CONFIG, ...config };
   const out: ProgressGap[] = [];
@@ -188,7 +190,7 @@ export function progressGaps(
     prev = s;
   }
   // A long stop in place (time gap, no distance) is not missing GPS along the route.
-  return out.filter((g) => g.toMeters - g.fromMeters > 0);
+  return out.filter((g) => g.toMeters - g.fromMeters > 0 && !skipped.some((x) => x.fromMeters < g.toMeters && x.toMeters > g.fromMeters));
 }
 
 export function gapsText(gaps: readonly ProgressGap[]): string | undefined {

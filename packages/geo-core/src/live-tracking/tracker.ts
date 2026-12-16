@@ -11,6 +11,7 @@ import {
   type MatchStatus,
   type RouteMatchingConfig,
 } from '../route-matching';
+import { freeMovingSeconds, type FreeRunData } from '../free-run/free-run';
 
 export interface TrackerConfig {
   /** At most one progress sample per this many seconds (a phone gives about one fix per second). Proposed, not in the SRS. */
@@ -34,10 +35,16 @@ export const DEFAULT_TRACKER_CONFIG: TrackerConfig = {
  * Everything the phone remembers about a live session: plain data, safe to save to disk after every fix so a
  * restart of the app (or of the background task) loses nothing.
  */
+/** A progress sample; a free run (no route) also carries the GPS point it was taken at. Label: GPS. */
+export interface TrackSample extends ProgressSample {
+  lat?: number;
+  lon?: number;
+}
+
 export interface TrackerState {
   match: MatchState;
   /** Progress samples not yet confirmed by the server, oldest first. This is the offline queue. */
-  pending: ProgressSample[];
+  pending: TrackSample[];
   /** Time of the last sample taken (not of the last fix). */
   lastSampleTime?: number;
   /** Latest estimate details (FR-046). Fixes that were ignored do not replace it. */
@@ -46,6 +53,8 @@ export interface TrackerState {
   lastFix?: { lat: number; lon: number; time: number };
   /** Samples thrown away because the queue was full. Shown to the Runner, never hidden. */
   droppedSamples: number;
+  /** A free run (no route, "Chạy ngay"): distance and moving time measured from GPS (see `free-run`). */
+  free?: FreeRunData;
 }
 
 export function createTracker(): TrackerState {
@@ -89,7 +98,9 @@ export function trackFix(
 
 /** The body of `POST /sessions/:id/updates`. */
 export interface UpdatePayload {
-  samples: ProgressSample[];
+  samples: TrackSample[];
+  /** Free runs: GPS distance and moving time so far (pauses left out). Label: GPS. */
+  moving?: { seconds: number; distanceMeters: number };
   match?: { status: MatchStatus; confidence?: { value: number; level: ConfidenceLevel } };
   lastFix?: { lat: number; lon: number; time: number };
   /** Epoch ms of the last usable fix while GPS is lost: the page shows "mất GPS từ hh:mm". */
@@ -115,6 +126,7 @@ export function buildUpdate(
   if (state.lastFix) payload.lastFix = state.lastFix;
   const signal = checkSignal(state.match, nowMs, matching);
   if (signal.gpsLost && signal.lostSinceMs !== undefined) payload.gpsLostSinceMs = signal.lostSinceMs;
+  if (state.free) payload.moving = { seconds: Math.round(freeMovingSeconds(state.free, nowMs)), distanceMeters: Math.round(state.free.distanceMeters * 10) / 10 };
   return payload;
 }
 

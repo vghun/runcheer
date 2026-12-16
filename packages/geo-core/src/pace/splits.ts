@@ -32,7 +32,8 @@ export interface KmSplit {
   toMeters: number;
   /** The last split, not finished yet (or the short end of the route). */
   partial: boolean;
-  status: 'OK' | 'NO_DATA';
+  /** SKIPPED: part of this km was not run (see `skippedSections`); set by `runSummary`. */
+  status: 'OK' | 'NO_DATA' | 'SKIPPED';
   seconds?: number;
   pace?: Pace;
 }

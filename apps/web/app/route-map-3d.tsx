@@ -33,7 +33,7 @@ interface Props {
   /** The Runner: matched onto the route (ESTIMATED, red dot) and the raw GPS reading (GPS, diamond). */
   runner?: { matched?: LatLon; raw?: LatLon };
   /** A finished run: the covered part of the route and a mark at each km with its pace (ESTIMATED, geo-core `runMap`). */
-  run?: { done: readonly LatLon[]; marks: readonly KmMark[] };
+  run?: { done: readonly LatLon[]; marks: readonly KmMark[]; skipped?: ReadonlyArray<{ line: readonly LatLon[]; label: string }> };
   /** A race's planned route, drawn grey under the path actually run (a run imported from a watch file). */
   plannedRoute?: readonly LatLon[];
   /** Fill the window (the page embedded in the app) instead of the usual map box. */
@@ -170,7 +170,7 @@ export function RouteMap3D({ points, checkpoints = [], runner, run, plannedRoute
   }, [checkpointKey, status]);
 
   // A finished run: covered part of the route in the accent colour, and the km marks with their pace.
-  const runKey = useMemo(() => (run ? JSON.stringify([run.done.length, run.done.at(-1), run.marks]) : ''), [run]);
+  const runKey = useMemo(() => (run ? JSON.stringify([run.done.length, run.done.at(-1), run.marks, run.skipped?.map((x) => [x.line.length, x.label])]) : ''), [run]);
   useEffect(() => {
     const map = mapRef.current;
     if (!map || status !== 'ready') return;
@@ -184,9 +184,28 @@ export function RouteMap3D({ points, checkpoints = [], runner, run, plannedRoute
         map.addSource('done', { type: 'geojson', data });
         map.addLayer({ id: 'done-line', type: 'line', source: 'done', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#cdf23f', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4, 16, 8] } });
       }
-      markers.current.kms = (run?.marks ?? []).map((k) =>
-        new Marker({ element: el(`r3-km ${k.tone.toLowerCase()}`, k.label.replace('Km ', '').replace(' · không đủ dữ liệu', ' · ?'), k.label) }).setLngLat([k.lon, k.lat]).addTo(map),
-      );
+      // Parts of the route not run (turned back early, left the route): dashed red over the covered part.
+      const skipped = (Array.isArray(run?.skipped) ? (run.skipped as NonNullable<NonNullable<Props['run']>['skipped']>) : []).filter((x) => Array.isArray(x.line) && x.line.length >= 2);
+      const skippedData = {
+        type: 'FeatureCollection' as const,
+        features: skipped.map((x) => ({ type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: x.line.map((p) => [p.lon, p.lat]) } })),
+      };
+      const skippedSource = map.getSource('skipped') as { setData?: (d: unknown) => void } | undefined;
+      if (skippedSource?.setData) skippedSource.setData(skippedData);
+      else if (skipped.length) {
+        map.addSource('skipped', { type: 'geojson', data: skippedData });
+        map.addLayer({ id: 'skipped-casing', type: 'line', source: 'skipped', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5, 16, 9] } });
+        map.addLayer({ id: 'skipped-line', type: 'line', source: 'skipped', layout: { 'line-join': 'round', 'line-cap': 'butt' }, paint: { 'line-color': '#e0383e', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3.5, 16, 7], 'line-dasharray': [1.4, 1.1] } });
+      }
+      markers.current.kms = [
+        ...(run?.marks ?? []).map((k) =>
+          new Marker({ element: el(`r3-km ${k.tone.toLowerCase()}`, k.label.replace('Km ', '').replace(' · không đủ dữ liệu', ' · ?').replace(' · có đoạn bỏ qua', ' · bỏ qua'), k.label) }).setLngLat([k.lon, k.lat]).addTo(map),
+        ),
+        ...skipped.map((x) => {
+          const mid = x.line[Math.floor(x.line.length / 2)]!;
+          return new Marker({ element: el('r3-skip', x.label, `${x.label}: phần tuyến không chạy qua (ước tính từ tiến độ)`) }).setLngLat([mid.lon, mid.lat]).addTo(map);
+        }),
+      ];
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runKey, status]);

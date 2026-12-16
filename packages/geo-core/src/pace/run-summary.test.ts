@@ -51,7 +51,7 @@ describe('race result (runSummary, ESTIMATED)', () => {
   });
 
   it('no progress yet: zero distance, no time, no pace, no kms', () => {
-    expect(runSummary([], T0)).toEqual({ distanceMeters: 0, splits: [] });
-    expect(runSummary([{ time: T0 + 5000, progressMeters: 0 }], T0)).toEqual({ distanceMeters: 0, splits: [] });
+    expect(runSummary([], T0)).toEqual({ distanceMeters: 0, furthestMeters: 0, skipped: [], splits: [] });
+    expect(runSummary([{ time: T0 + 5000, progressMeters: 0 }], T0)).toEqual({ distanceMeters: 0, furthestMeters: 0, skipped: [], splits: [] });
   });
 });

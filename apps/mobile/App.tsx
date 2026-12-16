@@ -38,7 +38,7 @@ type Screen =
   | { name: 'register'; verifyEmail?: string; serverUrl?: string }
   | { name: 'forgot'; serverUrl: string }
   | { name: 'profile'; displayName: string }
-  | { name: 'history'; displayName: string }
+  | { name: 'history'; displayName: string; openId?: string }
   | { name: 'people'; displayName: string }
   | { name: 'person'; personId: string; displayName: string }
   | { name: 'today'; displayName: string }
@@ -143,7 +143,7 @@ export default function App() {
           onDone={() => setScreen({ name: 'login', notice: 'Đã đổi mật khẩu. Hãy đăng nhập bằng mật khẩu mới.' })}
         />
       ) : null}
-      {fontsReady && screen.name === 'history' ? <HistoryScreen onBack={() => toHomeScreen(screen.displayName)} onSignedOut={signOut} /> : null}
+      {fontsReady && screen.name === 'history' ? <HistoryScreen onBack={() => toHomeScreen(screen.displayName)} onSignedOut={signOut} {...(screen.openId ? { openId: screen.openId } : {})} /> : null}
       {fontsReady && screen.name === 'people' ? (
         <PeopleScreen onBack={() => toHomeScreen(screen.displayName)} onOpenPerson={(personId) => setScreen({ name: 'person', personId, displayName: screen.displayName })} onSignedOut={signOut} />
       ) : null}
@@ -186,7 +186,7 @@ export default function App() {
         />
       ) : null}
       {fontsReady && screen.name === 'run' ? (
-        <RunScreen onClosed={() => void toHome()} onShare={() => setScreen({ name: 'share', back: 'run', displayName: screen.displayName })} onSignedOut={signOut} />
+        <RunScreen onClosed={(ended) => (ended ? setScreen({ name: 'history', displayName: screen.displayName, openId: ended }) : void toHome())} onShare={() => setScreen({ name: 'share', back: 'run', displayName: screen.displayName })} onSignedOut={signOut} />
       ) : null}
       {fontsReady && screen.name === 'share' ? (
         <ShareScreen

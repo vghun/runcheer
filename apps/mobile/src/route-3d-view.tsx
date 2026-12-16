@@ -45,7 +45,7 @@ export function Route3DView({
   /** Edge to edge at the top of a screen: no rounded frame. */
   flush?: boolean;
   /** A finished run (history): covered part of the route and km marks (geo-core `runMap`, ESTIMATED). */
-  run?: { done: readonly LatLon[]; marks: readonly KmMark[] };
+  run?: { done: readonly LatLon[]; marks: readonly KmMark[]; skipped?: ReadonlyArray<{ line: readonly LatLon[]; label: string }> };
   /** A race's planned route, drawn grey under the path run (a run imported from a watch file). */
   plannedRoute?: readonly LatLon[];
 }) {
@@ -53,7 +53,15 @@ export function Route3DView({
   const [attempt, setAttempt] = useState(0);
   const inject = useMemo(() => {
     const route = { bottomInset, topInset, points: thin(points, MAX_POINTS).map((p) => ({ lat: p.lat, lon: p.lon })), checkpoints: checkpoints.map((c) => ({ name: c.name, lat: c.lat, lon: c.lon, ...(c.type ? { type: c.type } : {}) })),
-      ...(run ? { run: { done: thin(run.done, MAX_POINTS).map((p) => ({ lat: p.lat, lon: p.lon })), marks: run.marks } } : {}),
+      ...(run
+        ? {
+            run: {
+              done: thin(run.done, MAX_POINTS).map((p) => ({ lat: p.lat, lon: p.lon })),
+              marks: run.marks,
+              skipped: (run.skipped ?? []).map((x) => ({ line: thin(x.line, 300).map((p) => ({ lat: p.lat, lon: p.lon })), label: x.label })),
+            },
+          }
+        : {}),
       ...(plannedRoute && plannedRoute.length >= 2 ? { plannedRoute: thin(plannedRoute, MAX_POINTS).map((p) => ({ lat: p.lat, lon: p.lon })) } : {}),
     };
     return `window.__RUNCHEER_ROUTE__ = ${JSON.stringify(route)}; true;`;

@@ -28,3 +28,5 @@
 .r3-km.fast { background: #cdf23f; color: #121314; box-shadow: 0 0 0 1.5px #121314, 0 2px 8px rgba(0,0,0,.3); }
 .r3-km.slow { background: #e0383e; color: #fff; }
 .r3-km.no_data { background: #f4f3ee; color: #6a6964; outline: 1.5px dashed #6a6964; }
+.r3-km.skipped { background: #fff; color: #b3262b; outline: 1.5px dashed #e0383e; }
+.r3-skip { padding: 4px 9px; border-radius: 999px; background: #e0383e; color: #fff; font: 600 12px/1.2 var(--f-body, system-ui); white-space: nowrap; box-shadow: 0 0 0 2px #fff, 0 2px 8px rgba(0,0,0,.3); }

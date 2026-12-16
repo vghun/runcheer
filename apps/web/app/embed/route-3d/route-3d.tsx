@@ -15,7 +15,7 @@ export interface Route3DInput {
   /** A race's planned route, grey under the path run (a run imported from a watch file). */
   plannedRoute?: LatLon[];
   /** A finished run (history): covered part and km marks, worked out in the app by geo-core `runMap`. */
-  run?: { done: LatLon[]; marks: KmMark[] };
+  run?: { done: LatLon[]; marks: KmMark[]; skipped?: Array<{ line: LatLon[]; label: string }> };
 }
 
 declare global {

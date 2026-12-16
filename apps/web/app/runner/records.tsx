@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { SectionHead } from '../chrome';
 import type { SessionSummary } from './api';
-import { analyzeRun, dateText, EstTag, FileTag, HistoryTabs, km, paceText, type RunResult, type RunView } from './history-page';
+import { analyzeRun, dateText, EstTag, FileTag, GpsTag, HistoryTabs, km, paceText, type RunResult, type RunView } from './history-page';
 import { RunnerShell, useRunner } from './runner-shell';
 
 /**
@@ -20,7 +20,7 @@ export function recordRunOf({ result, view }: RunRow): RecordRun {
   return {
     sessionId: result.session.id,
     startedAt: result.session.startedAt,
-    source: view.file ? 'FILE' : 'ESTIMATED',
+    source: view.gps ? 'GPS' : view.file ? 'FILE' : 'ESTIMATED',
     ...(view.sourceLabel ? { sourceLabel: view.sourceLabel } : {}),
     samples: result.samples,
     distanceMeters: view.distanceMeters,
@@ -52,7 +52,7 @@ export function useRunRows(): { rows?: RunRow[]; error?: string } {
 /** "24:10" for a distance, "12,40 km" for the longest run. */
 export const effortValue = (e: Effort) => (e.key === 'LONGEST' ? `${km(e.meters)} km` : e.seconds !== undefined ? recordTime(e.seconds) : '—');
 const effortPace = (e: Effort) => (e.key !== 'LONGEST' && e.seconds !== undefined ? `${paceText((e.seconds / e.meters) * 1000)} /km` : e.seconds !== undefined ? recordTime(e.seconds) : '');
-const SourceOf = ({ e }: { e: Effort }) => (e.source === 'FILE' ? <FileTag label={e.sourceLabel} /> : <EstTag />);
+const SourceOf = ({ e }: { e: Effort }) => (e.source === 'GPS' ? <GpsTag /> : e.source === 'FILE' ? <FileTag label={e.sourceLabel} /> : <EstTag />);
 const titleOf = (r: RunResult) => r.session.raceName ?? r.routeName ?? 'Buổi chạy';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -105,7 +105,7 @@ function Records() {
         </ul>
       )}
       <p className="sp-legend">
-        Kỷ lục tính từ mọi buổi đã chạy, cả buổi ghi bằng RunCheer (<EstTag />, đo dọc tuyến) lẫn buổi thêm từ file đồng hồ (<FileTag />). Đoạn nhanh nhất trong buổi dài cũng được tính (ví dụ 5 km nhanh nhất trong buổi 10 km). Đoạn mất dữ liệu, lúc đồng hồ tạm dừng và đoạn nhanh hơn 2:00 /km không được tính. Kỷ lục lập trong một giải chạy được in lên bằng khen của giải đó (trong app).
+        Kỷ lục tính từ mọi buổi đã chạy, cả buổi ghi bằng RunCheer (<EstTag />, đo dọc tuyến), buổi thêm từ file đồng hồ (<FileTag />) và buổi chạy tự do đo bằng GPS điện thoại (<GpsTag />). Đoạn nhanh nhất trong buổi dài cũng được tính (ví dụ 5 km nhanh nhất trong buổi 10 km). Đoạn mất dữ liệu, lúc đồng hồ tạm dừng và đoạn nhanh hơn 2:00 /km không được tính. Kỷ lục lập trong một giải chạy được in lên bằng khen của giải đó (trong app).
       </p>
     </section>
   );

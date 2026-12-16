@@ -106,8 +106,10 @@ export interface AccountDataCleaner {
 }
 
 export interface AccountsConfig {
-  /** Sign-in session length. Owner decision: 24 hours. */
+  /** Sign-in session length on the web. Owner decision: 24 hours. */
   sessionHours: number;
+  /** Sign-in session length in the phone app (owner decision 16/12/2026: 30 days, so background work keeps going). */
+  appSessionDays: number;
   /** Owner decision (13/12/2026): anyone with an address at this domain may register. */
   allowedEmailDomain: string;
   /** Owner decision: at least 8 characters. */

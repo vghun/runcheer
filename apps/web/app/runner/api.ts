@@ -69,8 +69,8 @@ export interface SessionSummary {
   endedAt?: number;
   status: 'LIVE' | 'ENDED';
   /** FILE: added afterwards from a watch file. Absent from API versions before 14/12/2026 (= APP). */
-  source?: 'APP' | 'FILE';
-  imported?: { source: 'GARMIN' | 'STRAVA' | 'OTHER'; device?: string; distanceMeters: number; timerSeconds?: number };
+  source?: 'APP' | 'FILE' | 'GPS';
+  imported?: { source: 'GARMIN' | 'STRAVA' | 'OTHER' | 'PHONE'; device?: string; distanceMeters: number; timerSeconds?: number };
 }
 
 export interface ShareLink {

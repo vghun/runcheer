@@ -1,5 +1,5 @@
 import type {
-  CheckpointData, CheckpointTypeName, ImportInfo, ImportRunInput, LiveState, MetricData, RouteData, SampleData, SessionUpdateInput, SessionsConfig, StartSessionInput,
+  CheckpointData, CheckpointTypeName, FreeStartInput, ImportInfo, ImportRunInput, LiveState, MetricData, RouteData, SampleData, SessionUpdateInput, SessionsConfig, StartSessionInput,
 } from './types.js';
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; message: string };
@@ -115,11 +115,42 @@ export function parseUpdateInput(raw: unknown, cfg: SessionsConfig): Parsed<Sess
   const samples: SampleData[] = [];
   for (const s of rawSamples) {
     if (!isObj(s) || !isNum(s['time']) || !isNum(s['progressMeters']) || s['progressMeters'] < 0) return fail('Mẫu tiến độ không hợp lệ.');
-    samples.push({ time: ms(s['time']), progressMeters: s['progressMeters'] });
+    const sample: SampleData = { time: ms(s['time']), progressMeters: s['progressMeters'] };
+    if (s['lat'] !== undefined || s['lon'] !== undefined) {
+      if (!isLat(s['lat']) || !isLon(s['lon'])) return fail('Tọa độ của mẫu không hợp lệ.');
+      sample.lat = s['lat'];
+      sample.lon = s['lon'];
+    }
+    samples.push(sample);
   }
   const live = parseLive(raw);
   if (!live.ok) return live;
-  return { ok: true, value: { samples, ...live.value } };
+  const value: SessionUpdateInput = { samples, ...live.value };
+  const m = raw['moving'];
+  if (m !== undefined) {
+    if (!isObj(m) || !isNum(m['seconds']) || m['seconds'] < 0 || !isNum(m['distanceMeters']) || m['distanceMeters'] < 0 || m['distanceMeters'] > cfg.maxImportMeters) {
+      return fail('Thời gian di chuyển không hợp lệ.');
+    }
+    value.moving = { seconds: m['seconds'], distanceMeters: m['distanceMeters'] };
+  }
+  return { ok: true, value };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A free run may start this long before the server hears of it (offline start). Proposed, like a race start. */
+export const FREE_START_MAX_AGE_MS = 24 * 3600_000;
+const FREE_CLOCK_SKEW_MS = 60_000;
+
+export function parseFreeStart(raw: unknown, now: number): Parsed<FreeStartInput> {
+  if (!isObj(raw)) return fail('Dữ liệu không hợp lệ.');
+  const id = raw['id'];
+  if (typeof id !== 'string' || !UUID.test(id)) return fail('Mã buổi chạy không hợp lệ.');
+  const at = raw['startedAt'];
+  if (!isNum(at) || at < now - FREE_START_MAX_AGE_MS || at > now + FREE_CLOCK_SKEW_MS) return fail('Giờ bắt đầu không hợp lệ.');
+  const out: FreeStartInput = { id: id.toLowerCase(), startedAt: ms(at) };
+  const name = text(raw['name'], 200)?.trim();
+  if (name) out.name = name;
+  return { ok: true, value: out };
 }
 
 const IMPORT_SOURCES = ['GARMIN', 'STRAVA', 'OTHER'] as const;

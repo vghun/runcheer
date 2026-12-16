@@ -137,4 +137,28 @@ describe('FR-052 buildSpectatorView', () => {
     expect(view.positions).toEqual({});
     expect(view.stats.totalDistanceMeters).toBeGreaterThan(0);
   });
+
+  it('a free run (no route): the path so far, the GPS distance and moving time, no terrain or checkpoints', () => {
+    const start = 1_000_000;
+    const view = buildSpectatorView({
+      runnerName: 'Hùng',
+      status: 'LIVE',
+      startedAt: start,
+      asOf: start + 60_000,
+      route: { points: [], elevationSource: 'NONE' },
+      checkpoints: [],
+      samples: [],
+      free: {},
+    });
+    expect(view.free).toEqual({ distanceMeters: 0 });
+    expect(view.splits).toEqual([]);
+
+    const s = snapshot(600, { route: { points: real.points.slice(0, 40).map((p) => ({ lat: p.lat, lon: p.lon })), elevationSource: 'NONE' }, checkpoints: [], free: { moving: { seconds: 590, distanceMeters: 1800 } } });
+    const v = buildSpectatorView(s);
+    expect(v.free).toEqual({ distanceMeters: 1800, movingSeconds: 590 });
+    expect(v.positions.matched).toBeUndefined();
+    expect(v.positions.rawGps).toBeDefined();
+    expect(v.upcomingTerrain).toBeUndefined();
+    expect(v.splits.length).toBeGreaterThan(0);
+  });
 });

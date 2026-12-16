@@ -636,3 +636,6 @@ a.pp-who:hover b { text-decoration: underline; }
 /* Certificate inside the app (?ui=app): only the sheet, as large as the WebView; the app draws the buttons. */
 .aw-embed.aw-app { max-width: none; padding: 0; min-height: 100dvh; display: grid; place-items: center; }
 .aw-app .aw-canvas { width: auto; max-width: 100%; max-height: 100dvh; aspect-ratio: 1080 / 1350; margin: 0; }
+
+.hs-skip { margin: 8px 0 0; padding: 10px 14px 10px 40px; border-radius: 16px; background: var(--sf); border: 1px solid var(--line); font-size: 14px; line-height: 1.5; position: relative; }
+.hs-skip::before { content: ""; position: absolute; left: 14px; top: 19px; width: 18px; border-top: 3px dashed var(--bad); }

@@ -1,5 +1,5 @@
-import { DEFAULT_RACE_START_CONFIG, localDate } from '@runcheer/geo-core';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { DEFAULT_RACE_START_CONFIG, localDate, skippedNotice } from '@runcheer/geo-core';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { ApiError, avatarSource, deleteRace, getMe, deleteSession, getRunResult, listRaces, listSessions, type RaceSummary, type SessionSummary } from '../api';
 import { loadRaces } from '../races';
@@ -10,7 +10,7 @@ import { KindChip } from '../race-kind-fields';
 import { RecordsBanner, RecordsMoment, RecordsScreen, RecordsStrip, freshRecordsOf, useRecords } from '../records';
 import { InitialAvatar, RunCard } from '../run-card';
 import { ShareImageModal, shareInputOf } from '../share-image-view';
-import { analyzeRun, clock, day, fileTagText, hm, km, pace, PaceChart, PaceTable, vnDay, type RunResultData, type RunView } from '../run-view';
+import { analyzeRun, clock, day, hm, km, pace, PaceChart, PaceTable, runSourceTag, vnDay, type RunResultData, type RunView } from '../run-view';
 import { clearAuth } from '../storage';
 import { colors, fonts, s } from '../theme';
 import { BackButton, BlackBlock, Button, Card, Icon, RoundButton, Sheet, SourceTag } from '../ui';
@@ -23,13 +23,15 @@ export interface Row {
 
 export const titleOf = (r: RunResultData) => r.session.raceName ?? r.routeName ?? 'Buổi chạy';
 export const Tag = ({ view, onDark }: { view: RunView; onDark?: boolean }) =>
-  view.file ? <SourceTag label="FILE" text={fileTagText(view.sourceLabel)} {...(onDark ? { onDark } : {})} /> : <SourceTag label="ESTIMATED" {...(onDark ? { onDark } : {})} />;
+  <SourceTag {...runSourceTag(view)} {...(onDark ? { onDark } : {})} />;
 
 /** Race history: finished runs, newest first; tap one for its result. */
-export function HistoryScreen({ onBack, onSignedOut }: { onBack: () => void; onSignedOut: () => void }) {
+/** `openId`: open this run once the list is loaded (a free run that just ended). */
+export function HistoryScreen({ onBack, onSignedOut, openId }: { onBack: () => void; onSignedOut: () => void; openId?: string }) {
   const [rows, setRows] = useState<Row[]>();
   const [error, setError] = useState<string>();
   const [open, setOpen] = useState<Row>();
+  const openedRef = useRef(false);
   /** Races whose day passed without a run (same rule as the web's "Đã qua"). */
   const [missed, setMissed] = useState<RaceSummary[]>([]);
   const [busy, setBusy] = useState(false);
@@ -67,7 +69,13 @@ export function HistoryScreen({ onBack, onSignedOut }: { onBack: () => void; onS
       );
       const ended = sessions.filter((x: SessionSummary) => x.status === 'ENDED').sort((a, b) => b.startedAt - a.startedAt).slice(0, 50);
       const results = await Promise.all(ended.map((x) => getRunResult(x.id)));
-      setRows(results.map((result) => ({ result, view: analyzeRun(result) })));
+      const loaded = results.map((result) => ({ result, view: analyzeRun(result) }));
+      setRows(loaded);
+      if (openId && !openedRef.current) {
+        openedRef.current = true;
+        const row = loaded.find((r) => r.result.session.id === openId);
+        if (row) setOpen(row);
+      }
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         await clearAuth();
@@ -75,7 +83,7 @@ export function HistoryScreen({ onBack, onSignedOut }: { onBack: () => void; onS
       }
       setError(e instanceof Error ? e.message : 'Không tải được lịch sử.');
     }
-  }, [onSignedOut]);
+  }, [onSignedOut, openId]);
 
   useEffect(() => {
     void load();
@@ -277,13 +285,15 @@ function MonthBlock({ rows }: { rows: Row[] }) {
     if (w >= 0 && w < weeks) perWeek[w]! += r.view.distanceMeters;
   }
   const top = Math.max(...perWeek, 1);
-  const file = these.some((r) => r.view.file);
+  const file = these.some((r) => r.view.file && !r.view.gps);
+  const gps = these.some((r) => r.view.gps);
   const app = these.some((r) => !r.view.file);
+  const tags = [app ? 'ESTIMATED' : '', gps ? 'GPS' : '', file ? 'FILE' : ''].filter(Boolean);
   return (
     <BlackBlock style={{ paddingVertical: 16, paddingHorizontal: 18 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <Text style={{ fontFamily: fonts.medium, fontSize: 12.5, color: colors.blkmut }}>Tháng {Number(month.slice(5))}</Text>
-        {file || app ? <SourceTag label={app ? 'ESTIMATED' : 'FILE'} text={file && app ? 'ESTIMATED + FILE' : undefined} onDark /> : null}
+        {tags.length ? <SourceTag label={app ? 'ESTIMATED' : gps ? 'GPS' : 'FILE'} text={tags.length > 1 ? tags.join(' + ') : undefined} onDark /> : null}
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 20, marginTop: 6 }}>
         <Text style={{ fontFamily: fonts.num, fontSize: 40, lineHeight: 46, letterSpacing: -0.8, color: colors.onblk }}>
@@ -308,6 +318,14 @@ function MonthBlock({ rows }: { rows: Row[] }) {
 /** One finished run in a list: its two lines, name, day, kind, distance, time · pace, PR and its source label. */
 /** How the figures of a run were worked out: behind the ⓘ button, so the screen keeps only the source labels. */
 function howText(view: RunView, ownFile: boolean, planned: boolean): string[] {
+  if (view.gps) {
+    return [
+      'GPS: buổi chạy tự do (không có tuyến). Cự ly cộng từ các điểm GPS của điện thoại sau khi bỏ nhiễu: điểm sai số trên 30 m, bước dưới 8 m (đứng yên) và cú nhảy nhanh hơn 12 m/giây. Có thể khác số trên đồng hồ.',
+      'Thời gian di chuyển không tính lúc tạm dừng (bấm Tạm dừng hoặc đứng yên từ 10 giây); pace từng km cũng bỏ các lúc đó.',
+      'Bản đồ: đường xanh là đường điện thoại ghi; mỗi mốc là cuối một km kèm pace (xanh: nhanh nhất, đỏ: chậm nhất). Cần mạng để tải bản đồ.',
+      'Biểu đồ: cột cao hơn là km nhanh hơn. Viền đứt: không đủ dữ liệu (mất GPS).',
+    ];
+  }
   return view.file
     ? [
         `FILE: số đọc từ file ${ownFile ? 'bạn đã thêm' : 'đồng hồ'}. ${view.timerFromDevice ? 'Thời gian là lúc đồng hồ chạy (không tính lúc tạm dừng); pace từng km cũng bỏ các lúc tạm dừng.' : 'File không có thời gian đồng hồ: tính từ điểm đầu tới điểm cuối.'}`,
@@ -370,7 +388,7 @@ export function RunResult({ row, onBack, onDelete, busy = false, owner, all, onR
           </Text>
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 28, marginTop: 6 }}>
             <View>
-              <Text style={{ fontFamily: fonts.body, fontSize: 12, color: colors.blkmut }}>{view.timerFromDevice ? 'Thời gian (đồng hồ)' : 'Thời gian'}</Text>
+              <Text style={{ fontFamily: fonts.body, fontSize: 12, color: colors.blkmut }}>{view.gps ? 'Thời gian di chuyển' : view.timerFromDevice ? 'Thời gian (đồng hồ)' : 'Thời gian'}</Text>
               <Text style={{ fontFamily: fonts.num, fontSize: 24, color: colors.onblk }}>{view.durationSeconds !== undefined ? clock(view.durationSeconds) : '—'}</Text>
             </View>
             <View>
@@ -399,6 +417,15 @@ export function RunResult({ row, onBack, onDelete, busy = false, owner, all, onR
         {result.route && view.map ? (
           <Route3DView points={result.route.points} checkpoints={result.checkpoints ?? []} run={view.map} height={340} {...(planned ? { plannedRoute: planned } : {})} />
         ) : null}
+        {!view.file && skippedNotice(summary.skipped) ? (
+          <View accessibilityRole="text" style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start', padding: 12, borderRadius: 16, backgroundColor: colors.sf, borderWidth: 1, borderColor: colors.line }}>
+            <View style={{ width: 18, height: 0, marginTop: 9, borderTopWidth: 3, borderStyle: 'dashed', borderColor: colors.bad }} />
+            <Text style={{ flex: 1, fontFamily: fonts.body, fontSize: 13, lineHeight: 19, color: colors.ink }}>
+              <Text style={{ fontFamily: fonts.semi }}>Nét đứt đỏ trên bản đồ · </Text>
+              {skippedNotice(summary.skipped)} <Text style={{ color: colors.mut }}>ESTIMATED</Text>
+            </Text>
+          </View>
+        ) : null}
 
         <PaceChart
           summary={summary}
@@ -410,7 +437,7 @@ export function RunResult({ row, onBack, onDelete, busy = false, owner, all, onR
             ) : null
           }
         />
-        {table ? <PaceTable summary={summary} file={view.file} metrics={view.metrics} /> : null}
+        {table ? <PaceTable summary={summary} file={view.file && !view.gps} metrics={view.metrics} /> : null}
         {!owner && onReload && !view.file && result.session.status === 'ENDED' && !awardIncomplete ? <ReplaceWithFileButton row={row} onDone={onReload} {...(onSignedOut ? { onSignedOut } : {})} /> : null}
         {onDelete ? <Button title={result.session.raceId ? 'Xoá race và buổi chạy' : 'Xoá buổi chạy'} tone="soft" busy={busy} onPress={onDelete} style={{ marginTop: 6 }} /> : null}
       </ScrollView>

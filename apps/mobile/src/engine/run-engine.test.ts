@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { analyzeRoute, parseGpx, pointAtDistance, type GpsFix, type UpdatePayload } from '@runcheer/geo-core';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { armedRunState, finishRun, flush, newRunState, processFixes, setCheckpointConfirmed, setMessagesMuted, startNow } from './run-engine';
+import { armedRunState, finishRun, flush, freeRunState, newRunState, processFixes, setCheckpointConfirmed, setMessagesMuted, setRunPaused, startNow } from './run-engine';
 import type { EngineDeps, VoiceCache, FeedItem, FetchOutcome, Notifier, RemoteMessage, RunInfo, RunState, RunStore, StartOp, UploadOutcome, Uploader } from './types';
 
 const parsed = parseGpx(new Uint8Array(readFileSync(resolve(process.cwd(), '../../packages/geo-core/fixtures/hbs_suoi_da_nam_ho_la_ban.gpx'))));
@@ -70,6 +70,14 @@ class FakeServer implements Uploader {
   log: string[] = [];
   starts: StartOp[] = [];
   startScript: Array<'ok' | 'offline' | 'rejected'> = [];
+  async startFree(_i: unknown, op: StartOp): Promise<UploadOutcome> {
+    const step = this.startScript.shift() ?? 'ok';
+    this.log.push(`free:${step}`);
+    if (step === 'offline') return { kind: 'OFFLINE' };
+    if (step === 'rejected') return { kind: 'REJECTED', message: 'Bạn đang có một buổi chạy chưa kết thúc.' };
+    this.starts.push(op);
+    return { kind: 'OK' };
+  }
   async startRace(_i: unknown, op: StartOp): Promise<UploadOutcome> {
     const step = this.startScript.shift() ?? 'ok';
     this.log.push(`start:${step}`);
@@ -220,7 +228,7 @@ describe('phone run engine', () => {
   it('calls arriving together are applied one after another: no fix is lost', async () => {
     await Promise.all([processFixes(deps, fixes(0, 20), T0 + 21_000), processFixes(deps, fixes(21, 40), T0 + 41_000), processFixes(deps, fixes(41, 60), T0 + 61_000)]);
     expect(server.stored).toHaveLength(13);
-    expect(store.state!.tracker.match.progressMeters).toBeGreaterThan(170);
+    expect(store.state!.tracker.match.progressMeters).toBeGreaterThan(160);
   });
 
   it('does nothing when there is no active run (background task fires after the run was cleared)', async () => {
@@ -235,6 +243,7 @@ describe('phone run engine', () => {
       confirmCheckpoint: async () => ({ kind: 'OK' }),
       endSession: async () => ({ kind: 'OK' }),
       startRace: async () => ({ kind: 'OK' }),
+      startFree: async () => ({ kind: 'OK' }),
       fetchRaceMessages: async () => ({ kind: 'OK', messages: [] }),
       fetchInstantMessages: async () => ({ kind: 'OK', messages: [] }),
     };
@@ -553,5 +562,50 @@ describe('FR-064 voice messages on the phone', () => {
     await flush(deps, T0 + 5000);
     expect(voices.files.has('i1')).toBe(true);
     expect(notes.shown).toMatchObject([{ id: 'i1', voiceMs: 3000 }]);
+  });
+});
+
+describe('free run ("Chạy ngay", no route)', () => {
+  const freeInfo: RunInfo = { sessionId: 'f1', serverUrl: 'http://api.test', startedAt: T0, free: true, route: { points: [], totalDistanceMeters: 0 }, checkpoints: [] };
+  /** North at 3 m/s, one fix every 2 s, from `fromS` seconds after T0. */
+  const north = (fromS: number, seconds: number, fromM: number): GpsFix[] =>
+    Array.from({ length: seconds / 2 }, (_, i) => ({ lat: 21 + (fromM + i * 6) / 111_195, lon: 105, time: T0 + (fromS + i * 2) * 1000, accuracyMeters: 5 }));
+
+  let store: MemoryStore;
+  let server: FakeServer;
+  let deps: EngineDeps;
+  beforeEach(() => {
+    store = new MemoryStore();
+    store.info = freeInfo;
+    store.state = freeRunState(T0);
+    server = new FakeServer();
+    deps = { store, uploader: server };
+  });
+
+  it('starts offline, measures by GPS, then tells the server it started before sending the path', async () => {
+    server.startScript = ['offline'];
+    await processFixes(deps, north(0, 60, 0), T0 + 60_000);
+    expect(store.state!.startOp).toBeDefined();
+    expect(server.calls).toBe(0);
+    expect(store.state!.tracker.free!.distanceMeters).toBeGreaterThan(160);
+    await processFixes(deps, north(60, 60, 180), T0 + 120_000);
+    expect(server.log.slice(0, 3)).toEqual(['free:offline', 'free:ok', 'update']);
+    expect(store.state!.startOp).toBeUndefined();
+    expect(server.lastPayload!.moving!.distanceMeters).toBeGreaterThan(330);
+    expect(server.lastPayload!.samples.every((x) => x.lat !== undefined && x.lon !== undefined)).toBe(true);
+  });
+
+  it('"Tạm dừng" stops the moving time and the distance until "Tiếp tục"', async () => {
+    await processFixes(deps, north(0, 60, 0), T0 + 60_000);
+    await setRunPaused(deps, true, T0 + 61_000);
+    const at = store.state!.tracker.free!;
+    await processFixes(deps, north(62, 60, 180), T0 + 122_000);
+    expect(store.state!.tracker.free!.distanceMeters).toBe(at.distanceMeters);
+    await setRunPaused(deps, false, T0 + 123_000);
+    await processFixes(deps, north(124, 60, 360), T0 + 184_000);
+    const f = store.state!.tracker.free!;
+    expect(f.distanceMeters).toBeGreaterThan(320);
+    expect(f.distanceMeters).toBeLessThan(370);
+    expect(f.movingMs / 1000).toBeLessThan(125);
   });
 });

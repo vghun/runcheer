@@ -1,4 +1,4 @@
-import { buildUpdate, createStartWatch, createTracker, markSent, needsManualStartReminder, trackFix, watchFix, type GpsFix } from '@runcheer/geo-core';
+import { buildUpdate, createFreeTracker, createStartWatch, createTracker, markSent, needsManualStartReminder, setFreePaused, trackFix, trackFreeFix, watchFix, type GpsFix } from '@runcheer/geo-core';
 import { decideScheduled, emptyMessages, notifyMessages, syncMessages } from './messages';
 import type { CheckpointOp, EngineDeps, FeedItem, RunInfo, RunMessages, RunState, StartedBy, UploadOutcome, UploadProblem } from './types';
 import { initialRunState } from './types';
@@ -24,6 +24,11 @@ function serialize<T>(work: () => Promise<T>): Promise<T> {
 /** Fresh state for a run that is starting. */
 export function newRunState(): RunState {
   return initialRunState(createTracker());
+}
+
+/** "Chạy ngay": a free run starting now. Its start waits for the server like a race start, so it can begin offline. */
+export function freeRunState(startedAt: number): RunState {
+  return { ...initialRunState(createFreeTracker()), phase: 'LIVE', startedAt, startedBy: 'MANUAL', startOp: { startedAt, startedBy: 'MANUAL' } };
 }
 
 /** Fresh state for a race after "Sẵn sàng": GPS on, waiting for the start (FR-063). */
@@ -61,8 +66,8 @@ async function upload(deps: EngineDeps, info: RunInfo, state: RunState, now: num
   let s = state;
   if (s.serverClosed || s.phase === 'ARMED') return s;
   // A race start first: the server has no run to put progress in before it.
-  if (s.startOp && info.race) {
-    const outcome = await deps.uploader.startRace({ ...info, raceId: info.race.id }, s.startOp);
+  if (s.startOp && (info.race || info.free)) {
+    const outcome = info.race ? await deps.uploader.startRace({ ...info, raceId: info.race.id }, s.startOp) : await deps.uploader.startFree(info, s.startOp);
     if (outcome.kind === 'OK') {
       const { problem: _cleared, startOp: _sent, ...rest } = s;
       s = { ...rest, lastUploadAt: now };
@@ -148,7 +153,7 @@ export function processFixes(deps: EngineDeps, fixes: readonly GpsFix[], now: nu
     }
 
     let tracker = state.tracker;
-    for (const fix of sorted) tracker = trackFix(info.route.points, tracker, fix).state;
+    for (const fix of sorted) tracker = info.free ? trackFreeFix(tracker, fix) : trackFix(info.route.points, tracker, fix).state;
     state = await remindIfNeeded(deps, info, { ...state, tracker }, now);
     const due = decideScheduled(info, state, now);
     state = due.state;
@@ -194,6 +199,18 @@ export function setMessagesMuted(deps: EngineDeps, muted: boolean): Promise<RunS
 }
 
 export type { FeedItem };
+
+/** "Tạm dừng" / "Tiếp tục" of a free run. Saved at once; the moving time stops while paused. */
+export function setRunPaused(deps: EngineDeps, paused: boolean, now: number): Promise<RunState | undefined> {
+  return serialize(async () => {
+    const info = await deps.store.loadInfo();
+    const saved = await deps.store.loadState();
+    if (!info?.free || !saved || saved.stoppedAt !== undefined) return saved;
+    const state: RunState = { ...saved, tracker: setFreePaused(saved.tracker, paused, now) };
+    await deps.store.saveState(state);
+    return state;
+  });
+}
 
 /** The Runner taps "Bắt đầu ngay" while "Sẵn sàng": the race starts now (MANUAL). Nothing happens if already live. */
 export function startNow(deps: EngineDeps, now: number): Promise<RunState | undefined> {

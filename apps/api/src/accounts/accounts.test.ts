@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { AccountsService } from './accounts.service.js';
+import { AccountsService, signInClient } from './accounts.service.js';
 import { InMemoryAccountRepository, InMemoryAvatarStorage, OutboxMailer } from './in-memory.js';
 import { checkCode, generateCode, hashCode } from './otp.js';
 import { ScryptPasswordHasher } from './password.js';
@@ -168,6 +168,18 @@ describe('accounts: 24 h sign-in', () => {
     expect(login.expiresAt).toBe(T0 + 24 * HOUR);
     expect(await service.authenticate(login.token, T0 + 24 * HOUR - 1)).toMatchObject({ ok: true });
     expect(await service.authenticate(login.token, T0 + 24 * HOUR)).toMatchObject({ ok: false, error: 'NOT_SIGNED_IN' });
+  });
+
+  it('the phone app signs in for 30 days (owner decision 16/12/2026); the web and older apps keep 24 hours', async () => {
+    await registered();
+    const app = await service.login(EMAIL, PW, T0, undefined, signInClient('app'));
+    if (!app.ok) throw new Error(app.message);
+    expect(app.expiresAt).toBe(T0 + 30 * 24 * HOUR);
+    expect(await service.authenticate(app.token, T0 + 30 * 24 * HOUR - 1)).toMatchObject({ ok: true });
+    expect(await service.authenticate(app.token, T0 + 30 * 24 * HOUR)).toMatchObject({ ok: false, error: 'NOT_SIGNED_IN' });
+    for (const raw of [undefined, 'web', 'APP', 1]) expect(signInClient(raw)).toBe('WEB');
+    const web = await service.login(EMAIL, PW, T0, undefined, signInClient(undefined));
+    expect(web.ok && web.expiresAt).toBe(T0 + 24 * HOUR);
   });
 
   it('wrong password and unknown email give the same message', async () => {
