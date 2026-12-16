@@ -29,7 +29,7 @@ export const toneStyle = (title: string) => {
 /** '10 km' / '7,5 km'. The km is what the coach wrote. */
 export const kmText = (km: number) => `${km.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} km`;
 
-/** The steps of a workout, numbered because they are the order to run them in. */
+/** The steps of a workout, numbered because they are the order to run them in. Links show as buttons (▶ Video trên YouTube). */
 export function StepsList({ steps, big = false }: { steps: WorkoutSteps; big?: boolean }) {
   if (!steps.summary && !steps.steps.length) return null;
   return (
