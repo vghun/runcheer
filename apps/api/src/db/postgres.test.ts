@@ -596,15 +596,19 @@ describe('database: race kinds, signatures, a run replaced by a watch file (migr
     const strokes = [[[0.1, 0.2], [0.3, 0.4]]];
     expect(await a.signatures.signFromSpectator(link.token, 'k'.repeat(40), { strokes }, T0 + 1)).toMatchObject({ ok: true });
     expect(await a.signatures.signFromSpectator(link.token, 'j'.repeat(40), { strokes: [[[0.5, 0.5]]] }, T0 + 2)).toMatchObject({ ok: true });
+    // A typed wish is kept in the same column (17/12/2026), read back after a restart.
+    expect(await a.signatures.signFromSpectator(link.token, 'w'.repeat(40), { text: 'Cố lên!', font: 'HAND' }, T0 + 2)).toMatchObject({ ok: true });
 
     const b = boot(); // restart
     expect((await b.races.get(id, raceId)).ok && (await b.races.get(id, raceId))).toMatchObject({ race: { kind: 'EVENT', bib: 'A123' } });
     const listed = await b.signatures.listForRace(id, raceId);
     if (!listed.ok) throw new Error(listed.message);
-    expect(listed.signatures.map((s) => s.strokes)).toEqual([strokes, [[[0.5, 0.5]]]]);
-    await b.signatures.reorder(id, raceId, { ids: [listed.signatures[1]!.id, listed.signatures[0]!.id] });
+    expect(listed.signatures.map((s) => s.strokes)).toEqual([strokes, [[[0.5, 0.5]]], []]);
+    expect(listed.signatures[2]).toMatchObject({ text: 'Cố lên!', font: 'HAND' });
+    await b.signatures.setHidden(id, listed.signatures[2]!.id, { hidden: true }, T0 + 3);
+    await b.signatures.reorder(id, raceId, { ids: [listed.signatures[1]!.id, listed.signatures[0]!.id, listed.signatures[2]!.id] });
     await b.signatures.setHidden(id, listed.signatures[1]!.id, { hidden: true }, T0 + 3);
-    expect(await b.signatures.forAward(raceId)).toEqual([strokes]);
+    expect(await b.signatures.forAward(raceId)).toEqual([{ strokes }]);
 
     // The run: started on the phone, the app lost GPS (reached 60 m of 111 m), then replaced by the watch's file.
     const start = T0 + 30 * HOUR;

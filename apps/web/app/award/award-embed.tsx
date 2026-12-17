@@ -8,6 +8,7 @@ import {
   AWARD_MAX_SIGNATURES,
   AWARD_W,
   awardValid,
+  cardsOf,
   clampSpot,
   drawAward,
   HANDLE,
@@ -20,6 +21,7 @@ import {
   type Box,
   type Spot,
 } from './award-draw';
+import { loadWishFonts, WISH_FAMILIES, WISH_WEIGHTS } from './wish-fonts';
 import '../runner/runner.css';
 
 // Only this page loads them: the certificate's serif name and its figures (Manrope, upright, since the redesign).
@@ -65,6 +67,7 @@ async function loadFonts(f: AwardFonts): Promise<void> {
       `700 30px ${f.brand}`,
     ].map((spec) => document.fonts.load(spec, sample).catch(() => [])),
   );
+  await loadWishFonts();
   await document.fonts.ready;
 }
 
@@ -104,6 +107,11 @@ export function AwardEmbed() {
       serif: serif.style.fontFamily,
       numbers: numbers.style.fontFamily,
       brand: root.getPropertyValue('--font-display').trim() || body,
+      wish: {
+        DANCING: { family: WISH_FAMILIES.DANCING, weight: WISH_WEIGHTS.DANCING },
+        VIBES: { family: WISH_FAMILIES.VIBES, weight: WISH_WEIGHTS.VIBES },
+        HAND: { family: WISH_FAMILIES.HAND, weight: WISH_WEIGHTS.HAND },
+      },
     };
     void loadFonts(f).then(() => setFonts(f));
     if (awardValid(window.__RUNCHEER_AWARD__)) setInput(window.__RUNCHEER_AWARD__);
@@ -145,7 +153,7 @@ export function AwardEmbed() {
     }
   }, [input, fonts, style, images, selected]);
 
-  const count = Math.min(input?.signatures.length ?? 0, AWARD_MAX_SIGNATURES);
+  const count = Math.min(input ? cardsOf(input.signatures).length : 0, AWARD_MAX_SIGNATURES);
 
   /** Certificate pixels under the finger. */
   const at = (e: ReactPointerEvent<HTMLCanvasElement>) => {

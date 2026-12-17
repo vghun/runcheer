@@ -36,3 +36,13 @@ describe('award style kept on the phone', () => {
     expect(spotsInOrder([b, a], saved)).toEqual([null, { x: 0.5, y: 0.5, w: 0.2 }]);
   });
 });
+
+describe('signatureKey with a typed wish', () => {
+  it('keeps the old key for a drawing alone and tells typed wishes apart', () => {
+    const strokes: Array<Array<[number, number]>> = [[[0.1, 0.2], [0.3, 0.4]]];
+    expect(signatureKey({ strokes })).toBe(signatureKey(strokes));
+    expect(signatureKey({ strokes: [], text: 'Cố lên', font: 'VIBES' })).not.toBe(signatureKey({ strokes: [], text: 'Cố lên', font: 'HAND' }));
+    expect(signatureKey({ strokes, text: 'Cố lên' })).not.toBe(signatureKey(strokes));
+  });
+});
+

@@ -1,4 +1,4 @@
-import type { Stroke } from './api';
+import type { Stroke, WishCard } from './api';
 
 /**
  * The Runner's own look of a finisher certificate, kept only on this phone (owner's decision 15/12/2026): paper and
@@ -70,9 +70,17 @@ export function parseAwardStyle(raw: string | null | undefined): SavedAwardStyle
   };
 }
 
-/** A short fingerprint of a signature's pen strokes (FNV-1a), stable across opens and orderings. */
-export function signatureKey(strokes: readonly Stroke[]): string {
-  const text = JSON.stringify(strokes);
+type Card = WishCard | readonly Stroke[];
+const strokesOf = (c: Card): readonly Stroke[] => (Array.isArray(c) ? c : (c as WishCard).strokes);
+
+/**
+ * A short fingerprint of a card (FNV-1a), stable across opens and orderings. A drawing alone keeps the fingerprint
+ * it had before typed wishes (17/12/2026), so places saved then still apply.
+ */
+export function signatureKey(card: Card): string {
+  const strokes = strokesOf(card);
+  const typed = Array.isArray(card) ? undefined : (card as WishCard).text;
+  const text = JSON.stringify(strokes) + (typed ? `|${typed}|${(card as WishCard).font ?? ''}` : '');
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
@@ -82,12 +90,12 @@ export function signatureKey(strokes: readonly Stroke[]): string {
 }
 
 /** The places the drawing gets, in the order the signatures are drawn; null: default place. */
-export function spotsInOrder(signatures: ReadonlyArray<readonly Stroke[]>, saved: Record<string, Spot>): Array<Spot | null> {
+export function spotsInOrder(signatures: ReadonlyArray<Card>, saved: Record<string, Spot>): Array<Spot | null> {
   return signatures.slice(0, AWARD_MAX_SIGNATURES).map((s) => saved[signatureKey(s)] ?? null);
 }
 
 /** The places the page sends back after a drag, kept by signature. */
-export function rememberSpots(signatures: ReadonlyArray<readonly Stroke[]>, spots: readonly unknown[], saved: Record<string, Spot>): Record<string, Spot> {
+export function rememberSpots(signatures: ReadonlyArray<Card>, spots: readonly unknown[], saved: Record<string, Spot>): Record<string, Spot> {
   const next = { ...saved };
   signatures.slice(0, AWARD_MAX_SIGNATURES).forEach((s, i) => {
     const spot = spots[i];

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { RaceRecord } from '../races/types.js';
 import type { SpectatorTarget } from '../spectator/spectator.service.js';
-import type { RunnerSignature, SignatureRecord, SignatureRepository, SignaturesLimits, Stroke } from './types.js';
+import { WISH_FONT_IDS, type RunnerSignature, type SignatureRecord, type SignatureRepository, type SignaturesLimits, type Stroke, type WishCard, type WishFont } from './types.js';
 
 export const DEFAULT_SIGNATURES_LIMITS: SignaturesLimits = {
   maxStrokes: 40,
@@ -9,6 +9,7 @@ export const DEFAULT_SIGNATURES_LIMITS: SignaturesLimits = {
   maxBytes: 30_000,
   maxPerHour: 10,
   maxPerRace: 200,
+  maxText: 80,
 };
 
 export type SignatureError = 'INVALID_INPUT' | 'NOT_FOUND' | 'CLOSED' | 'LIMIT' | 'TOO_SOON';
@@ -19,8 +20,8 @@ export interface SpectatorSignatureView {
   /** The link belongs to a race ("Giải chạy"): its award can be signed. */
   canSign: boolean;
   /** This browser's signature, when it signed already. */
-  mine?: { strokes: Stroke[]; updatedAt: number };
-  limits: { maxStrokes: number; maxPoints: number };
+  mine?: WishCard & { updatedAt: number };
+  limits: { maxStrokes: number; maxPoints: number; maxText: number };
 }
 
 export interface AttemptCounter {
@@ -37,9 +38,18 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const hashKey = (key: string) => createHash('sha256').update(`runcheer-signature:${key}`).digest('hex');
 const inBox = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
 
+const cardOf = (r: SignatureRecord): WishCard => ({ strokes: r.strokes, ...(r.text ? { text: r.text, font: r.font ?? 'DANCING' } : {}) });
+
+/** One line, no control characters, spaces collapsed (geo-core `cleanWishText`). */
+const cleanText = (text: string) =>
+  text
+    .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 const forRunner = (r: SignatureRecord): RunnerSignature => ({
   id: r.id,
-  strokes: r.strokes,
+  ...cardOf(r),
   hidden: r.hidden,
   position: r.position,
   createdAt: r.createdAt,
@@ -71,19 +81,22 @@ export class SignaturesService {
   async viewForSpectator(token: string, key: unknown, now: number): Promise<SignatureResult<{ view: SpectatorSignatureView }>> {
     const ctx = await this.context(token, key, now);
     if (!ctx.ok) return ctx;
-    const limits = { maxStrokes: this.limits.maxStrokes, maxPoints: this.limits.maxPoints };
+    const limits = { maxStrokes: this.limits.maxStrokes, maxPoints: this.limits.maxPoints, maxText: this.limits.maxText };
     if (!ctx.race) return { ok: true, view: { canSign: false, limits } };
     const mine = await this.mine(ctx.race.id, ctx.keyHash);
-    return { ok: true, view: { canSign: true, ...(mine ? { mine: { strokes: mine.strokes, updatedAt: mine.updatedAt } } : {}), limits } };
+    return { ok: true, view: { canSign: true, ...(mine ? { mine: { ...cardOf(mine), updatedAt: mine.updatedAt } } : {}), limits } };
   }
 
-  /** Body `{ strokes }`. Signing again replaces this browser's signature (it keeps its place on the award). */
-  async signFromSpectator(token: string, key: unknown, raw: unknown, now: number): Promise<SignatureResult<{ signature: { strokes: Stroke[]; updatedAt: number } }>> {
+  /**
+   * Body `{ strokes?, text?, font? }`: a drawn signature, a typed wish, or both. Signing again replaces this
+   * browser's signature (it keeps its place on the award).
+   */
+  async signFromSpectator(token: string, key: unknown, raw: unknown, now: number): Promise<SignatureResult<{ signature: WishCard & { updatedAt: number } }>> {
     const ctx = await this.context(token, key, now);
     if (!ctx.ok) return ctx;
     if (!ctx.race) return { ok: false, error: 'CLOSED', message: 'Chỉ ký được cho giải chạy.' };
-    const strokes = this.parseStrokes(isObj(raw) ? raw['strokes'] : undefined);
-    if (!strokes.ok) return strokes;
+    const card = this.parseCard(raw);
+    if (!card.ok) return card;
     const attemptKey = `signature:${ctx.keyHash}`;
     if ((await this.attempts.since(attemptKey, now - HOUR)).length >= this.limits.maxPerHour) {
       return { ok: false, error: 'TOO_SOON', message: 'Bạn đã ký lại nhiều lần. Thử lại sau ít phút.' };
@@ -91,7 +104,14 @@ export class SignaturesService {
     const all = await this.repo.listByRace(ctx.race.id);
     const existing = all.find((s) => s.authorKeyHash === ctx.keyHash);
     if (existing) {
-      existing.strokes = strokes.value;
+      existing.strokes = card.value.strokes;
+      if (card.value.text) {
+        existing.text = card.value.text;
+        existing.font = card.value.font;
+      } else {
+        delete existing.text;
+        delete existing.font;
+      }
       existing.updatedAt = now;
       await this.repo.update(existing);
     } else {
@@ -101,7 +121,7 @@ export class SignaturesService {
         raceId: ctx.race.id,
         runnerId: ctx.race.runnerId,
         authorKeyHash: ctx.keyHash,
-        strokes: strokes.value,
+        ...card.value,
         hidden: false,
         position: all.reduce((m, s) => Math.max(m, s.position + 1), 0),
         createdAt: now,
@@ -109,7 +129,7 @@ export class SignaturesService {
       });
     }
     await this.attempts.record(attemptKey, now);
-    return { ok: true, signature: { strokes: strokes.value, updatedAt: now } };
+    return { ok: true, signature: { ...card.value, updatedAt: now } };
   }
 
   async deleteFromSpectator(token: string, key: unknown, now: number): Promise<SignatureResult<object>> {
@@ -164,8 +184,8 @@ export class SignaturesService {
   }
 
   /** The signatures printed on the award: not hidden, in the Runner's order. */
-  async forAward(raceId: string): Promise<Stroke[][]> {
-    return (await this.repo.listByRace(raceId)).filter((s) => !s.hidden).map((s) => s.strokes);
+  async forAward(raceId: string): Promise<WishCard[]> {
+    return (await this.repo.listByRace(raceId)).filter((s) => !s.hidden).map(cardOf);
   }
 
   async deleteForRace(raceId: string): Promise<void> {
@@ -194,6 +214,25 @@ export class SignaturesService {
     const keyHash = hashKey(key);
     if (!race || race.runnerId !== target.runnerId || race.kind !== 'EVENT') return { ok: true, keyHash };
     return { ok: true, race, keyHash };
+  }
+
+  private parseCard(raw: unknown): { ok: true; value: WishCard } | { ok: false; error: 'INVALID_INPUT'; message: string } {
+    if (!isObj(raw)) return invalid('Bạn chưa viết gì. Gõ lời chúc hoặc ký tên.');
+    const rawText = raw['text'];
+    if (rawText !== undefined && rawText !== null && typeof rawText !== 'string') return invalid('Lời chúc không hợp lệ.');
+    const text = typeof rawText === 'string' ? cleanText(rawText) : '';
+    if ([...text].length > this.limits.maxText) return invalid(`Lời chúc tối đa ${this.limits.maxText} ký tự.`);
+    const font = raw['font'];
+    if (font !== undefined && font !== null && !WISH_FONT_IDS.includes(font as WishFont)) return invalid('Kiểu chữ không hợp lệ.');
+    const rawStrokes = raw['strokes'];
+    const noStrokes = rawStrokes === undefined || rawStrokes === null || (Array.isArray(rawStrokes) && rawStrokes.length === 0);
+    if (noStrokes) {
+      if (!text) return invalid('Bạn chưa viết gì. Gõ lời chúc hoặc ký tên.');
+      return { ok: true, value: { strokes: [], text, font: (font as WishFont | undefined) ?? 'DANCING' } };
+    }
+    const strokes = this.parseStrokes(rawStrokes);
+    if (!strokes.ok) return strokes;
+    return { ok: true, value: { strokes: strokes.value, ...(text ? { text, font: (font as WishFont | undefined) ?? 'DANCING' } : {}) } };
   }
 
   private parseStrokes(v: unknown): { ok: true; value: Stroke[] } | { ok: false; error: 'INVALID_INPUT'; message: string } {

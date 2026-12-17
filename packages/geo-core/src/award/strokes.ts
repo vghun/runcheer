@@ -79,3 +79,54 @@ export function strokesProblem(strokes: readonly (readonly StrokePoint[])[], lim
   if (countPoints(strokes) > cfg.maxPoints) return 'Chữ ký quá dài. Bấm "Vẽ lại" và viết gọn hơn.';
   return undefined;
 }
+
+/**
+ * Typed wish (owner's request 17/12/2026): a supporter may type a short wish in a handwriting font, sign by hand, or
+ * both. One card on the award holds both: the typed line on top, the drawn signature under it.
+ */
+export const WISH_FONTS = [
+  { id: 'DANCING', label: 'Mềm mại' },
+  { id: 'VIBES', label: 'Bay bướm' },
+  { id: 'HAND', label: 'Viết tay' },
+] as const;
+export type WishFont = (typeof WISH_FONTS)[number]['id'];
+export const DEFAULT_WISH_FONT: WishFont = 'DANCING';
+/** Proposed: a card on the award is small, so the typed wish is short. */
+export const MAX_WISH_TEXT = 80;
+
+export interface WishCard {
+  /** May be empty when the wish is typed only. */
+  strokes: Stroke[];
+  text?: string;
+  font?: WishFont;
+}
+
+export const isWishFont = (v: unknown): v is WishFont => typeof v === 'string' && WISH_FONTS.some((f) => f.id === v);
+
+/** One line, no control characters, spaces collapsed, trimmed. */
+export function cleanWishText(text: string): string {
+  return text
+    .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** A card from what was sent or stored: a bare stroke list (before 17/12/2026) or `{ strokes, text?, font? }`. */
+export function wishCardOf(v: unknown): WishCard | undefined {
+  if (Array.isArray(v)) return { strokes: v as Stroke[] };
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  const strokes = Array.isArray(o['strokes']) ? (o['strokes'] as Stroke[]) : [];
+  const text = typeof o['text'] === 'string' ? cleanWishText(o['text']) : '';
+  if (strokes.length === 0 && !text) return undefined;
+  return { strokes, ...(text ? { text, font: isWishFont(o['font']) ? o['font'] : DEFAULT_WISH_FONT } : {}) };
+}
+
+/** Checks a card as it will be sent. Undefined when fine, else the message to show. */
+export function wishProblem(card: WishCard, limits: Partial<StrokeLimits> & { maxText?: number } = {}): string | undefined {
+  const text = card.text ? cleanWishText(card.text) : '';
+  if (card.strokes.length === 0 && !text) return 'Bạn chưa viết gì. Gõ lời chúc hoặc ký tên.';
+  const max = limits.maxText ?? MAX_WISH_TEXT;
+  if ([...text].length > max) return `Lời chúc tối đa ${max} ký tự.`;
+  return card.strokes.length > 0 ? strokesProblem(card.strokes, limits) : undefined;
+}

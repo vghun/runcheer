@@ -250,7 +250,15 @@
 .sg-box h3 { margin: 0 0 6px; font-size: 20px; }
 .sg-lead { margin: 0 0 14px; color: var(--mut); }
 .sg-pad { display: block; width: 100%; height: auto; background: #fff; border: 1.5px dashed var(--line-strong); border-radius: 18px; touch-action: none; cursor: crosshair; -webkit-user-select: none; user-select: none; }
-.sg-pad.sg-done { border-style: solid; cursor: default; }
+.sg-label { display: block; margin: 14px 0 6px; font-weight: 600; font-size: 14px; }
+.sg-text { width: 100%; font-size: 24px; min-height: 52px; }
+.sg-text-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+.sg-fonts { display: flex; gap: 6px; flex-wrap: wrap; }
+.sg-font { min-height: 40px; padding: 4px 14px; border-radius: 999px; border: 1.5px solid var(--line-strong); background: #fff; color: var(--ink); font-size: 20px; line-height: 1; cursor: pointer; }
+.sg-font.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.sg-font:focus-visible { outline: 3px solid var(--ac); outline-offset: 2px; }
+.sg-count { color: var(--mut); font-size: 13px; font-variant-numeric: tabular-nums; }
+.sg-preview { display: block; width: 100%; height: auto; background: #fbfbf8; border: 1px solid var(--line); border-radius: 18px; }
 .sg-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
 .sg-err { color: var(--bad); margin: 10px 0 0; }
 .sg-ok { color: var(--ok); margin: 10px 0 0; }

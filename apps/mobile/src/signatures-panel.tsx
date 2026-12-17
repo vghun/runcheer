@@ -6,7 +6,8 @@ import { Card } from './ui';
 
 /** Width / height of the signing box (geo-core SIGNATURE_ASPECT). */
 const ASPECT = 2;
-const PEN = 2;
+/** A fine pen, as on the certificate (thinner since 17/12/2026). */
+const PEN = 1.3;
 
 /**
  * A handwritten signature drawn with plain Views (one rotated bar per segment), so no native drawing package is
@@ -134,7 +135,7 @@ export function SignaturesPanel({ raceId, onChange, onSignedOut }: { raceId: str
   return (
     <View style={{ gap: 10 }}>
       {list.length === 0 ? (
-        <Text style={[s.p, { fontSize: 14 }]}>Chưa có ai ký. Gửi liên kết cổ vũ của giải cho người thân: họ viết lời chúc và ký tay ngay trên trang đó.</Text>
+        <Text style={[s.p, { fontSize: 14 }]}>Chưa có ai ký. Gửi liên kết cổ vũ của giải cho người thân: họ gõ lời chúc và ký tay ngay trên trang đó.</Text>
       ) : (
         <Card>
           {list.map((sig, i) => {
@@ -142,10 +143,14 @@ export function SignaturesPanel({ raceId, onChange, onSignedOut }: { raceId: str
             return (
               <View key={sig.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 12, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: colors.line }}>
                 <Text style={{ width: 22, fontFamily: fonts.display, fontSize: 15, color: sig.hidden ? colors.mut : colors.ink }}>{n ?? '–'}</Text>
-                <View style={{ borderRadius: 10, backgroundColor: colors.bg }}>
-                  <StrokeThumb strokes={sig.strokes} width={112} faded={sig.hidden} />
+                <View style={{ flex: 1, minWidth: 0, borderRadius: 10, backgroundColor: colors.bg, paddingVertical: 4, opacity: sig.hidden ? 0.35 : 1 }}>
+                  {sig.text ? (
+                    <Text numberOfLines={2} style={{ paddingHorizontal: 8, fontFamily: fonts.body, fontStyle: 'italic', fontSize: 14, lineHeight: 19, color: colors.ink }}>
+                      {sig.text}
+                    </Text>
+                  ) : null}
+                  {sig.strokes.length > 0 ? <StrokeThumb strokes={sig.strokes} width={112} /> : null}
                 </View>
-                <View style={{ flex: 1 }} />
                 <Small title="↑" label="Lên trên" disabled={busy || i === 0} onPress={() => void move(i, -1)} />
                 <Small title="↓" label="Xuống dưới" disabled={busy || i === list.length - 1} onPress={() => void move(i, 1)} />
                 <Small title={sig.hidden ? 'Hiện' : 'Ẩn'} disabled={busy} onPress={() => void toggle(sig)} />
@@ -157,7 +162,7 @@ export function SignaturesPanel({ raceId, onChange, onSignedOut }: { raceId: str
       {error ? <Text style={[s.err, { marginTop: 0 }]}>{error}</Text> : null}
       {list.length > 0 ? (
         <Text style={{ fontFamily: fonts.body, fontSize: 12, lineHeight: 17, color: colors.mut }}>
-          Số là ô trên chứng nhận (tối đa 6 ô, còn lại thành "và N người khác"). Chữ ký ẩn không in lên chứng nhận. Không có tên hay email người ký.
+          Số là ô trên chứng nhận (tối đa 6 ô, còn lại thành "và N người khác"). Lời chúc gõ chữ in bằng kiểu chữ người gửi chọn. Mục ẩn không in lên chứng nhận. Không có tên hay email người ký.
         </Text>
       ) : null}
     </View>

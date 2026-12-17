@@ -23,7 +23,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { WebView } from 'react-native-webview';
-import { ApiError, avatarDataUrl, getMe, replaceWithFile, updateRace, type RunnerSignature, type Stroke } from './api';
+import { ApiError, avatarDataUrl, getMe, replaceWithFile, updateRace, type RunnerSignature, type WishCard } from './api';
 import { AWARD_ACCENTS, AWARD_PAPERS, DEFAULT_AWARD_STYLE, parseAwardStyle, rememberSpots, spotsInOrder, type SavedAwardStyle } from './award-style';
 import { bytesToBase64 } from './base64';
 import { distanceLabel } from './race-kind';
@@ -52,7 +52,8 @@ export interface AwardInput {
   routeDistances?: number[];
   records?: Array<{ label: string; value: string }>;
   gaps?: string;
-  signatures: Stroke[][];
+  /** Typed wish and/or drawn signature of each supporter, in award order. */
+  signatures: WishCard[];
   /** The account's avatar as a data: URL. */
   avatar?: string;
 }
@@ -94,7 +95,7 @@ export function awardInputOf(row: RunRow, all: RunRow[], runnerName: string): Aw
     ...(share?.routeDistances ? { routeDistances: share.routeDistances } : {}),
     ...(records.length ? { records } : {}),
     ...(gaps ? { gaps } : {}),
-    signatures: award.signatures,
+    signatures: award.cards ?? award.signatures.map((strokes) => ({ strokes })),
   };
 }
 
@@ -141,7 +142,7 @@ function dropPhoto(name: string | undefined) {
 }
 
 /** What the drawing page gets for the look. */
-const styleMessage = (style: SavedAwardStyle, photo: string | undefined, signatures: Stroke[][]) => ({
+const styleMessage = (style: SavedAwardStyle, photo: string | undefined, signatures: WishCard[]) => ({
   paper: style.paper,
   accent: style.accent,
   ...(photo ? { photo } : {}),
@@ -247,7 +248,7 @@ export function AwardModal({ input, raceId, open, onClose, onSignedOut }: { inpu
   };
 
   const redraw = (list: RunnerSignature[]) => {
-    const signatures = list.filter((x) => !x.hidden).map((x) => x.strokes);
+    const signatures: WishCard[] = list.filter((x) => !x.hidden).map((x) => ({ strokes: x.strokes, ...(x.text ? { text: x.text, font: x.font ?? 'DANCING' } : {}) }));
     // The list also arrives when the sheet opens: redraw only when it differs.
     if (JSON.stringify(signatures) === JSON.stringify(current.signatures)) return;
     const next = { ...current, signatures };

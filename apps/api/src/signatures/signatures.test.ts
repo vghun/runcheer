@@ -58,10 +58,10 @@ describe('handwritten signatures from the cheer link', () => {
     await signatures.signFromSpectator(token, OTHER_KEY, { strokes: [[[0.5, 0.5]]] }, T0 + 2);
     await signatures.signFromSpectator(token, KEY, { strokes: [[[0.9, 0.9]]] }, T0 + 3);
     // Redrawn: still first on the award.
-    expect(await signatures.forAward(raceId)).toEqual([[[[0.9, 0.9]]], [[[0.5, 0.5]]]]);
+    expect(await signatures.forAward(raceId)).toEqual([{ strokes: [[[0.9, 0.9]]] }, { strokes: [[[0.5, 0.5]]] }]);
     expect(await signatures.viewForSpectator(token, KEY, T0 + 4)).toMatchObject({ view: { mine: { strokes: [[[0.9, 0.9]]] } } });
     expect(await signatures.deleteFromSpectator(token, KEY, T0 + 5)).toEqual({ ok: true });
-    expect(await signatures.forAward(raceId)).toEqual([[[[0.5, 0.5]]]]);
+    expect(await signatures.forAward(raceId)).toEqual([{ strokes: [[[0.5, 0.5]]] }]);
   });
 
   it('needs the browser key and a valid drawing', async () => {
@@ -72,6 +72,26 @@ describe('handwritten signatures from the cheer link', () => {
     }
     const long = [Array.from({ length: 3001 }, (_, i) => [i / 3001, 0.5])];
     expect(await signatures.signFromSpectator(token, KEY, { strokes: long }, T0)).toMatchObject({ ok: false, error: 'INVALID_INPUT' });
+  });
+
+  it('takes a typed wish in a handwriting font, alone or with a drawn signature', async () => {
+    const { raceId, token } = await race();
+    expect(await signatures.signFromSpectator(token, KEY, { text: '  Cố lên\nem ơi! ', font: 'VIBES' }, T0)).toMatchObject({
+      ok: true,
+      signature: { strokes: [], text: 'Cố lên em ơi!', font: 'VIBES' },
+    });
+    await signatures.signFromSpectator(token, OTHER_KEY, { strokes: STROKES, text: 'Về đích nhé' }, T0 + 1);
+    expect(await signatures.forAward(raceId)).toEqual([
+      { strokes: [], text: 'Cố lên em ơi!', font: 'VIBES' },
+      { strokes: [[[0.1, 0.2], [0.3, 0.4]]], text: 'Về đích nhé', font: 'DANCING' },
+    ]);
+    // Signing again with only a drawing drops the typed wish.
+    await signatures.signFromSpectator(token, OTHER_KEY, { strokes: STROKES }, T0 + 2);
+    expect((await signatures.forAward(raceId))[1]).toEqual({ strokes: [[[0.1, 0.2], [0.3, 0.4]]] });
+    expect(await signatures.viewForSpectator(token, KEY, T0 + 3)).toMatchObject({ view: { mine: { text: 'Cố lên em ơi!', font: 'VIBES' }, limits: { maxText: 80 } } });
+    for (const body of [{ text: '   ' }, { text: 'x'.repeat(81) }, { text: 'Hi', font: 'COMIC' }, { text: 5 }, {}]) {
+      expect(await signatures.signFromSpectator(token, KEY, body, T0 + 4)).toMatchObject({ ok: false, error: 'INVALID_INPUT' });
+    }
   });
 
   it('is only for a race ("Giải chạy"), not a training run or an unclassified race', async () => {
@@ -109,7 +129,7 @@ describe('handwritten signatures from the cheer link', () => {
     const [a, b, c] = listed.signatures.map((s) => s.id);
     expect(await signatures.reorder('A', raceId, { ids: [c, a, b] })).toMatchObject({ ok: true });
     await signatures.setHidden('A', a!, { hidden: true }, T0 + 9);
-    expect(await signatures.forAward(raceId)).toEqual([[[[0.2, 0]]], [[[0.1, 0]]]]);
+    expect(await signatures.forAward(raceId)).toEqual([{ strokes: [[[0.2, 0]]] }, { strokes: [[[0.1, 0]]] }]);
     expect(await signatures.reorder('A', raceId, { ids: [c, a] })).toMatchObject({ ok: false, error: 'INVALID_INPUT' });
     expect(await signatures.setHidden('A', a!, { hidden: 'yes' }, T0)).toMatchObject({ ok: false, error: 'INVALID_INPUT' });
   });
@@ -141,6 +161,7 @@ describe('the award (bằng khen)', () => {
       eligible: true,
       race: { name: 'Giải', eventDistance: '5K', bib: '1234' },
       signatures: [[[[0.1, 0.2], [0.3, 0.4]]]],
+      cards: [{ strokes: [[[0.1, 0.2], [0.3, 0.4]]] }],
     });
   });
 

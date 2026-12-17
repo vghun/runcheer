@@ -1,4 +1,4 @@
-import { formatPace, SIGNATURE_ASPECT, type LatLon, type Stroke } from '@runcheer/geo-core';
+import { formatPace, SIGNATURE_ASPECT, wishCardOf, type LatLon, type Stroke, type WishCard, type WishFont } from '@runcheer/geo-core';
 import { shareDate } from '../share-image-draw';
 
 /**
@@ -32,8 +32,11 @@ export interface AwardImageInput {
   records?: Array<{ label: string; value: string }>;
   /** "Thiếu dữ liệu GPS km 6,8–9,5". */
   gaps?: string;
-  /** Not hidden, in the Runner's order. */
-  signatures: Stroke[][];
+  /**
+   * Not hidden, in the Runner's order. Each a card `{ strokes, text?, font? }` (typed wish and/or drawn signature,
+   * 17/12/2026) or, from app builds before that, a bare stroke list.
+   */
+  signatures: Array<Stroke[] | WishCard>;
   /** The account's avatar as a data: URL (the file is private; the app fetches it with its sign-in). */
   avatar?: string;
 }
@@ -76,6 +79,8 @@ export interface AwardFonts {
   serif: string;
   numbers: string;
   brand: string;
+  /** Handwriting fonts of typed wishes: CSS family and weight. */
+  wish?: Record<WishFont, { family: string; weight: number }>;
 }
 
 export interface AwardImages {
@@ -163,13 +168,19 @@ export function spotsFor(count: number, saved: ReadonlyArray<Spot | null> | unde
   });
 }
 
-/** Pen strokes into a box, keeping the signing box's shape. */
+/** The cards to draw, whatever form they came in. */
+export const cardsOf = (list: AwardImageInput['signatures']): WishCard[] => list.map(wishCardOf).filter((c): c is WishCard => !!c);
+
+/**
+ * Pen strokes into a box, keeping the signing box's shape. A fine pen (thinner since 17/12/2026: the first one read
+ * as a marker), the points joined by smooth curves rather than straight bits.
+ */
 export function drawStrokes(ctx: CanvasRenderingContext2D, strokes: readonly Stroke[], box: Box, color: string): void {
   const w = Math.min(box.w, box.h * SIGNATURE_ASPECT);
   const h = w / SIGNATURE_ASPECT;
   const x0 = box.x + (box.w - w) / 2;
   const y0 = box.y + (box.h - h) / 2;
-  const width = Math.max(2, h * 0.028);
+  const width = Math.min(3, Math.max(1.3, h * 0.014));
   ctx.save();
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
@@ -183,11 +194,80 @@ export function drawStrokes(ctx: CanvasRenderingContext2D, strokes: readonly Str
       ctx.fill();
       continue;
     }
+    const pts = s.map(([x, y]) => [x0 + x * w, y0 + y * h] as const);
     ctx.beginPath();
-    s.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x0 + x * w, y0 + y * h) : ctx.lineTo(x0 + x * w, y0 + y * h)));
+    ctx.moveTo(pts[0]![0], pts[0]![1]);
+    if (pts.length === 2) ctx.lineTo(pts[1]![0], pts[1]![1]);
+    // Through the midpoints, with each point as the control: a smooth line that stays on the stroke.
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [cx, cy] = pts[i]!;
+      const [nx, ny] = pts[i + 1]!;
+      ctx.quadraticCurveTo(cx, cy, i === pts.length - 2 ? nx : (cx + nx) / 2, i === pts.length - 2 ? ny : (cy + ny) / 2);
+    }
     ctx.stroke();
   }
   ctx.restore();
+}
+
+/** Words into lines no wider than `max` at the current font. */
+function wrap(ctx: CanvasRenderingContext2D, text: string, max: number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && ctx.measureText(next).width > max) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/** A typed wish set as large as fits the box, on up to `maxLines` lines, centred. */
+function drawWishText(ctx: CanvasRenderingContext2D, text: string, box: Box, color: string, font: { family: string; weight: number }, maxLines: number): void {
+  const lead = 1.18;
+  let size = Math.min(box.h / lead, box.h * 0.62);
+  let lines: string[] = [];
+  for (; size >= 8; size *= 0.92) {
+    ctx.font = `${font.weight} ${size}px ${font.family}`;
+    lines = wrap(ctx, text, box.w);
+    if (lines.length <= maxLines && lines.length * size * lead <= box.h && lines.every((l) => ctx.measureText(l).width <= box.w)) break;
+  }
+  if (lines.length > maxLines) {
+    lines = lines.slice(0, maxLines);
+    lines[maxLines - 1] = `${lines[maxLines - 1]}…`;
+  }
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const top = box.y + (box.h - lines.length * size * lead) / 2 + (size * lead) / 2;
+  lines.forEach((l, i) => {
+    let t = l;
+    while (t.length > 1 && ctx.measureText(t).width > box.w) t = `${t.slice(0, -2)}…`;
+    ctx.fillText(t, box.x + box.w / 2, top + i * size * lead);
+  });
+  ctx.restore();
+}
+
+/**
+ * One supporter's card: the typed wish on top in its handwriting font, the drawn signature under it; either alone
+ * takes the whole box.
+ */
+export function drawWishCard(ctx: CanvasRenderingContext2D, card: WishCard, box: Box, color: string, fonts: AwardFonts['wish']): void {
+  const text = card.text?.trim();
+  const font = text ? fonts?.[card.font ?? 'DANCING'] ?? { family: 'cursive', weight: 400 } : undefined;
+  const drawn = card.strokes.length > 0;
+  if (text && font && drawn) {
+    const split = box.h * 0.5;
+    drawWishText(ctx, text, { x: box.x, y: box.y, w: box.w, h: split }, color, font, 2);
+    drawStrokes(ctx, card.strokes, { x: box.x, y: box.y + split, w: box.w, h: box.h - split }, color);
+  } else if (text && font) {
+    drawWishText(ctx, text, box, color, font, 3);
+  } else if (drawn) {
+    drawStrokes(ctx, card.strokes, box, color);
+  }
 }
 
 /** Draws the image to cover the box (cropped, centred), like CSS object-fit: cover. */
@@ -475,12 +555,13 @@ export function drawAward(canvas: HTMLCanvasElement, d: AwardImageInput, styleIn
   });
 
   // Supporters' wishes: the caption, then the cards (anywhere the Runner put them).
-  const shown = d.signatures.slice(0, AWARD_MAX_SIGNATURES);
-  const extra = d.signatures.length - shown.length;
+  const cards = cardsOf(d.signatures);
+  const shown = cards.slice(0, AWARD_MAX_SIGNATURES);
+  const extra = cards.length - shown.length;
   ctx.fillStyle = INK;
   ctx.font = font(fonts.serif, 500, 28, true);
   if (shown.length === 0) {
-    ctx.fillText('Chưa có lời chúc viết tay nào.', X, 1100);
+    ctx.fillText('Chưa có lời chúc nào.', X, 1100);
   } else {
     ['Lời chúc từ', 'những người', 'cổ vũ'].forEach((line, i) => ctx.fillText(line, X, 1092 + i * 35));
     if (extra > 0) {
@@ -493,7 +574,7 @@ export function drawAward(canvas: HTMLCanvasElement, d: AwardImageInput, styleIn
   const boxes = spots.map(spotBox);
   // Ink straight on the paper (owner's call 15/12/2026: no white card behind a signature).
   boxes.forEach((b, i) => {
-    drawStrokes(ctx, shown[i]!, { x: b.x + b.w * 0.04, y: b.y + b.h * 0.06, w: b.w * 0.92, h: b.h * 0.88 }, INK);
+    drawWishCard(ctx, shown[i]!, { x: b.x + b.w * 0.04, y: b.y + b.h * 0.06, w: b.w * 0.92, h: b.h * 0.88 }, INK, fonts.wish);
     if (i === selected) {
       ctx.save();
       ctx.strokeStyle = accent;

@@ -167,7 +167,7 @@ export interface RunResultBody {
 
 export type AwardReason = 'NOT_EVENT' | 'NOT_ENDED' | 'RACE_TOO_LATE' | 'INCOMPLETE';
 export type AwardView =
-  | { eligible: true; race: { name: string; eventDistance: EventDistance; eventMeters?: number; bib?: string }; signatures: Stroke[][] }
+  | { eligible: true; race: { name: string; eventDistance: EventDistance; eventMeters?: number; bib?: string }; signatures: Stroke[][]; cards?: WishCard[] }
   | { eligible: false; reason: AwardReason };
 
 /**
@@ -464,9 +464,19 @@ async function post(url: string, json: unknown, method = 'POST', notFoundIsRejec
 // Handwritten signatures on a race's award (owner's decision 14/12/2026): drawn by supporters in the cheer link.
 /** Pen strokes, points [x, y] in 0..1 of the signing box (geo-core `Stroke`). */
 export type Stroke = Array<[number, number]>;
+/** Handwriting font of a typed wish (geo-core `WISH_FONTS`). */
+export type WishFont = 'DANCING' | 'VIBES' | 'HAND';
+/** A supporter's card (17/12/2026): typed wish and/or drawn signature (geo-core `WishCard`). */
+export interface WishCard {
+  strokes: Stroke[];
+  text?: string;
+  font?: WishFont;
+}
 export interface RunnerSignature {
   id: string;
   strokes: Stroke[];
+  text?: string;
+  font?: WishFont;
   hidden: boolean;
   /** Order on the award (0 first). */
   position: number;

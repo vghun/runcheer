@@ -8,7 +8,7 @@ import {
   progressGaps,
   shareNearRoute,
 } from './award';
-import { countPoints, simplifyStrokes, strokesProblem } from './strokes';
+import { cleanWishText, countPoints, simplifyStrokes, strokesProblem, wishCardOf, wishProblem } from './strokes';
 
 const H = 3_600_000;
 const base = { kind: 'EVENT' as const, ended: true, raceCreatedAt: 0, runStartedAt: 48 * H, ranMeters: 10_000, routeMeters: 10_000 };
@@ -140,5 +140,25 @@ describe('strokes', () => {
     expect(countPoints(long)).toBe(3001);
     expect(strokesProblem(long)).toMatch(/quá dài/);
     expect(strokesProblem([[[0, 0], [1, 1]]])).toBeUndefined();
+  });
+});
+
+describe('typed wish', () => {
+  it('reads a bare stroke list (old signatures) and a card', () => {
+    expect(wishCardOf([[[0, 0], [1, 1]]])).toEqual({ strokes: [[[0, 0], [1, 1]]] });
+    expect(wishCardOf({ strokes: [], text: '  Cố  lên\nnhé ', font: 'VIBES' })).toEqual({ strokes: [], text: 'Cố lên nhé', font: 'VIBES' });
+    expect(wishCardOf({ strokes: [], text: 'Về đích nhé', font: 'COMIC' })).toEqual({ strokes: [], text: 'Về đích nhé', font: 'DANCING' });
+    expect(wishCardOf({ strokes: [], text: '   ' })).toBeUndefined();
+  });
+
+  it('cleans the text to one line', () => {
+    expect(cleanWishText('a\u200b\tb\u202e c')).toBe('a b c');
+  });
+
+  it('needs a typed wish or a signature, within the limits', () => {
+    expect(wishProblem({ strokes: [] })).toMatch(/chưa viết gì/);
+    expect(wishProblem({ strokes: [], text: 'Cố lên!' })).toBeUndefined();
+    expect(wishProblem({ strokes: [], text: 'x'.repeat(81) })).toMatch(/tối đa 80/);
+    expect(wishProblem({ strokes: [[[0, 0], [1, 1]]], text: 'Cố lên!' })).toBeUndefined();
   });
 });

@@ -1,6 +1,6 @@
 import type { EventDistance, RaceRecord } from '../races/types.js';
 import type { SessionRecord } from '../sessions/types.js';
-import type { Stroke } from '../signatures/types.js';
+import type { Stroke, WishCard } from '../signatures/types.js';
 import { routeLengthMeters, skippedMeters } from './geo.js';
 
 /**
@@ -17,8 +17,10 @@ export type AwardView =
   | {
       eligible: true;
       race: { name: string; eventDistance: EventDistance; eventMeters?: number; bib?: string };
-      /** Handwritten signatures, not hidden, in the Runner's order. */
+      /** Drawn signatures only, not hidden, in the Runner's order: for app builds before 17/12/2026. */
       signatures: Stroke[][];
+      /** Each supporter's card (typed wish and/or drawn signature), not hidden, in the Runner's order. */
+      cards: WishCard[];
     }
   | { eligible: false; reason: AwardReason };
 
@@ -31,12 +33,13 @@ export const ranMetersOf = (run: SessionRecord): number =>
     ? run.import.distanceMeters
     : Math.max(0, (run.samples.at(-1)?.progressMeters ?? 0) - skippedMeters(run.samples, run.startedAt));
 
-export async function awardFor(run: SessionRecord, race: RaceRecord | undefined, signatures: (raceId: string) => Promise<Stroke[][]>): Promise<AwardView> {
+export async function awardFor(run: SessionRecord, race: RaceRecord | undefined, signatures: (raceId: string) => Promise<WishCard[]>): Promise<AwardView> {
   if (!race || race.runnerId !== run.runnerId || race.kind !== 'EVENT' || !race.eventDistance) return { eligible: false, reason: 'NOT_EVENT' };
   if (run.endedAt === undefined) return { eligible: false, reason: 'NOT_ENDED' };
   if (race.createdAt > run.startedAt - AWARD.minLeadMs) return { eligible: false, reason: 'RACE_TOO_LATE' };
   const routeMeters = routeLengthMeters(race.route.points);
   if (!(routeMeters > 0) || ranMetersOf(run) < routeMeters * AWARD.minCoverage) return { eligible: false, reason: 'INCOMPLETE' };
+  const cards = await signatures(race.id);
   return {
     eligible: true,
     race: {
@@ -45,6 +48,7 @@ export async function awardFor(run: SessionRecord, race: RaceRecord | undefined,
       ...(race.eventMeters !== undefined ? { eventMeters: race.eventMeters } : {}),
       ...(race.bib ? { bib: race.bib } : {}),
     },
-    signatures: await signatures(race.id),
+    signatures: cards.filter((c) => c.strokes.length > 0).map((c) => c.strokes),
+    cards,
   };
 }

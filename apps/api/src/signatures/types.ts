@@ -1,6 +1,18 @@
 /** A pen stroke: points [x, y], 0..1 inside the signing box (x across, y down). Same shape as geo-core `Stroke`. */
 export type Stroke = Array<[number, number]>;
 
+/** Handwriting font of a typed wish (same ids as geo-core `WISH_FONTS`). */
+export type WishFont = 'DANCING' | 'VIBES' | 'HAND';
+export const WISH_FONT_IDS: readonly WishFont[] = ['DANCING', 'VIBES', 'HAND'];
+
+/** One supporter's card on the award: a typed wish, a drawn signature, or both (geo-core `WishCard`). */
+export interface WishCard {
+  /** Empty when the wish is typed only. */
+  strokes: Stroke[];
+  text?: string;
+  font?: WishFont;
+}
+
 /**
  * A supporter's handwritten wish + signature for a race's award (owner's decision 14/12/2026). No name is stored:
  * the drawing is all there is. One per browser per race; signing again replaces it.
@@ -13,6 +25,9 @@ export interface SignatureRecord {
   /** sha256 of the browser's random key; the key itself is never kept. */
   authorKeyHash: string;
   strokes: Stroke[];
+  /** Typed wish (17/12/2026), shown in `font`. */
+  text?: string;
+  font?: WishFont;
   /** Hidden by the Runner: not on the award. */
   hidden: boolean;
   /** Order on the award, set by the Runner (0 first). */
@@ -25,6 +40,8 @@ export interface SignatureRecord {
 export interface RunnerSignature {
   id: string;
   strokes: Stroke[];
+  text?: string;
+  font?: WishFont;
   hidden: boolean;
   position: number;
   createdAt: number;
@@ -52,4 +69,6 @@ export interface SignaturesLimits {
   maxPerHour: number;
   /** Signatures one race can hold. */
   maxPerRace: number;
+  /** Characters of a typed wish. */
+  maxText: number;
 }
